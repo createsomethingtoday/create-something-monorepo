@@ -6,9 +6,11 @@ import { fileURLToPath } from 'node:url';
 
 import {
   OperatingBundleValidationError,
+  composeOperatingBundleTopology,
   operatingBundleToOntologyModules,
   parseOperatingBundle,
-  planOperatingBundleChangeBrowser
+  planOperatingBundleChangeBrowser,
+  resolveOperatingBundleZoom
 } from '../dist/operating-bundle.js';
 import {
   initOperatingBundleBloodWasmSync,
@@ -397,6 +399,145 @@ test('Blood Wasm fail-closed error codes, zoom, and Atlas/Draw projections match
   assert.equal(pipeTsPlan.protectedContractsSatisfied, false);
   assert.ok(pipeTsPlan.changedEdgeIds.includes('edge:slice:ci-to-deployer'));
   assert.ok(pipeTsPlan.protectedViolations.some((v) => v.id === 'node:production-deployer'));
+
+  // Blood Wasm & TS planner retain policy signatures for every occurrence of a shared node.
+  const sharedBase = loadExample();
+  const deployerCopy = structuredClone(
+    sharedBase.subgraphs['slice:release-promotion'].nodes.find(
+      (n) => n.id === 'node:production-deployer'
+    )
+  );
+  delete deployerCopy.inputs;
+  delete deployerCopy.outputs;
+  sharedBase.root.nodes.push(deployerCopy);
+  const sharedProposed = structuredClone(sharedBase);
+  sharedProposed.root.nodes.find((n) => n.id === 'node:production-deployer').gate = 'run';
+  const sharedWasmPlan = bloodPlanOperatingBundleChange(sharedBase, sharedProposed);
+  assert.equal(sharedWasmPlan.requiresReview, true);
+  assert.equal(sharedWasmPlan.protectedContractsSatisfied, false);
+  assert.ok(sharedWasmPlan.changedNodeIds.includes('node:production-deployer'));
+  assert.ok(sharedWasmPlan.protectedViolations.some((v) => v.id === 'node:production-deployer'));
+  const sharedTsPlan = planOperatingBundleChangeBrowser(sharedBase, sharedProposed);
+  assert.equal(sharedTsPlan.requiresReview, true);
+  assert.equal(sharedTsPlan.protectedContractsSatisfied, false);
+  assert.ok(sharedTsPlan.changedNodeIds.includes('node:production-deployer'));
+  assert.ok(sharedTsPlan.protectedViolations.some((v) => v.id === 'node:production-deployer'));
+
+  // Blood Wasm & TS compose synthetic cross-boundary edges without colon-delimited ID collisions.
+  const colonBundle = {
+    schemaVersion: 'create-something/operating-bundle.v1',
+    id: 'bundle:colon-edge-ids',
+    title: 'Colon Edge ID Bundle',
+    client: 'create-something',
+    owner: 'platform-ops',
+    provenance: { kind: 'declared', verification: 'unverified' },
+    root: {
+      id: 'graph:root',
+      title: 'Root',
+      rootNodeIds: ['a:b', 'a'],
+      nodes: [
+        {
+          id: 'a:b',
+          title: 'Owner A:B',
+          owner: 'platform-ops',
+          path: 'owners/ab',
+          tier: 'Automation',
+          surface: 'worker',
+          status: 'mapped',
+          gate: 'run',
+          subgraphRef: 'sg:one'
+        },
+        {
+          id: 'a',
+          title: 'Owner A',
+          owner: 'platform-ops',
+          path: 'owners/a',
+          tier: 'Automation',
+          surface: 'worker',
+          status: 'mapped',
+          gate: 'run',
+          subgraphRef: 'sg:two'
+        }
+      ],
+      edges: []
+    },
+    subgraphs: {
+      'sg:one': {
+        id: 'sg:one',
+        title: 'Subgraph One',
+        rootNodeIds: ['c'],
+        nodes: [
+          {
+            id: 'c',
+            title: 'Target C',
+            owner: 'platform-ops',
+            path: 'targets/c',
+            tier: 'Automation',
+            surface: 'worker',
+            status: 'mapped',
+            gate: 'run'
+          }
+        ],
+        edges: []
+      },
+      'sg:two': {
+        id: 'sg:two',
+        title: 'Subgraph Two',
+        rootNodeIds: ['b:c'],
+        nodes: [
+          {
+            id: 'b:c',
+            title: 'Target B:C',
+            owner: 'platform-ops',
+            path: 'targets/bc',
+            tier: 'Automation',
+            surface: 'worker',
+            status: 'mapped',
+            gate: 'run'
+          }
+        ],
+        edges: []
+      }
+    }
+  };
+  const colonComposed = composeOperatingBundleTopology(parseOperatingBundle(colonBundle));
+  assert.equal(colonComposed.edges.length, 2);
+  const colonWasmEval = bloodEvaluateOperatingBundle(colonBundle);
+  assert.equal(colonWasmEval.verification, 'unverified');
+  assert.equal(
+    colonWasmEval.topologyDigest,
+    topologyDigest(composeTopology(operatingBundleToOntologyModules(parseOperatingBundle(colonBundle))))
+  );
+
+  // Blood Wasm & TS zoom resolve exact node IDs starting with workflow: or evidence: before prefix fallback.
+  const prefixedNodeBundle = loadExample();
+  const renameCi = (id) => (id === 'node:release-ci' ? 'workflow:release-ci' : id);
+  const prefSlice = prefixedNodeBundle.subgraphs['slice:release-promotion'];
+  prefSlice.rootNodeIds = prefSlice.rootNodeIds.map(renameCi);
+  prefSlice.nodes = prefSlice.nodes.map((n) => ({ ...n, id: renameCi(n.id) }));
+  prefSlice.edges = prefSlice.edges.map((e) => ({
+    ...e,
+    source: renameCi(e.source),
+    target: renameCi(e.target)
+  }));
+  prefSlice.boundaryBindings.inputs = prefSlice.boundaryBindings.inputs.map((b) => ({
+    ...b,
+    targetNodeId: renameCi(b.targetNodeId)
+  }));
+  const prefWasmZoom = bloodZoomOperatingBundle(prefixedNodeBundle, {
+    zoomPath: ['node:release-promotion-slice', 'workflow:release-ci']
+  });
+  assert.equal(prefWasmZoom.level, 'workflow');
+  assert.equal(prefWasmZoom.refId, 'wf:release-promotion');
+  assert.equal(prefWasmZoom.verification, 'simulated');
+  const prefTsZoom = resolveOperatingBundleZoom(
+    parseOperatingBundle(prefixedNodeBundle),
+    ['node:release-promotion-slice', 'workflow:release-ci'],
+    bloodEvaluateOperatingBundle(prefixedNodeBundle)
+  );
+  assert.equal(prefTsZoom.level, 'workflow');
+  assert.equal(prefTsZoom.refId, 'wf:release-promotion');
+  assert.equal(prefTsZoom.verification, 'simulated');
 
   // Blood Wasm propagates bound inner output changes back to owning wrapper and external protected consumer.
   const withConsumer = loadExample();

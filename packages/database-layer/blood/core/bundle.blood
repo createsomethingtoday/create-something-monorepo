@@ -874,6 +874,21 @@ pub fn parse_bundle(text: str) -> OperatingBundle fails { BundleError } {
     parse_bundle_value(val)?
 }
 
+fn json_pair(a: str, b: str) -> str {
+    let buf = std.bytes.Bytes.new()
+    buf.push_byte(91u8)
+    push_json_str(mut buf, a)
+    buf.push_byte(44u8)
+    push_json_str(mut buf, b)
+    buf.push_byte(93u8)
+    std.bytes.Bytes.into_str_lossy(move buf)
+}
+
+fn synthetic_boundary_edge_id(kind: str, source: str, target: str) -> str {
+    let pair = json_pair(source, target)
+    "edge:${kind}:${pair}"
+}
+
 fn graph_to_ontology_module(graph: GraphSpec, subgraphs: Map<str, GraphSpec>) -> OntologyModule {
     let nodes = Vec.new<OntologyNode>()
     for n in graph.nodes {
@@ -906,7 +921,7 @@ fn graph_to_ontology_module(graph: GraphSpec, subgraphs: Map<str, GraphSpec>) ->
                 for sroot in target.root_node_ids {
                     root_set.insert(sroot.clone())
                     edges.push(OntologyEdge {
-                        id: "edge:contains:${n.id}:${sroot}",
+                        id: synthetic_boundary_edge_id("contains", n.id, sroot),
                         source: n.id.clone(),
                         target: sroot.clone(),
                         relation: "contains",
@@ -923,7 +938,7 @@ fn graph_to_ontology_module(graph: GraphSpec, subgraphs: Map<str, GraphSpec>) ->
                 sort_strs(mut bound_in_targets)
                 for tid in bound_in_targets {
                     edges.push(OntologyEdge {
-                        id: "edge:boundary-input:${n.id}:${tid}",
+                        id: synthetic_boundary_edge_id("boundary-input", n.id, tid),
                         source: n.id.clone(),
                         target: tid.clone(),
                         relation: "contains",
@@ -938,7 +953,7 @@ fn graph_to_ontology_module(graph: GraphSpec, subgraphs: Map<str, GraphSpec>) ->
                 sort_strs(mut bound_out_sources)
                 for sid in bound_out_sources {
                     edges.push(OntologyEdge {
-                        id: "edge:boundary-output:${n.id}:${sid}",
+                        id: synthetic_boundary_edge_id("boundary-output", n.id, sid),
                         source: n.id.clone(),
                         target: sid.clone(),
                         relation: "depends_on",
@@ -1063,7 +1078,7 @@ fn workflow_entry_signature(entry: WorkflowEntry) -> str {
     std.bytes.Bytes.into_str_lossy(move b)
 }
 
-fn record_node_policy_sigs(graph: GraphSpec, mut out: Map<str, str>) {
+fn record_node_policy_sigs(graph: GraphSpec, mut out: Map<str, (str, str)>, mut ids: Set<str>) {
     for n in graph.nodes {
         let b = std.bytes.Bytes.new()
         b.push_str("{\"evidenceGraphRef\":")
@@ -1081,7 +1096,9 @@ fn record_node_policy_sigs(graph: GraphSpec, mut out: Map<str, str>) {
         b.push_str(",\"workflowRef\":")
         if n.workflow_ref is .Some(wf) { push_json_str(mut b, wf) } else { b.push_str("null") }
         b.push_byte(125u8)
-        out.insert(n.id.clone(), std.bytes.Bytes.into_str_lossy(move b))
+        let occ_key = json_pair(graph.id, n.id)
+        out.insert(move occ_key, (n.id.clone(), std.bytes.Bytes.into_str_lossy(move b)))
+        ids.insert(n.id.clone())
     }
 }
 
@@ -1156,7 +1173,11 @@ fn evidence_entry_signature(entry: EvidenceRef) -> str {
     std.bytes.Bytes.into_str_lossy(move b)
 }
 
-fn record_edge_wiring_sigs(graph: GraphSpec, mut sigs: Map<str, str>, mut endpoints: Map<str, (str, str)>) {
+fn record_edge_wiring_sigs(
+    graph: GraphSpec,
+    mut occs: Map<str, (str, str, str, str)>,
+    mut ids: Set<str>,
+) {
     for e in graph.edges {
         let b = std.bytes.Bytes.new()
         b.push_byte(91u8)
@@ -1164,8 +1185,9 @@ fn record_edge_wiring_sigs(graph: GraphSpec, mut sigs: Map<str, str>, mut endpoi
         b.push_byte(44u8)
         if e.target_port is .Some(tp) { push_json_str(mut b, tp) } else { b.push_str("null") }
         b.push_byte(93u8)
-        sigs.insert(e.id.clone(), std.bytes.Bytes.into_str_lossy(move b))
-        endpoints.insert(e.id.clone(), (e.source.clone(), e.target.clone()))
+        let occ_key = json_pair(graph.id, e.id)
+        occs.insert(move occ_key, (e.id.clone(), std.bytes.Bytes.into_str_lossy(move b), e.source.clone(), e.target.clone()))
+        ids.insert(e.id.clone())
     }
 }
 
@@ -1184,51 +1206,77 @@ fn seed_graph_boundary_nodes(graph: GraphSpec, mut out: Vec<str>) {
 }
 
 fn collect_bundle_change_seeds(baseline: OperatingBundle, proposed: OperatingBundle) -> (Vec<str>, Vec<str>) {
-    let base_sigs = Map.new<str, str>()
-    let next_sigs = Map.new<str, str>()
-    let base_edge_sigs = Map.new<str, str>()
-    let base_edge_eps = Map.new<str, (str, str)>()
-    let next_edge_sigs = Map.new<str, str>()
-    let next_edge_eps = Map.new<str, (str, str)>()
+    let base_sigs = Map.new<str, (str, str)>()
+    let next_sigs = Map.new<str, (str, str)>()
+    let base_node_ids = Set.new<str>()
+    let next_node_ids = Set.new<str>()
+    let base_edge_occs = Map.new<str, (str, str, str, str)>()
+    let next_edge_occs = Map.new<str, (str, str, str, str)>()
+    let base_edge_ids = Set.new<str>()
+    let next_edge_ids = Set.new<str>()
 
-    record_node_policy_sigs(baseline.root, mut base_sigs)
-    record_edge_wiring_sigs(baseline.root, mut base_edge_sigs, mut base_edge_eps)
+    record_node_policy_sigs(baseline.root, mut base_sigs, mut base_node_ids)
+    record_edge_wiring_sigs(baseline.root, mut base_edge_occs, mut base_edge_ids)
     for k in baseline.subgraph_keys {
         if baseline.subgraphs.lookup(k) is .Some(sg) {
-            record_node_policy_sigs(sg, mut base_sigs)
-            record_edge_wiring_sigs(sg, mut base_edge_sigs, mut base_edge_eps)
+            record_node_policy_sigs(sg, mut base_sigs, mut base_node_ids)
+            record_edge_wiring_sigs(sg, mut base_edge_occs, mut base_edge_ids)
         }
     }
-    record_node_policy_sigs(proposed.root, mut next_sigs)
-    record_edge_wiring_sigs(proposed.root, mut next_edge_sigs, mut next_edge_eps)
+    record_node_policy_sigs(proposed.root, mut next_sigs, mut next_node_ids)
+    record_edge_wiring_sigs(proposed.root, mut next_edge_occs, mut next_edge_ids)
     for k in proposed.subgraph_keys {
         if proposed.subgraphs.lookup(k) is .Some(sg) {
-            record_node_policy_sigs(sg, mut next_sigs)
-            record_edge_wiring_sigs(sg, mut next_edge_sigs, mut next_edge_eps)
+            record_node_policy_sigs(sg, mut next_sigs, mut next_node_ids)
+            record_edge_wiring_sigs(sg, mut next_edge_occs, mut next_edge_ids)
         }
     }
 
     let changed_nodes = Vec.new<str>()
     let changed_edges = Vec.new<str>()
-    for k in base_sigs.keys_view() {
-        let l = base_sigs.get(k) ?? ""
-        if next_sigs.lookup(k) is .Some(r) {
-            if l != r { push_unique_str(mut changed_nodes, k) }
+    for occ_key in base_sigs.keys_view() {
+        if base_sigs.lookup(occ_key) is .Some((nid, lsig)) {
+            if next_node_ids.contains(nid) {
+                if next_sigs.lookup(occ_key) is .Some((_, rsig)) {
+                    if lsig != rsig { push_unique_str(mut changed_nodes, nid) }
+                } else {
+                    push_unique_str(mut changed_nodes, nid)
+                }
+            }
         }
     }
-    for eid in base_edge_sigs.keys_view() {
-        let l = base_edge_sigs.get(eid) ?? ""
-        if next_edge_sigs.lookup(eid) is .Some(r) {
-            if l != r {
-                push_unique_str(mut changed_edges, eid)
-                if base_edge_eps.lookup(eid) is .Some((bs, bt)) {
+    for occ_key in next_sigs.keys_view() {
+        if next_sigs.lookup(occ_key) is .Some((nid, _)) {
+            if base_node_ids.contains(nid) && !base_sigs.contains(occ_key) {
+                push_unique_str(mut changed_nodes, nid)
+            }
+        }
+    }
+    for occ_key in base_edge_occs.keys_view() {
+        if base_edge_occs.lookup(occ_key) is .Some((eid, lsig, bs, bt)) {
+            if next_edge_ids.contains(eid) {
+                if next_edge_occs.lookup(occ_key) is .Some((_, rsig, ns, nt)) {
+                    if lsig != rsig {
+                        push_unique_str(mut changed_edges, eid)
+                        push_unique_str(mut changed_nodes, bs)
+                        push_unique_str(mut changed_nodes, bt)
+                        push_unique_str(mut changed_nodes, ns)
+                        push_unique_str(mut changed_nodes, nt)
+                    }
+                } else {
+                    push_unique_str(mut changed_edges, eid)
                     push_unique_str(mut changed_nodes, bs)
                     push_unique_str(mut changed_nodes, bt)
                 }
-                if next_edge_eps.lookup(eid) is .Some((ns, nt)) {
-                    push_unique_str(mut changed_nodes, ns)
-                    push_unique_str(mut changed_nodes, nt)
-                }
+            }
+        }
+    }
+    for occ_key in next_edge_occs.keys_view() {
+        if next_edge_occs.lookup(occ_key) is .Some((eid, _, ns, nt)) {
+            if base_edge_ids.contains(eid) && !base_edge_occs.contains(occ_key) {
+                push_unique_str(mut changed_edges, eid)
+                push_unique_str(mut changed_nodes, ns)
+                push_unique_str(mut changed_nodes, nt)
             }
         }
     }

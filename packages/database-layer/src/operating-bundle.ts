@@ -1391,7 +1391,7 @@ export function operatingBundleToOntologyModules(bundle: OperatingBundleV1): Ont
       const rootSet = new Set(targetGraph.rootNodeIds);
       for (const subRootId of targetGraph.rootNodeIds) {
         edges.push({
-          id: `edge:contains:${node.id}:${subRootId}`,
+          id: `edge:contains:${JSON.stringify([node.id, subRootId])}`,
           source: node.id,
           target: subRootId,
           relation: 'contains',
@@ -1407,7 +1407,7 @@ export function operatingBundleToOntologyModules(bundle: OperatingBundleV1): Ont
       ].sort();
       for (const tid of boundInTargets) {
         edges.push({
-          id: `edge:boundary-input:${node.id}:${tid}`,
+          id: `edge:boundary-input:${JSON.stringify([node.id, tid])}`,
           source: node.id,
           target: tid,
           relation: 'contains',
@@ -1419,7 +1419,7 @@ export function operatingBundleToOntologyModules(bundle: OperatingBundleV1): Ont
       ].sort();
       for (const sid of boundOutSources) {
         edges.push({
-          id: `edge:boundary-output:${node.id}:${sid}`,
+          id: `edge:boundary-output:${JSON.stringify([node.id, sid])}`,
           source: node.id,
           target: sid,
           relation: 'depends_on',
@@ -1509,19 +1509,26 @@ function collectBundleChangeSeeds(
   baseline: OperatingBundleV1,
   proposed: OperatingBundleV1
 ): { changedNodeIds: string[]; changedEdgeIds: string[] } {
-  const baseSigs = new Map<string, string>();
-  const nextSigs = new Map<string, string>();
-  const baseEdges = new Map<string, { sig: string; source: string; target: string }>();
-  const nextEdges = new Map<string, { sig: string; source: string; target: string }>();
+  const baseNodeOccs = new Map<string, { nodeId: string; sig: string }>();
+  const nextNodeOccs = new Map<string, { nodeId: string; sig: string }>();
+  const baseNodeIds = new Set<string>();
+  const nextNodeIds = new Set<string>();
+  const baseEdgeOccs = new Map<string, { edgeId: string; sig: string; source: string; target: string }>();
+  const nextEdgeOccs = new Map<string, { edgeId: string; sig: string; source: string; target: string }>();
+  const baseEdgeIds = new Set<string>();
+  const nextEdgeIds = new Set<string>();
   const recordGraph = (
     graph: OperatingBundleGraphSpec,
-    nodeOut: Map<string, string>,
-    edgeOut: Map<string, { sig: string; source: string; target: string }>
+    nodeOut: Map<string, { nodeId: string; sig: string }>,
+    nodeIds: Set<string>,
+    edgeOut: Map<string, { edgeId: string; sig: string; source: string; target: string }>,
+    edgeIds: Set<string>
   ) => {
     for (const node of graph.nodes) {
-      nodeOut.set(
-        node.id,
-        canonicalOperatingBundleJson({
+      nodeIds.add(node.id);
+      nodeOut.set(JSON.stringify([graph.id, node.id]), {
+        nodeId: node.id,
+        sig: canonicalOperatingBundleJson({
           gate: node.gate,
           protected: Boolean(node.protected),
           workflowRef: node.workflowRef ?? null,
@@ -1530,10 +1537,12 @@ function collectBundleChangeSeeds(
           inputs: node.inputs ?? [],
           outputs: node.outputs ?? []
         })
-      );
+      });
     }
     for (const edge of graph.edges) {
-      edgeOut.set(edge.id, {
+      edgeIds.add(edge.id);
+      edgeOut.set(JSON.stringify([graph.id, edge.id]), {
+        edgeId: edge.id,
         sig: canonicalOperatingBundleJson([edge.sourcePort ?? null, edge.targetPort ?? null]),
         source: edge.source,
         target: edge.target
@@ -1542,23 +1551,39 @@ function collectBundleChangeSeeds(
   };
   const baseGraphs = [baseline.root, ...Object.values(baseline.subgraphs ?? {})];
   const nextGraphs = [proposed.root, ...Object.values(proposed.subgraphs ?? {})];
-  for (const g of baseGraphs) recordGraph(g, baseSigs, baseEdges);
-  for (const g of nextGraphs) recordGraph(g, nextSigs, nextEdges);
+  for (const g of baseGraphs) recordGraph(g, baseNodeOccs, baseNodeIds, baseEdgeOccs, baseEdgeIds);
+  for (const g of nextGraphs) recordGraph(g, nextNodeOccs, nextNodeIds, nextEdgeOccs, nextEdgeIds);
 
   const changedNodes = new Set<string>();
   const changedEdges = new Set<string>();
-  for (const [id, left] of baseSigs.entries()) {
-    const right = nextSigs.get(id);
-    if (right !== undefined && left !== right) {
-      changedNodes.add(id);
+  for (const [occKey, left] of baseNodeOccs.entries()) {
+    if (!nextNodeIds.has(left.nodeId)) continue;
+    const right = nextNodeOccs.get(occKey);
+    if (!right || left.sig !== right.sig) {
+      changedNodes.add(left.nodeId);
     }
   }
-  for (const [eid, left] of baseEdges.entries()) {
-    const right = nextEdges.get(eid);
-    if (right !== undefined && left.sig !== right.sig) {
-      changedEdges.add(eid);
+  for (const [occKey, right] of nextNodeOccs.entries()) {
+    if (baseNodeIds.has(right.nodeId) && !baseNodeOccs.has(occKey)) {
+      changedNodes.add(right.nodeId);
+    }
+  }
+  for (const [occKey, left] of baseEdgeOccs.entries()) {
+    if (!nextEdgeIds.has(left.edgeId)) continue;
+    const right = nextEdgeOccs.get(occKey);
+    if (!right || left.sig !== right.sig) {
+      changedEdges.add(left.edgeId);
       changedNodes.add(left.source);
       changedNodes.add(left.target);
+      if (right) {
+        changedNodes.add(right.source);
+        changedNodes.add(right.target);
+      }
+    }
+  }
+  for (const [occKey, right] of nextEdgeOccs.entries()) {
+    if (baseEdgeIds.has(right.edgeId) && !baseEdgeOccs.has(occKey)) {
+      changedEdges.add(right.edgeId);
       changedNodes.add(right.source);
       changedNodes.add(right.target);
     }
@@ -2549,6 +2574,50 @@ export function resolveOperatingBundleZoom(
   let parentNode: OperatingBundleNode | undefined;
 
   for (const token of zoomPath) {
+    const node = currentGraph.nodes.find((candidate) => candidate.id === token);
+    if (node) {
+      const nextPath = [...currentPath, token];
+      if (node.subgraphRef && bundle.subgraphs?.[node.subgraphRef]) {
+        parentNode = node;
+        currentGraph = bundle.subgraphs[node.subgraphRef];
+        currentLevel = 'subgraph';
+        currentRefId = node.subgraphRef;
+        currentPath = nextPath;
+        breadcrumbs.push({ label: currentGraph.title, path: nextPath, level: 'subgraph' });
+        continue;
+      }
+      if (node.workflowRef && bundle.workflows?.[node.workflowRef]) {
+        breadcrumbs.push({ label: `${node.title} workflow`, path: nextPath, level: 'workflow' });
+        return buildWorkflowFrame(
+          bundle,
+          node.workflowRef,
+          nextPath,
+          breadcrumbs,
+          workflowVerificationStage(evaluation, node.workflowRef),
+          {
+            inputs: node.inputs ?? [],
+            outputs: node.outputs ?? []
+          }
+        );
+      }
+      if (node.evidenceGraphRef && bundle.evidenceGraphs?.[node.evidenceGraphRef]) {
+        breadcrumbs.push({ label: `${node.title} evidence`, path: nextPath, level: 'evidence' });
+        const evSummary = evaluation?.evidence.find((e) => e.evidenceGraphRef === node.evidenceGraphRef);
+        return buildEvidenceFrame(
+          bundle,
+          node.evidenceGraphRef,
+          nextPath,
+          breadcrumbs,
+          evSummary?.verification ?? 'unverified'
+        );
+      }
+      throw new OperatingBundleValidationError(
+        'UNKNOWN_REF',
+        'zoomPath',
+        `Node "${token}" has no zoom target (subgraphRef, workflowRef, or evidenceGraphRef).`
+      );
+    }
+
     if (token.startsWith('workflow:')) {
       const wfRef = token.slice('workflow:'.length);
       const nextPath = [...currentPath, token];
@@ -2573,53 +2642,10 @@ export function resolveOperatingBundleZoom(
       return buildEvidenceFrame(bundle, evRef, nextPath, breadcrumbs, evSummary?.verification ?? 'unverified');
     }
 
-    const node = currentGraph.nodes.find((candidate) => candidate.id === token);
-    if (!node) {
-      throw new OperatingBundleValidationError(
-        'UNKNOWN_REF',
-        'zoomPath',
-        `Node "${token}" does not exist in "${currentGraph.id}".`
-      );
-    }
-    const nextPath = [...currentPath, token];
-    if (node.subgraphRef && bundle.subgraphs?.[node.subgraphRef]) {
-      parentNode = node;
-      currentGraph = bundle.subgraphs[node.subgraphRef];
-      currentLevel = 'subgraph';
-      currentRefId = node.subgraphRef;
-      currentPath = nextPath;
-      breadcrumbs.push({ label: currentGraph.title, path: nextPath, level: 'subgraph' });
-      continue;
-    }
-    if (node.workflowRef && bundle.workflows?.[node.workflowRef]) {
-      breadcrumbs.push({ label: `${node.title} workflow`, path: nextPath, level: 'workflow' });
-      return buildWorkflowFrame(
-        bundle,
-        node.workflowRef,
-        nextPath,
-        breadcrumbs,
-        workflowVerificationStage(evaluation, node.workflowRef),
-        {
-          inputs: node.inputs ?? [],
-          outputs: node.outputs ?? []
-        }
-      );
-    }
-    if (node.evidenceGraphRef && bundle.evidenceGraphs?.[node.evidenceGraphRef]) {
-      breadcrumbs.push({ label: `${node.title} evidence`, path: nextPath, level: 'evidence' });
-      const evSummary = evaluation?.evidence.find((e) => e.evidenceGraphRef === node.evidenceGraphRef);
-      return buildEvidenceFrame(
-        bundle,
-        node.evidenceGraphRef,
-        nextPath,
-        breadcrumbs,
-        evSummary?.verification ?? 'unverified'
-      );
-    }
     throw new OperatingBundleValidationError(
       'UNKNOWN_REF',
       'zoomPath',
-      `Node "${token}" has no zoom target (subgraphRef, workflowRef, or evidenceGraphRef).`
+      `Node "${token}" does not exist in "${currentGraph.id}".`
     );
   }
 

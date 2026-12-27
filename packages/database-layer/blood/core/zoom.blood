@@ -473,6 +473,42 @@ pub fn resolve_zoom(
     let parent_outputs = Vec.new<Port>()
 
     for token in zoom_path {
+        let found_idx: Option<u64> = .None
+        for i in 0u64..current_graph.nodes.len() {
+            if current_graph.nodes[i].id == token { found_idx = .Some(i); break }
+        }
+        if found_idx is .Some(nidx) {
+            let node = current_graph.nodes[nidx].clone()
+            current_path.push(token.clone())
+
+            if node.subgraph_ref is .Some(sref) {
+                if bundle.subgraphs.lookup(sref) is .Some(sg) {
+                    has_parent = true
+                    parent_id = node.id.clone()
+                    parent_inputs = clone_ports(node.inputs.view_of())
+                    parent_outputs = clone_ports(node.outputs.view_of())
+                    current_graph = move sg
+                    current_level = "subgraph"
+                    current_ref_id = move sref
+                    breadcrumbs.push(ZoomBreadcrumb { label: current_graph.title.clone(), path: clone_strs(current_path.view_of()), level: "subgraph" })
+                    continue
+                }
+            }
+            if node.workflow_ref is .Some(wref) {
+                if bundle.workflows.contains(wref) {
+                    breadcrumbs.push(ZoomBreadcrumb { label: "${node.title} workflow", path: clone_strs(current_path.view_of()), level: "workflow" })
+                    return build_workflow_frame(bundle, wref, current_path, breadcrumbs, find_wf_verification(eval, wref), node.inputs.view_of(), node.outputs.view_of())?
+                }
+            }
+            if node.evidence_graph_ref is .Some(eref) {
+                if bundle.evidence_graphs.contains(eref) {
+                    breadcrumbs.push(ZoomBreadcrumb { label: "${node.title} evidence", path: clone_strs(current_path.view_of()), level: "evidence" })
+                    return build_evidence_frame(bundle, eref, current_path, breadcrumbs, find_ev_verification(eval, eref))?
+                }
+            }
+            fail make_err("UNKNOWN_REF", "zoomPath", "Node \"${token}\" has no zoom target (subgraphRef, workflowRef, or evidenceGraphRef).")
+        }
+
         if token.starts_with("workflow:") {
             let wf_ref: str = token[9u64..token.len()].clone()
             current_path.push(token.clone())
@@ -488,42 +524,7 @@ pub fn resolve_zoom(
             return build_evidence_frame(bundle, ev_ref, current_path, breadcrumbs, find_ev_verification(eval, ev_ref))?
         }
 
-        let found_idx: Option<u64> = .None
-        for i in 0u64..current_graph.nodes.len() {
-            if current_graph.nodes[i].id == token { found_idx = .Some(i); break }
-        }
-        let .Some(nidx) = found_idx else {
-            fail make_err("UNKNOWN_REF", "zoomPath", "Node \"${token}\" does not exist in \"${current_graph.id}\".")
-        }
-        let node = current_graph.nodes[nidx].clone()
-        current_path.push(token.clone())
-
-        if node.subgraph_ref is .Some(sref) {
-            if bundle.subgraphs.lookup(sref) is .Some(sg) {
-                has_parent = true
-                parent_id = node.id.clone()
-                parent_inputs = clone_ports(node.inputs.view_of())
-                parent_outputs = clone_ports(node.outputs.view_of())
-                current_graph = move sg
-                current_level = "subgraph"
-                current_ref_id = move sref
-                breadcrumbs.push(ZoomBreadcrumb { label: current_graph.title.clone(), path: clone_strs(current_path.view_of()), level: "subgraph" })
-                continue
-            }
-        }
-        if node.workflow_ref is .Some(wref) {
-            if bundle.workflows.contains(wref) {
-                breadcrumbs.push(ZoomBreadcrumb { label: "${node.title} workflow", path: clone_strs(current_path.view_of()), level: "workflow" })
-                return build_workflow_frame(bundle, wref, current_path, breadcrumbs, find_wf_verification(eval, wref), node.inputs.view_of(), node.outputs.view_of())?
-            }
-        }
-        if node.evidence_graph_ref is .Some(eref) {
-            if bundle.evidence_graphs.contains(eref) {
-                breadcrumbs.push(ZoomBreadcrumb { label: "${node.title} evidence", path: clone_strs(current_path.view_of()), level: "evidence" })
-                return build_evidence_frame(bundle, eref, current_path, breadcrumbs, find_ev_verification(eval, eref))?
-            }
-        }
-        fail make_err("UNKNOWN_REF", "zoomPath", "Node \"${token}\" has no zoom target (subgraphRef, workflowRef, or evidenceGraphRef).")
+        fail make_err("UNKNOWN_REF", "zoomPath", "Node \"${token}\" does not exist in \"${current_graph.id}\".")
     }
 
     let alignment = Vec.new<str>()
