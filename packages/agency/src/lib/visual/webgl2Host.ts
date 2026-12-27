@@ -100,21 +100,29 @@ void main() {
 }`;
 
 const LIT_FRAG = `#version 300 es
-precision mediump float;
+precision highp float;
 in vec3 vNormal;
 in vec3 vWorld;
 uniform vec3 uColor;
 uniform vec3 uEmissive;
 uniform float uAlpha;
 uniform float uLit;
+uniform float uFlatShading;
 uniform vec3 uKeyDir;
 uniform vec3 uRimColor;
 out vec4 fragColor;
 void main() {
   vec3 col = uColor;
   if (uLit > 0.5) {
-    vec3 n = normalize(vNormal);
-    if (!gl_FrontFacing) n = -n;
+    vec3 n;
+    if (uFlatShading > 0.5) {
+      vec3 fn = cross(dFdx(vWorld), dFdy(vWorld));
+      float len2 = dot(fn, fn);
+      n = len2 > 1e-10 ? fn * inversesqrt(len2) : normalize(vNormal);
+    } else {
+      n = normalize(vNormal);
+      if (!gl_FrontFacing) n = -n;
+    }
     float ndl = max(dot(n, normalize(uKeyDir)), 0.0);
     float hemi = n.y * 0.5 + 0.5;
     float rim = pow(1.0 - max(abs(n.z), 0.0), 2.2) * 0.32;
@@ -194,6 +202,7 @@ export class MinimalWebGL2Host {
       uEmissive: gl.getUniformLocation(this.litProg, 'uEmissive'),
       uAlpha: gl.getUniformLocation(this.litProg, 'uAlpha'),
       uLit: gl.getUniformLocation(this.litProg, 'uLit'),
+      uFlatShading: gl.getUniformLocation(this.litProg, 'uFlatShading'),
       uKeyDir: gl.getUniformLocation(this.litProg, 'uKeyDir'),
       uRimColor: gl.getUniformLocation(this.litProg, 'uRimColor')
     };
@@ -321,6 +330,7 @@ export class MinimalWebGL2Host {
       emissive?: Rgb;
       alpha?: number;
       lit?: boolean;
+      flatShading?: boolean;
       polygonOffset?: boolean;
       additive?: boolean;
       depthWrite?: boolean;
@@ -338,6 +348,7 @@ export class MinimalWebGL2Host {
     gl.uniform3fv(this.litLocs.uEmissive, opts.emissive ?? [0, 0, 0]);
     gl.uniform1f(this.litLocs.uAlpha, alpha);
     gl.uniform1f(this.litLocs.uLit, opts.lit === false ? 0 : 1);
+    gl.uniform1f(this.litLocs.uFlatShading, opts.flatShading ? 1 : 0);
     gl.uniform3fv(this.litLocs.uKeyDir, opts.keyDir ?? [-0.4, 0.7, 0.6]);
     gl.uniform3fv(this.litLocs.uRimColor, opts.rimColor ?? [0.2, 0.35, 0.6]);
 
@@ -350,7 +361,12 @@ export class MinimalWebGL2Host {
 
     if (alpha < 0.995 || opts.additive) {
       gl.enable(gl.BLEND);
-      gl.blendFunc(gl.SRC_ALPHA, opts.additive ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA);
+      gl.blendFuncSeparate(
+        gl.SRC_ALPHA,
+        opts.additive ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA,
+        gl.ONE,
+        gl.ONE_MINUS_SRC_ALPHA
+      );
     } else {
       gl.disable(gl.BLEND);
     }
@@ -379,7 +395,7 @@ export class MinimalWebGL2Host {
     gl.disable(gl.POLYGON_OFFSET_FILL);
     if (alpha < 0.995) {
       gl.enable(gl.BLEND);
-      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       gl.depthMask(false);
     } else {
       gl.disable(gl.BLEND);
@@ -480,8 +496,10 @@ export function buildCylinderGeometry(
     const th = thetaStart + u * thetaLength;
     const c = Math.cos(th), s = Math.sin(th);
     if (axis === 'x') {
-      pos.push(-half, radius * c, radius * s, half, radius * c, radius * s);
-      norm.push(0, c, s, 0, c, s);
+      // Match a y-axis cylinder rotated by Rz(-pi/2): (y, -x, z) -> (x, -r*sin(th), r*cos(th)).
+      // This preserves camera-facing (+y, +z) cutaways centered around negative theta.
+      pos.push(-half, -radius * s, radius * c, half, -radius * s, radius * c);
+      norm.push(0, -s, c, 0, -s, c);
     } else {
       pos.push(radius * s, -half, radius * c, radius * s, half, radius * c);
       norm.push(s, 0, c, s, 0, c);
@@ -489,7 +507,7 @@ export function buildCylinderGeometry(
   }
   for (let i = 0; i < radialSegments; i++) {
     const a = i * 2;
-    idx.push(a, a + 1, a + 3, a, a + 3, a + 2);
+    idx.push(a, a + 3, a + 1, a, a + 2, a + 3);
   }
   return {
     positions: new Float32Array(pos),

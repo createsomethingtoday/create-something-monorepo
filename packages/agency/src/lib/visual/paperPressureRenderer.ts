@@ -237,7 +237,12 @@ export function createPaperPressureRenderer(
     const controlWeight = Math.max(0, Math.min(1, stageProgress - 1));
 
     host.beginFrame([0, 0, 0, 0]);
-    host.drawMesh(paperGeo, vp, worldMat, { color: sheet, rimColor: signal, keyDir: [-5, 7, 8] });
+    host.drawMesh(paperGeo, vp, worldMat, {
+      color: sheet,
+      rimColor: signal,
+      keyDir: [-5, 7, 8],
+      flatShading: true
+    });
     if (buildWeight > 0.01) {
       host.drawLines(routeGeo, vp, worldMat, review, buildWeight * 0.92);
     }
