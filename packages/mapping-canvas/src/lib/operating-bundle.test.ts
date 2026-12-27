@@ -109,6 +109,21 @@ describe('Draw operating bundle adapter & WebMCP tools', () => {
     delete ciCopy.outputs;
     conflicting.root.nodes.push(ciCopy);
     expect(() => evaluateDrawOperatingBundle(conflicting)).toThrow(/conflicting node node:release-ci/);
+
+    // Shared-node occurrences conservatively combine verification (untested root copy keeps node unverified).
+    const sharedVer = structuredClone(RELEASE_PROMOTION_EXAMPLE_BUNDLE);
+    const caselessDef = structuredClone(sharedVer.workflows!['wf:release-promotion'].definition);
+    caselessDef.workflowId = 'software.release.caseless';
+    sharedVer.workflows!['wf:caseless'] = { id: 'wf:caseless', definition: caselessDef };
+    const sharedCi = structuredClone(
+      sharedVer.subgraphs!['slice:release-promotion'].nodes.find((n) => n.id === 'node:release-ci')!
+    );
+    delete sharedCi.inputs;
+    delete sharedCi.outputs;
+    sharedCi.workflowRef = 'wf:caseless';
+    sharedVer.root.nodes.push(sharedCi);
+    const sharedEval = evaluateDrawOperatingBundle(sharedVer);
+    expect(sharedEval.evaluation.nodeVerification['node:release-ci']).toBe('unverified');
   });
 
   it('computes fallback node verification per workflow before Wasm loads', () => {

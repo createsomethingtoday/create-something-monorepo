@@ -99,6 +99,8 @@ export function evaluateDrawOperatingBundle(
     simulation.workflows.length > 0 && simulation.passedCount > 0 && simulation.allPassed
       ? 'simulated'
       : 'unverified';
+  const verificationRank = (stage: OperatingBundleEvaluationSummary['verification']): number =>
+    stage === 'verified' ? 3 : stage === 'observed' ? 2 : stage === 'simulated' ? 1 : 0;
   const nodeVerification: OperatingBundleEvaluationSummary['nodeVerification'] = {};
   const allGraphs = [bundle.root, ...Object.values(bundle.subgraphs ?? {})];
   for (const graph of allGraphs) {
@@ -109,7 +111,10 @@ export function evaluateDrawOperatingBundle(
         stage =
           wf && wf.compiled && wf.allPassed && wf.passedCount > 0 ? 'simulated' : 'unverified';
       }
-      nodeVerification[node.id] = stage;
+      const prev = nodeVerification[node.id];
+      if (prev === undefined || verificationRank(stage) < verificationRank(prev)) {
+        nodeVerification[node.id] = stage;
+      }
     }
   }
   const unresolved: string[] = [];

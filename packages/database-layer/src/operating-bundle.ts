@@ -1882,6 +1882,30 @@ function validateWorkflowDefinitionBrowser(def: Record<string, unknown>): string
   if (systems.error) return systems.error;
   const objects = collectWorkflowIds(def, 'objects');
   if (objects.error) return objects.error;
+  const agents = collectWorkflowIds(def, 'agents');
+  if (agents.error) return agents.error;
+
+  const agentAllowedById = new Map<string, Set<string>>();
+  if (Array.isArray(def.agents)) {
+    for (let i = 0; i < def.agents.length; i += 1) {
+      const ag = def.agents[i] as Record<string, unknown>;
+      const agId = String(ag.id);
+      const allowed = new Set<string>();
+      if (ag.allowedActionIds !== undefined) {
+        if (!Array.isArray(ag.allowedActionIds)) {
+          return `Agent "${agId}" allowedActionIds must be an array.`;
+        }
+        for (let j = 0; j < ag.allowedActionIds.length; j += 1) {
+          const aid = ag.allowedActionIds[j];
+          if (typeof aid !== 'string' || !actions.ids.has(aid)) {
+            return `Agent "${agId}" references unknown action "${String(aid)}".`;
+          }
+          allowed.add(aid);
+        }
+      }
+      agentAllowedById.set(agId, allowed);
+    }
+  }
 
   if (Array.isArray(def.objects)) {
     for (let i = 0; i < def.objects.length; i += 1) {
@@ -1902,6 +1926,7 @@ function validateWorkflowDefinitionBrowser(def: Record<string, unknown>): string
   }
   const ACTION_KINDS = new Set(['read', 'write', 'decision', 'publish']);
   const BASE_RECEIPT_FIELDS = ['workflow_id', 'action_id', 'correlation_id', 'outcome'];
+  const actionAgentById = new Map<string, string>();
   for (const rawAction of def.actions as Record<string, unknown>[]) {
     const aid = String(rawAction.id);
     if (!nonEmptyStr(rawAction.kind) || !ACTION_KINDS.has(rawAction.kind)) {
@@ -1919,16 +1944,16 @@ function validateWorkflowDefinitionBrowser(def: Record<string, unknown>): string
         return `Approval-required action "${aid}" must require approval and name an approval owner.`;
       }
     }
-    let systemsCount = 0;
+    const systemsTouchedSet = new Set<string>();
     if (rawAction.systemsTouched !== undefined) {
       if (!Array.isArray(rawAction.systemsTouched)) {
         return `Action "${aid}" systemsTouched must be an array.`;
       }
-      systemsCount = rawAction.systemsTouched.length;
       for (const sid of rawAction.systemsTouched) {
         if (typeof sid !== 'string' || !systems.ids.has(sid)) {
           return `Action "${aid}" references unknown system "${String(sid)}".`;
         }
+        systemsTouchedSet.add(sid);
       }
     }
     const reqEvidence: string[] = [];
@@ -1944,28 +1969,82 @@ function validateWorkflowDefinitionBrowser(def: Record<string, unknown>): string
       }
     }
     const reqEvidenceSet = new Set(reqEvidence);
+    const reqValues =
+      rawAction.requiredEvidenceValues &&
+      typeof rawAction.requiredEvidenceValues === 'object' &&
+      !Array.isArray(rawAction.requiredEvidenceValues)
+        ? (rawAction.requiredEvidenceValues as Record<string, unknown>)
+        : undefined;
+    const reqMatchers =
+      rawAction.requiredEvidenceMatchers &&
+      typeof rawAction.requiredEvidenceMatchers === 'object' &&
+      !Array.isArray(rawAction.requiredEvidenceMatchers)
+        ? (rawAction.requiredEvidenceMatchers as Record<string, { kind?: string; values?: unknown[] }>)
+        : undefined;
     if (rawAction.requiredEvidenceValues !== undefined) {
-      if (!rawAction.requiredEvidenceValues || typeof rawAction.requiredEvidenceValues !== 'object' || Array.isArray(rawAction.requiredEvidenceValues)) {
+      if (!reqValues) {
         return `Action "${aid}" requiredEvidenceValues must be an object.`;
       }
-      for (const field of Object.keys(rawAction.requiredEvidenceValues as Record<string, unknown>)) {
+      for (const [field, val] of Object.entries(reqValues)) {
         if (!reqEvidenceSet.has(field)) {
           return `Action "${aid}" requiredEvidenceValues.${field} must also be declared in requiredEvidence.`;
+        }
+        if (reqMatchers?.[field] && !matchesEvidenceMatcher(val, reqMatchers[field])) {
+          return `Action "${aid}" requiredEvidenceValues.${field} conflicts with its matcher.`;
         }
       }
     }
     if (rawAction.requiredEvidenceMatchers !== undefined) {
-      if (!rawAction.requiredEvidenceMatchers || typeof rawAction.requiredEvidenceMatchers !== 'object' || Array.isArray(rawAction.requiredEvidenceMatchers)) {
+      if (!reqMatchers) {
         return `Action "${aid}" requiredEvidenceMatchers must be an object.`;
       }
-      for (const field of Object.keys(rawAction.requiredEvidenceMatchers as Record<string, unknown>)) {
+      for (const field of Object.keys(reqMatchers)) {
         if (!reqEvidenceSet.has(field)) {
           return `Action "${aid}" requiredEvidenceMatchers.${field} must also be declared in requiredEvidence.`;
         }
       }
     }
+    if (rawAction.tool !== undefined && rawAction.tool !== null) {
+      if (typeof rawAction.tool !== 'object' || Array.isArray(rawAction.tool)) {
+        return `Action "${aid}" tool must be an object.`;
+      }
+      const tool = rawAction.tool as Record<string, unknown>;
+      if (!nonEmptyStr(tool.targetSystemId) || !systems.ids.has(tool.targetSystemId)) {
+        return `Action "${aid}" tool references unknown system "${String(tool.targetSystemId ?? '')}".`;
+      }
+      if (!systemsTouchedSet.has(tool.targetSystemId)) {
+        return `Action "${aid}" tool target "${tool.targetSystemId}" must be declared in systemsTouched.`;
+      }
+      if (Array.isArray(tool.parameters)) {
+        for (const p of tool.parameters as Record<string, unknown>[]) {
+          const pname = typeof p?.name === 'string' ? p.name : '';
+          const ptype = typeof p?.type === 'string' ? p.type : '';
+          if (!reqEvidenceSet.has(pname)) {
+            return `Action "${aid}" tool parameter "${pname}" must be backed by requiredEvidence.`;
+          }
+          if (reqMatchers?.[pname] && ptype !== 'string') {
+            return `Action "${aid}" evidence matcher for "${pname}" requires a string tool parameter.`;
+          }
+          if (reqValues?.[pname] !== undefined && typeof reqValues[pname] !== ptype) {
+            return `Action "${aid}" evidence value constraint for "${pname}" does not match tool parameter type "${ptype}".`;
+          }
+        }
+      }
+    }
+    if (rawAction.agentId !== undefined && rawAction.agentId !== null) {
+      if (!nonEmptyStr(rawAction.agentId)) {
+        return `Action "${aid}" agentId must be a non-empty string.`;
+      }
+      if (!agents.ids.has(rawAction.agentId)) {
+        return `Action "${aid}" references unknown agent "${rawAction.agentId}".`;
+      }
+      if (!agentAllowedById.get(rawAction.agentId)?.has(aid)) {
+        return `Action "${aid}" assigns agent "${rawAction.agentId}" but is absent from that agent allowlist.`;
+      }
+      actionAgentById.set(aid, rawAction.agentId);
+    }
     if (rawAction.kind !== 'read') {
-      if (systemsCount === 0) {
+      if (systemsTouchedSet.size === 0) {
         return `Consequential action "${aid}" must name at least one owning system in systemsTouched.`;
       }
       if (reqEvidence.length === 0) {
@@ -1981,6 +2060,13 @@ function validateWorkflowDefinitionBrowser(def: Record<string, unknown>): string
       const rec = rawAction.recovery as Record<string, unknown> | undefined;
       if (!rec || !nonEmptyStr(rec.owner) || !nonEmptyStr(rec.path)) {
         return `Consequential action "${aid}" must name a recovery owner and path.`;
+      }
+    }
+  }
+  for (const [agId, allowed] of agentAllowedById.entries()) {
+    for (const aid of allowed) {
+      if (actionAgentById.get(aid) !== agId) {
+        return `Agent "${agId}" allowlists action "${aid}", but that action is not assigned to the agent.`;
       }
     }
   }

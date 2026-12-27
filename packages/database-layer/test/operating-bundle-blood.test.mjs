@@ -584,6 +584,38 @@ test('Blood Wasm fail-closed error codes, zoom, and Atlas/Draw projections match
   assert.equal(mixedTsSim.allPassed, true);
   assert.equal(mixedTsSim.passedCount, 3);
 
+  // Agent assignment outside allowlist fails compilation in both Blood Wasm and TS.
+  const badAgentBundle = loadExample();
+  badAgentBundle.workflows['wf:release-promotion'].definition.actions.find(
+    (a) => a.id === 'promote_release'
+  ).agentId = 'release-verifier';
+  const badAgentWasm = bloodEvaluateOperatingBundle(badAgentBundle);
+  assert.equal(badAgentWasm.verification, 'unverified');
+  assert.equal(badAgentWasm.simulation.allPassed, false);
+  assert.equal(badAgentWasm.simulation.workflows[0].compiled, false);
+  const badAgentTs = simulateOperatingBundleWorkflowsBrowser(parseOperatingBundle(badAgentBundle));
+  assert.equal(badAgentTs.allPassed, false);
+  assert.equal(badAgentTs.workflows[0].compiled, false);
+
+  // Shared-node occurrences conservatively combine verification (min rank across modules).
+  const sharedVerBundle = loadExample();
+  const untestedWfDef = structuredClone(
+    sharedVerBundle.workflows['wf:release-promotion'].definition
+  );
+  untestedWfDef.workflowId = 'software.release.caseless';
+  sharedVerBundle.workflows['wf:caseless'] = { id: 'wf:caseless', definition: untestedWfDef };
+  const ciRootCopy = structuredClone(
+    sharedVerBundle.subgraphs['slice:release-promotion'].nodes.find(
+      (n) => n.id === 'node:release-ci'
+    )
+  );
+  delete ciRootCopy.inputs;
+  delete ciRootCopy.outputs;
+  ciRootCopy.workflowRef = 'wf:caseless';
+  sharedVerBundle.root.nodes.push(ciRootCopy);
+  const sharedVerWasm = bloodEvaluateOperatingBundle(sharedVerBundle);
+  assert.equal(sharedVerWasm.nodeVerification['node:release-ci'], 'unverified');
+
   // Consequential action with empty systemsTouched fails compilation in both Blood Wasm and TS.
   const noSysBundle = loadExample();
   noSysBundle.workflows['wf:release-promotion'].definition.actions.find(

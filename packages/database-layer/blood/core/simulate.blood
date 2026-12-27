@@ -389,6 +389,8 @@ fn validate_action_contracts(
     aid: str,
     actor_ids: Set<str>,
     system_ids: Set<str>,
+    agent_ids: Set<str>,
+    agent_allowed: Map<str, Vec<str>>,
 ) -> Option<str> {
     let .Some(kind) = req_wf_str(act, "kind") else {
         return .Some("Action \"${aid}\" is missing kind.")
@@ -422,12 +424,11 @@ fn validate_action_contracts(
         }
     }
 
-    let systems_count: u64 = 0u64
+    let systems_list = Vec.new<str>()
     if act.get_view("systemsTouched") is .Some(st) {
         if !st.is_array() {
             return .Some("Action \"${aid}\" systemsTouched must be an array.")
         }
-        systems_count = st.len()
         for j in 0u64..st.len() {
             if st.at_view(j) is .Some(sv_item) {
                 let .Some(sid) = sv_item.as_str() else {
@@ -436,6 +437,7 @@ fn validate_action_contracts(
                 if !system_ids.contains(sid) {
                     return .Some("Action \"${aid}\" references unknown system \"${sid}\".")
                 }
+                systems_list.push(move sid)
             }
         }
     }
@@ -461,9 +463,19 @@ fn validate_action_contracts(
         if !rev_vals.is_object() {
             return .Some("Action \"${aid}\" requiredEvidenceValues must be an object.")
         }
-        for k in obj_keys(rev_vals.to_owned()) {
+        let rev_vals_obj = rev_vals.to_owned()
+        for k in obj_keys(rev_vals_obj) {
             if !str_vec_contains(req_ev_list.view_of(), k) {
                 return .Some("Action \"${aid}\" requiredEvidenceValues.${k} must also be declared in requiredEvidence.")
+            }
+            if act.get_view("requiredEvidenceMatchers") is .Some(rev_ms) && rev_ms.is_object() {
+                if rev_ms.get_view(k) is .Some(m) {
+                    if rev_vals_obj.get_view(k) is .Some(v) {
+                        if !matcher_satisfied(.Some(v.to_owned()), m.to_owned()) {
+                            return .Some("Action \"${aid}\" requiredEvidenceValues.${k} conflicts with its matcher.")
+                        }
+                    }
+                }
             }
         }
     }
@@ -478,8 +490,71 @@ fn validate_action_contracts(
         }
     }
 
+    if act.get_view("tool") is .Some(tv) && !tv.is_null() {
+        if !tv.is_object() {
+            return .Some("Action \"${aid}\" tool must be an object.")
+        }
+        let tool_obj = tv.to_owned()
+        let .Some(tsys) = req_wf_str(tool_obj, "targetSystemId") else {
+            return .Some("Action \"${aid}\" tool is missing targetSystemId.")
+        }
+        if !system_ids.contains(tsys) {
+            return .Some("Action \"${aid}\" tool references unknown system \"${tsys}\".")
+        }
+        if !str_vec_contains(systems_list.view_of(), tsys) {
+            return .Some("Action \"${aid}\" tool target \"${tsys}\" must be declared in systemsTouched.")
+        }
+        if tool_obj.get_view("parameters") is .Some(params) && params.is_array() {
+            for j in 0u64..params.len() {
+                if params.at_view(j) is .Some(p_item) && p_item.is_object() {
+                    let p_obj = p_item.to_owned()
+                    let pname = req_wf_str(p_obj, "name") ?? ""
+                    let ptype = req_wf_str(p_obj, "type") ?? ""
+                    if !str_vec_contains(req_ev_list.view_of(), pname) {
+                        return .Some("Action \"${aid}\" tool parameter \"${pname}\" must be backed by requiredEvidence.")
+                    }
+                    if act.get_view("requiredEvidenceMatchers") is .Some(rm) && rm.is_object() {
+                        if rm.get_view(pname).is_some() && ptype != "string" {
+                            return .Some("Action \"${aid}\" evidence matcher for \"${pname}\" requires a string tool parameter.")
+                        }
+                    }
+                    if act.get_view("requiredEvidenceValues") is .Some(rv) && rv.is_object() {
+                        if rv.get_view(pname) is .Some(cv) {
+                            let ok_type = if ptype == "string" { cv.is_str() }
+                                else if ptype == "number" { cv.is_number() }
+                                else if ptype == "boolean" { cv.is_bool() }
+                                else { true }
+                            if !ok_type {
+                                return .Some("Action \"${aid}\" evidence value constraint for \"${pname}\" does not match tool parameter type \"${ptype}\".")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if act.get_view("agentId") is .Some(agv) && !agv.is_null() {
+        let .Some(ag_id) = agv.as_str() else {
+            return .Some("Action \"${aid}\" agentId must be a string.")
+        }
+        if ag_id.trim().len() == 0u64 {
+            return .Some("Action \"${aid}\" agentId must be non-empty.")
+        }
+        if !agent_ids.contains(ag_id) {
+            return .Some("Action \"${aid}\" references unknown agent \"${ag_id}\".")
+        }
+        if agent_allowed.lookup(ag_id) is .Some(allowed) {
+            if !str_vec_contains(allowed.view_of(), aid) {
+                return .Some("Action \"${aid}\" assigns agent \"${ag_id}\" but is absent from that agent allowlist.")
+            }
+        } else {
+            return .Some("Action \"${aid}\" assigns agent \"${ag_id}\" but is absent from that agent allowlist.")
+        }
+    }
+
     if kind != "read" {
-        if systems_count == 0u64 {
+        if systems_list.len() == 0u64 {
             return .Some("Consequential action \"${aid}\" must name at least one owning system in systemsTouched.")
         }
         if req_ev_list.len() == 0u64 {
@@ -551,6 +626,36 @@ fn validate_workflow_definition(def: std.json.Value) -> Option<str> {
     if sys_err is .Some(msg) { return .Some(move msg) }
     let (object_ids, obj_err) = collect_unique_ids(def, "objects", false, false)
     if obj_err is .Some(msg) { return .Some(move msg) }
+    let (agent_ids, agent_err) = collect_unique_ids(def, "agents", false, false)
+    if agent_err is .Some(msg) { return .Some(move msg) }
+
+    let agent_allowed = Map.new<str, Vec<str>>()
+    if def.get_view("agents") is .Some(ags) && ags.is_array() {
+        for i in 0u64..ags.len() {
+            if ags.at_view(i) is .Some(item) {
+                let ag = item.to_owned()
+                let ag_id = req_wf_str(ag, "id") ?? std.text.show(i)
+                let allowed = Vec.new<str>()
+                if ag.get_view("allowedActionIds") is .Some(aa) {
+                    if !aa.is_array() {
+                        return .Some("Agent \"${ag_id}\" allowedActionIds must be an array.")
+                    }
+                    for j in 0u64..aa.len() {
+                        if aa.at_view(j) is .Some(a_item) {
+                            let .Some(a_id) = a_item.as_str() else {
+                                return .Some("Agent \"${ag_id}\" allowedActionIds[${std.text.show(j)}] must be a string.")
+                            }
+                            if !action_ids.contains(a_id) {
+                                return .Some("Agent \"${ag_id}\" references unknown action \"${a_id}\".")
+                            }
+                            allowed.push(move a_id)
+                        }
+                    }
+                }
+                agent_allowed.insert(move ag_id, move allowed)
+            }
+        }
+    }
 
     if def.get_view("objects") is .Some(objs) && objs.is_array() {
         for i in 0u64..objs.len() {
@@ -581,13 +686,30 @@ fn validate_workflow_definition(def: std.json.Value) -> Option<str> {
         }
     }
 
+    let action_agents = Map.new<str, str>()
     if def.get_view("actions") is .Some(acts) && acts.is_array() {
         for i in 0u64..acts.len() {
             if acts.at_view(i) is .Some(item) {
                 let act = item.to_owned()
                 let aid = req_wf_str(act, "id") ?? std.text.show(i)
-                if validate_action_contracts(act, aid, actor_ids, system_ids) is .Some(err) {
+                if validate_action_contracts(act, aid, actor_ids, system_ids, agent_ids, agent_allowed) is .Some(err) {
                     return .Some(move err)
+                }
+                if act.get_view("agentId") is .Some(agv) {
+                    if agv.as_str() is .Some(ag_id) {
+                        action_agents.insert(move aid, move ag_id)
+                    }
+                }
+            }
+        }
+    }
+
+    for ag_id in agent_allowed.keys_view() {
+        if agent_allowed.lookup(ag_id) is .Some(allowed) {
+            for a_id in allowed {
+                let assigned = action_agents.get(a_id) ?? ""
+                if assigned != ag_id {
+                    return .Some("Agent \"${ag_id}\" allowlists action \"${a_id}\", but that action is not assigned to the agent.")
                 }
             }
         }
@@ -1120,6 +1242,11 @@ fn record_graph_verification(
                 if verification_rank(ev_stage) > verification_rank(stage) {
                     stage = ev_stage
                 }
+            }
+        }
+        if out.lookup(node.id) is .Some(prev) {
+            if verification_rank(prev) < verification_rank(stage) {
+                stage = prev
             }
         }
         out.insert(node.id.clone(), move stage)
