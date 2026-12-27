@@ -1650,6 +1650,15 @@ function collectBundleChangeSeeds(
       }
     }
   }
+  const baseTopProtected = new Set(baseline.protectedNodeIds ?? []);
+  const nextTopProtected = new Set(proposed.protectedNodeIds ?? []);
+  for (const id of baseTopProtected) {
+    if (!nextTopProtected.has(id)) changedNodes.add(id);
+  }
+  for (const id of nextTopProtected) {
+    if (!baseTopProtected.has(id)) changedNodes.add(id);
+  }
+
   return {
     changedNodeIds: [...changedNodes].sort(),
     changedEdgeIds: [...changedEdges].sort()

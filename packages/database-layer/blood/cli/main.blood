@@ -106,6 +106,18 @@ fn run_cli(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { operat
     fail operating_bundle_core.make_err("INVALID_VALUE", "argv", "Unknown command \"${cmd}\". Expected check, simulate, plan, zoom, or project.")
 }
 
+fn err_json(code: str, path: str, message: str) -> str {
+    let b = std.bytes.Bytes.new()
+    b.push_str("{\"ok\":false,\"code\":")
+    operating_bundle_core.push_json_str(mut b, code)
+    b.push_str(",\"path\":")
+    operating_bundle_core.push_json_str(mut b, path)
+    b.push_str(",\"error\":")
+    operating_bundle_core.push_json_str(mut b, message)
+    b.push_byte(125u8)
+    std.bytes.Bytes.into_str_lossy(move b)
+}
+
 pub fn main() -> u8 {
     provide { std.sys.Host } {
         let args = std.os.args()
@@ -113,7 +125,7 @@ pub fn main() -> u8 {
             run_cli(args.view_of())?
         } catch {
             err => {
-                err_line("{\"ok\":false,\"code\":\"${err.code}\",\"path\":\"${err.path}\",\"error\":\"${err.message}\"}")
+                err_line(err_json(err.code, err.path, err.message))
                 1u8
             },
         }

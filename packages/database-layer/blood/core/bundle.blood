@@ -1359,6 +1359,21 @@ fn collect_bundle_change_seeds(baseline: OperatingBundle, proposed: OperatingBun
             }
         }
     }
+    let base_top_protected = Set.new<str>()
+    let next_top_protected = Set.new<str>()
+    for id in baseline.protected_node_ids { base_top_protected.insert(id.clone()) }
+    for id in proposed.protected_node_ids { next_top_protected.insert(id.clone()) }
+    for id in base_top_protected.items_view() {
+        if !next_top_protected.contains(id) {
+            push_unique_str(mut changed_nodes, id)
+        }
+    }
+    for id in next_top_protected.items_view() {
+        if !base_top_protected.contains(id) {
+            push_unique_str(mut changed_nodes, id)
+        }
+    }
+
     sort_strs(mut changed_nodes)
     sort_strs(mut changed_edges)
     (move changed_nodes, move changed_edges)

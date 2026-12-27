@@ -563,6 +563,25 @@ test('Blood Wasm fail-closed error codes, zoom, and Atlas/Draw projections match
   assert.equal(reusedTsSim.allPassed, true);
   assert.equal(reusedTsSim.passedCount, 3);
 
+  // Removing a top-level protectedNodeIds entry is detected in both Blood Wasm and TS planners.
+  const topProtBase = loadExample();
+  delete topProtBase.subgraphs['slice:release-promotion'].nodes.find(
+    (n) => n.id === 'node:production-deployer'
+  ).protected;
+  topProtBase.protectedNodeIds = ['node:production-deployer'];
+  const topProtProposed = structuredClone(topProtBase);
+  topProtProposed.protectedNodeIds = [];
+  const topProtWasm = bloodPlanOperatingBundleChange(topProtBase, topProtProposed);
+  assert.equal(topProtWasm.requiresReview, true);
+  assert.equal(topProtWasm.protectedContractsSatisfied, false);
+  assert.ok(topProtWasm.changedNodeIds.includes('node:production-deployer'));
+  assert.ok(topProtWasm.protectedViolations.some((v) => v.id === 'node:production-deployer'));
+  const topProtTs = planOperatingBundleChangeBrowser(topProtBase, topProtProposed);
+  assert.equal(topProtTs.requiresReview, true);
+  assert.equal(topProtTs.protectedContractsSatisfied, false);
+  assert.ok(topProtTs.changedNodeIds.includes('node:production-deployer'));
+  assert.ok(topProtTs.protectedViolations.some((v) => v.id === 'node:production-deployer'));
+
   // Blood Wasm propagates bound inner output changes back to owning wrapper and external protected consumer.
   const withConsumer = loadExample();
   withConsumer.root.nodes.push({
