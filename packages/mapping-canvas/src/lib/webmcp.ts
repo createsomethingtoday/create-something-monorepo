@@ -1623,7 +1623,8 @@ export function createDrawWebMcpTools(controller: DrawController): DrawWebMcpToo
         const projected = projectBundleToDrawDocument(evaluated.bundle, {
           zoomPath: evaluated.zoom.path,
           evaluation: evaluated.evaluation,
-          plan: evaluated.plan
+          plan: evaluated.plan,
+          baseline
         });
         const currentRevision = drawRevision(currentDoc);
         const { before, after } = await controller.applyOperations(
@@ -1680,7 +1681,8 @@ export function createDrawWebMcpTools(controller: DrawController): DrawWebMcpToo
         const projected = projectBundleToDrawDocument(evaluated.bundle, {
           zoomPath: evaluated.zoom.path,
           evaluation: evaluated.evaluation,
-          plan: evaluated.plan
+          plan: evaluated.plan,
+          baseline: state.baseline
         });
         const { before, after } = await controller.applyOperations(
           [

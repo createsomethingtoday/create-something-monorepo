@@ -134,6 +134,220 @@ fn find_transition_target(def: std.json.Value, initial_state: str, action_id: st
     .None
 }
 
+fn req_wf_str(v: std.json.Value, key: str) -> Option<str> {
+    let .Some(fv) = v.get_view(key) else { return .None }
+    let .Some(s) = fv.as_str() else { return .None }
+    if s.trim().len() == 0u64 { return .None }
+    .Some(move s)
+}
+
+fn is_valid_workflow_schema(s: str) -> bool {
+    s == "workflow_definition.v0.1" || s == "workflow_definition.v0.2" || s == "workflow_definition.v0.3"
+}
+
+fn is_valid_autonomy(a: str) -> bool {
+    a == "auto_allow" || a == "approval_required" || a == "manual_only" || a == "blocked"
+}
+
+priv fn collect_unique_ids(def: std.json.Value, key: str, require_nonempty: bool, require_present: bool) -> (Set<str>, Option<str>) {
+    let ids = Set.new<str>()
+    let .Some(arr) = def.get_view(key) else {
+        if require_present { return (move ids, .Some("Workflow definition is missing \"${key}\" array.")) }
+        return (move ids, .None)
+    }
+    if !arr.is_array() {
+        return (move ids, .Some("Workflow definition \"${key}\" must be an array."))
+    }
+    if require_nonempty && arr.len() == 0u64 {
+        return (move ids, .Some("Workflow definition \"${key}\" must contain at least one entry."))
+    }
+    for i in 0u64..arr.len() {
+        let .Some(item) = arr.at_view(i) else {
+            return (move ids, .Some("Workflow definition \"${key}[${std.text.show(i)}]\" is missing."))
+        }
+        if !item.is_object() {
+            return (move ids, .Some("Workflow definition \"${key}[${std.text.show(i)}]\" must be an object."))
+        }
+        let .Some(idv) = item.get_view("id") else {
+            return (move ids, .Some("Workflow definition \"${key}[${std.text.show(i)}]\" is missing \"id\"."))
+        }
+        let .Some(id) = idv.as_str() else {
+            return (move ids, .Some("Workflow definition \"${key}[${std.text.show(i)}].id\" must be a non-empty string."))
+        }
+        if id.trim().len() == 0u64 {
+            return (move ids, .Some("Workflow definition \"${key}[${std.text.show(i)}].id\" must be a non-empty string."))
+        }
+        if ids.contains(id) {
+            return (move ids, .Some("Duplicate id \"${id}\" in workflow definition \"${key}\"."))
+        }
+        ids.insert(move id)
+    }
+    (move ids, .None)
+}
+
+fn validate_workflow_definition(def: std.json.Value) -> Option<str> {
+    let .Some(sv) = req_wf_str(def, "schemaVersion") else {
+        return .Some("Workflow definition is missing schemaVersion.")
+    }
+    if !is_valid_workflow_schema(sv) {
+        return .Some("Unsupported workflow schemaVersion \"${sv}\".")
+    }
+    if req_wf_str(def, "workflowId").is_none() {
+        return .Some("Workflow definition is missing workflowId.")
+    }
+    if req_wf_str(def, "version").is_none() {
+        return .Some("Workflow definition is missing version.")
+    }
+    if req_wf_str(def, "title").is_none() {
+        return .Some("Workflow definition is missing title.")
+    }
+    let .Some(owners) = def.get_view("owners") else {
+        return .Some("Workflow definition is missing owners.")
+    }
+    if !owners.is_object() {
+        return .Some("Workflow definition owners must be an object.")
+    }
+    let ow_val = owners.to_owned()
+    if req_wf_str(ow_val, "workflow").is_none() || req_wf_str(ow_val, "policy").is_none() || req_wf_str(ow_val, "technical").is_none() {
+        return .Some("Workflow definition owners must include non-empty workflow, policy, and technical strings.")
+    }
+
+    let (actor_ids, actor_err) = collect_unique_ids(def, "actors", true, true)
+    if actor_err is .Some(msg) { return .Some(move msg) }
+    let (state_ids, state_err) = collect_unique_ids(def, "states", true, true)
+    if state_err is .Some(msg) { return .Some(move msg) }
+    let (action_ids, action_err) = collect_unique_ids(def, "actions", true, true)
+    if action_err is .Some(msg) { return .Some(move msg) }
+    let (_, tr_err) = collect_unique_ids(def, "transitions", false, true)
+    if tr_err is .Some(msg) { return .Some(move msg) }
+    let (system_ids, sys_err) = collect_unique_ids(def, "systems", false, false)
+    if sys_err is .Some(msg) { return .Some(move msg) }
+    let (object_ids, obj_err) = collect_unique_ids(def, "objects", false, false)
+    if obj_err is .Some(msg) { return .Some(move msg) }
+
+    if def.get_view("objects") is .Some(objs) && objs.is_array() {
+        for i in 0u64..objs.len() {
+            if objs.at_view(i) is .Some(item) {
+                let obj = item.to_owned()
+                let .Some(ss) = req_wf_str(obj, "sourceSystemId") else {
+                    return .Some("Workflow object[${std.text.show(i)}] is missing sourceSystemId.")
+                }
+                if !system_ids.contains(ss) {
+                    return .Some("Workflow object[${std.text.show(i)}] references unknown system \"${ss}\".")
+                }
+            }
+        }
+    }
+
+    if def.get_view("events") is .Some(evs) {
+        if !evs.is_array() { return .Some("Workflow definition \"events\" must be an array.") }
+        for i in 0u64..evs.len() {
+            if evs.at_view(i) is .Some(item) {
+                let ev = item.to_owned()
+                let .Some(oid) = req_wf_str(ev, "objectId") else {
+                    return .Some("Workflow event[${std.text.show(i)}] is missing objectId.")
+                }
+                if !object_ids.contains(oid) {
+                    return .Some("Workflow event[${std.text.show(i)}] references unknown object \"${oid}\".")
+                }
+            }
+        }
+    }
+
+    if def.get_view("actions") is .Some(acts) && acts.is_array() {
+        for i in 0u64..acts.len() {
+            if acts.at_view(i) is .Some(item) {
+                let act = item.to_owned()
+                let aid = req_wf_str(act, "id") ?? std.text.show(i)
+                let .Some(auth) = req_wf_str(act, "authority") else {
+                    return .Some("Action \"${aid}\" is missing authority.")
+                }
+                if !actor_ids.contains(auth) {
+                    return .Some("Action \"${aid}\" references unknown authority \"${auth}\".")
+                }
+                let .Some(autonomy) = req_wf_str(act, "autonomy") else {
+                    return .Some("Action \"${aid}\" is missing autonomy.")
+                }
+                if !is_valid_autonomy(autonomy) {
+                    return .Some("Action \"${aid}\" has invalid autonomy \"${autonomy}\".")
+                }
+                if autonomy == "approval_required" {
+                    let .Some(ap) = act.get_view("approval") else {
+                        return .Some("Approval-required action \"${aid}\" is missing approval contract.")
+                    }
+                    if !ap.is_object() {
+                        return .Some("Approval-required action \"${aid}\" approval must be an object.")
+                    }
+                    let ap_obj = ap.to_owned()
+                    let req_flag = if ap_obj.get_view("required") is .Some(rv) { rv.as_bool() ?? false } else { false }
+                    if !req_flag || req_wf_str(ap_obj, "owner").is_none() {
+                        return .Some("Approval-required action \"${aid}\" must require approval and name an approval owner.")
+                    }
+                }
+                if act.get_view("systemsTouched") is .Some(st) {
+                    if !st.is_array() {
+                        return .Some("Action \"${aid}\" systemsTouched must be an array.")
+                    }
+                    for j in 0u64..st.len() {
+                        if st.at_view(j) is .Some(sv_item) {
+                            let .Some(sid) = sv_item.as_str() else {
+                                return .Some("Action \"${aid}\" systemsTouched[${std.text.show(j)}] must be a string.")
+                            }
+                            if !system_ids.contains(sid) {
+                                return .Some("Action \"${aid}\" references unknown system \"${sid}\".")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if def.get_view("transitions") is .Some(trs) && trs.is_array() {
+        for i in 0u64..trs.len() {
+            if trs.at_view(i) is .Some(item) {
+                let tr = item.to_owned()
+                let tid = req_wf_str(tr, "id") ?? std.text.show(i)
+                let .Some(fr) = req_wf_str(tr, "from") else {
+                    return .Some("Transition \"${tid}\" is missing from state.")
+                }
+                if !state_ids.contains(fr) {
+                    return .Some("Transition \"${tid}\" references unknown state \"${fr}\".")
+                }
+                let .Some(to_s) = req_wf_str(tr, "to") else {
+                    return .Some("Transition \"${tid}\" is missing to state.")
+                }
+                if !state_ids.contains(to_s) {
+                    return .Some("Transition \"${tid}\" references unknown state \"${to_s}\".")
+                }
+                let .Some(act_id) = req_wf_str(tr, "actionId") else {
+                    return .Some("Transition \"${tid}\" is missing actionId.")
+                }
+                if !action_ids.contains(act_id) {
+                    return .Some("Transition \"${tid}\" references unknown action \"${act_id}\".")
+                }
+            }
+        }
+    }
+
+    if def.get_view("evaluations") is .Some(evals) {
+        if !evals.is_array() { return .Some("Workflow definition \"evaluations\" must be an array.") }
+        for i in 0u64..evals.len() {
+            if evals.at_view(i) is .Some(item) {
+                let ev = item.to_owned()
+                let .Some(act_id) = req_wf_str(ev, "actionId") else {
+                    return .Some("Evaluation[${std.text.show(i)}] is missing actionId.")
+                }
+                if !action_ids.contains(act_id) {
+                    return .Some("Evaluation[${std.text.show(i)}] references unknown action \"${act_id}\".")
+                }
+            }
+        }
+    }
+
+    .None
+}
+
 pub fn simulate_workflows(bundle: OperatingBundle) -> (Vec<WorkflowSimulation>, u64, u64, bool, Map<str, Set<str>>) {
     let results = Vec.new<WorkflowSimulation>()
     let action_ids_by_wf = Map.new<str, Set<str>>()
@@ -194,7 +408,11 @@ pub fn simulate_workflows(bundle: OperatingBundle) -> (Vec<WorkflowSimulation>, 
         let compiled = true
         let err_msg = ""
 
-        if entry.cases is .Some(manifest) {
+        if validate_workflow_definition(def) is .Some(reason) {
+            compiled = false
+            err_msg = move reason
+            wf_failed = 1u64
+        } else if entry.cases is .Some(manifest) {
             let m_wf = if manifest.get_view("workflowId") is .Some(mv) { mv.as_str() ?? "" } else { "" }
             if m_wf != workflow_id {
                 compiled = false

@@ -1558,6 +1558,153 @@ function matchesEvidenceMatcher(
   return values.includes(actual);
 }
 
+const WORKFLOW_SCHEMA_VERSIONS = new Set([
+  'workflow_definition.v0.1',
+  'workflow_definition.v0.2',
+  'workflow_definition.v0.3'
+]);
+const WORKFLOW_AUTONOMY_VALUES = new Set([
+  'auto_allow',
+  'approval_required',
+  'manual_only',
+  'blocked'
+]);
+
+function nonEmptyStr(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+function collectWorkflowIds(
+  def: Record<string, unknown>,
+  key: string,
+  options: { requireNonEmpty?: boolean; requirePresent?: boolean } = {}
+): { ids: Set<string>; error: string | null } {
+  const ids = new Set<string>();
+  const raw = def[key];
+  if (raw === undefined) {
+    return {
+      ids,
+      error: options.requirePresent ? `Workflow definition is missing "${key}" array.` : null
+    };
+  }
+  if (!Array.isArray(raw)) {
+    return { ids, error: `Workflow definition "${key}" must be an array.` };
+  }
+  if (options.requireNonEmpty && raw.length === 0) {
+    return { ids, error: `Workflow definition "${key}" must contain at least one entry.` };
+  }
+  for (let i = 0; i < raw.length; i += 1) {
+    const item = raw[i];
+    if (!item || typeof item !== 'object') {
+      return { ids, error: `Workflow definition "${key}[${i}]" must be an object.` };
+    }
+    const id = (item as Record<string, unknown>).id;
+    if (!nonEmptyStr(id)) {
+      return { ids, error: `Workflow definition "${key}[${i}].id" must be a non-empty string.` };
+    }
+    if (ids.has(id)) {
+      return { ids, error: `Duplicate id "${id}" in workflow definition "${key}".` };
+    }
+    ids.add(id);
+  }
+  return { ids, error: null };
+}
+
+function validateWorkflowDefinitionBrowser(def: Record<string, unknown>): string | null {
+  if (!nonEmptyStr(def.schemaVersion)) return 'Workflow definition is missing schemaVersion.';
+  if (!WORKFLOW_SCHEMA_VERSIONS.has(def.schemaVersion)) {
+    return `Unsupported workflow schemaVersion "${def.schemaVersion}".`;
+  }
+  if (!nonEmptyStr(def.workflowId)) return 'Workflow definition is missing workflowId.';
+  if (!nonEmptyStr(def.version)) return 'Workflow definition is missing version.';
+  if (!nonEmptyStr(def.title)) return 'Workflow definition is missing title.';
+  if (!def.owners || typeof def.owners !== 'object') {
+    return 'Workflow definition owners must be an object.';
+  }
+  const owners = def.owners as Record<string, unknown>;
+  if (!nonEmptyStr(owners.workflow) || !nonEmptyStr(owners.policy) || !nonEmptyStr(owners.technical)) {
+    return 'Workflow definition owners must include non-empty workflow, policy, and technical strings.';
+  }
+
+  const actors = collectWorkflowIds(def, 'actors', { requireNonEmpty: true, requirePresent: true });
+  if (actors.error) return actors.error;
+  const states = collectWorkflowIds(def, 'states', { requireNonEmpty: true, requirePresent: true });
+  if (states.error) return states.error;
+  const actions = collectWorkflowIds(def, 'actions', { requireNonEmpty: true, requirePresent: true });
+  if (actions.error) return actions.error;
+  const transitions = collectWorkflowIds(def, 'transitions', { requirePresent: true });
+  if (transitions.error) return transitions.error;
+  const systems = collectWorkflowIds(def, 'systems');
+  if (systems.error) return systems.error;
+  const objects = collectWorkflowIds(def, 'objects');
+  if (objects.error) return objects.error;
+
+  if (Array.isArray(def.objects)) {
+    for (let i = 0; i < def.objects.length; i += 1) {
+      const obj = def.objects[i] as Record<string, unknown>;
+      if (!nonEmptyStr(obj?.sourceSystemId) || !systems.ids.has(obj.sourceSystemId)) {
+        return `Workflow object[${i}] references unknown system "${String(obj?.sourceSystemId ?? '')}".`;
+      }
+    }
+  }
+  if (def.events !== undefined) {
+    if (!Array.isArray(def.events)) return 'Workflow definition "events" must be an array.';
+    for (let i = 0; i < def.events.length; i += 1) {
+      const ev = def.events[i] as Record<string, unknown>;
+      if (!nonEmptyStr(ev?.objectId) || !objects.ids.has(ev.objectId)) {
+        return `Workflow event[${i}] references unknown object "${String(ev?.objectId ?? '')}".`;
+      }
+    }
+  }
+  for (const rawAction of def.actions as Record<string, unknown>[]) {
+    const aid = String(rawAction.id);
+    if (!nonEmptyStr(rawAction.authority) || !actors.ids.has(rawAction.authority)) {
+      return `Action "${aid}" references unknown authority "${String(rawAction.authority ?? '')}".`;
+    }
+    if (!nonEmptyStr(rawAction.autonomy) || !WORKFLOW_AUTONOMY_VALUES.has(rawAction.autonomy)) {
+      return `Action "${aid}" has invalid autonomy "${String(rawAction.autonomy ?? '')}".`;
+    }
+    if (rawAction.autonomy === 'approval_required') {
+      const ap = rawAction.approval as Record<string, unknown> | undefined;
+      if (!ap || ap.required !== true || !nonEmptyStr(ap.owner)) {
+        return `Approval-required action "${aid}" must require approval and name an approval owner.`;
+      }
+    }
+    if (rawAction.systemsTouched !== undefined) {
+      if (!Array.isArray(rawAction.systemsTouched)) {
+        return `Action "${aid}" systemsTouched must be an array.`;
+      }
+      for (const sid of rawAction.systemsTouched) {
+        if (typeof sid !== 'string' || !systems.ids.has(sid)) {
+          return `Action "${aid}" references unknown system "${String(sid)}".`;
+        }
+      }
+    }
+  }
+  for (const tr of def.transitions as Record<string, unknown>[]) {
+    const tid = String(tr.id);
+    if (!nonEmptyStr(tr.from) || !states.ids.has(tr.from)) {
+      return `Transition "${tid}" references unknown state "${String(tr.from ?? '')}".`;
+    }
+    if (!nonEmptyStr(tr.to) || !states.ids.has(tr.to)) {
+      return `Transition "${tid}" references unknown state "${String(tr.to ?? '')}".`;
+    }
+    if (!nonEmptyStr(tr.actionId) || !actions.ids.has(tr.actionId)) {
+      return `Transition "${tid}" references unknown action "${String(tr.actionId ?? '')}".`;
+    }
+  }
+  if (def.evaluations !== undefined) {
+    if (!Array.isArray(def.evaluations)) return 'Workflow definition "evaluations" must be an array.';
+    for (let i = 0; i < def.evaluations.length; i += 1) {
+      const ev = def.evaluations[i] as Record<string, unknown>;
+      if (!nonEmptyStr(ev?.actionId) || !actions.ids.has(ev.actionId)) {
+        return `Evaluation[${i}] references unknown action "${String(ev?.actionId ?? '')}".`;
+      }
+    }
+  }
+  return null;
+}
+
 /** Browser-safe simulation preview aligned with `@createsomething/workflow-compiler#replayWorkflow`. */
 export function simulateOperatingBundleWorkflowsBrowser(
   bundle: OperatingBundleV1
@@ -1606,6 +1753,24 @@ export function simulateOperatingBundleWorkflowsBrowser(
         requiredEvidence,
         receiptFields
       });
+    }
+
+    const defError = validateWorkflowDefinitionBrowser(def);
+    if (defError) {
+      workflows.push({
+        workflowRef,
+        workflowId,
+        compiled: false,
+        engine: 'browser_preview',
+        error: defError,
+        actionGates,
+        cases: [],
+        passedCount: 0,
+        failedCount: 1,
+        allPassed: false
+      });
+      failedCount += 1;
+      continue;
     }
 
     const cases: OperatingBundleReplayCaseSummary[] = [];

@@ -166,7 +166,9 @@ export function projectBundleToDrawDocument(
     now?: string;
   } = {}
 ): CanvasDocument {
-  const projected = isOperatingBundleBloodActive()
+  const useBloodProjection =
+    isOperatingBundleBloodActive() && (!options.plan || Boolean(options.baseline));
+  const projected = useBloodProjection
     ? bloodProjectDrawDocument(bundle, {
         zoomPath: options.zoomPath,
         ...(options.baseline ? { baseline: options.baseline } : {}),

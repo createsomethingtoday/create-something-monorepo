@@ -87,6 +87,7 @@ fn minimal_bundle_json() -> str {
             "version": "0.1.0",
             "title": "Test Release",
             "owners": {"workflow": "ops", "policy": "sec", "technical": "ops"},
+            "systems": [{"id": "src", "title": "Source"}],
             "actors": [{"id": "bot", "title": "Bot"}, {"id": "mgr", "title": "Mgr"}],
             "states": [{"id": "cand", "title": "Cand"}, {"id": "ver", "title": "Ver"}, {"id": "prod", "title": "Prod", "terminal": true}],
             "objects": [{"id": "artifact", "title": "Artifact", "sourceSystemId": "src", "requiredFields": ["sha"]}],
@@ -230,4 +231,17 @@ test "signed evidence graph promotes to verified and tampered digest fails close
     let tampered_txt = valid_txt.replace(digest, "sha256:0000000000000000000000000000000000000000000000000000000000000000")
     let err_code = try { let _ = evaluate_bundle(parse_bundle(tampered_txt)?, "blood_native")?; "" } catch { BundleError { code, .. } => code }
     assert err_code == "INVALID_VALUE"
+}
+
+test "malformed workflow definition without states fails compilation and stays unverified" {
+    let broken = minimal_bundle_json().replace(
+        "\"states\": [{\"id\": \"cand\", \"title\": \"Cand\"}, {\"id\": \"ver\", \"title\": \"Ver\"}, {\"id\": \"prod\", \"title\": \"Prod\", \"terminal\": true}],",
+        "\"states\": [],",
+    )
+    let ev = evaluate_bundle(parse_bundle(broken)?, "blood_native")?
+    assert ev.workflows.len() == 1u64
+    assert ev.workflows[0u64].compiled == false
+    assert ev.workflows[0u64].all_passed == false
+    assert ev.workflows[0u64].cases.len() == 0u64
+    assert ev.verification == "unverified"
 }

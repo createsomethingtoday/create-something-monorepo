@@ -3,18 +3,18 @@
   "reviews": [
     {
       "candidateId": "discovered.contract-reconciliation.02415a6b0fde887ef8ed",
-      "sourceSha256": "sha256:38da83ab248a3849eb2841888d5934de9d777b83b3d0f7467b0b5b3780fdaae7",
-      "definitionSha256": "sha256:9272925d6480958c0f9fa019372fd31f6ca9316df98320369fd42650c41d90af",
+      "sourceSha256": "sha256:d3263e0c5a52efc813b4a8764c465ef25c4f5cb2b1c8e43b99bc9030ae2c5642",
+      "definitionSha256": "sha256:0f4298b2f9ff7fe5958423cd134347e14c8d035dda14d8e450f6a9083b13e75f",
       "policySha256": "sha256:4b7a6db6fa0e56da15c31bee0207c53b34f8b0f3f6208ef715c043a5203eeea3",
       "decision": "approved",
       "reviewedBy": "create-something-engineering",
-      "reviewedAt": "2026-12-18T15:55:38.150Z"
+      "reviewedAt": "2026-12-27T06:29:45.179Z"
     }
   ],
   "registration": {
     "candidateId": "discovered.contract-reconciliation.02415a6b0fde887ef8ed",
-    "sourceSha256": "sha256:38da83ab248a3849eb2841888d5934de9d777b83b3d0f7467b0b5b3780fdaae7",
-    "definitionSha256": "sha256:9272925d6480958c0f9fa019372fd31f6ca9316df98320369fd42650c41d90af",
+    "sourceSha256": "sha256:d3263e0c5a52efc813b4a8764c465ef25c4f5cb2b1c8e43b99bc9030ae2c5642",
+    "definitionSha256": "sha256:0f4298b2f9ff7fe5958423cd134347e14c8d035dda14d8e450f6a9083b13e75f",
     "policySha256": "sha256:4b7a6db6fa0e56da15c31bee0207c53b34f8b0f3f6208ef715c043a5203eeea3",
     "registrationId": "internal.database-layer.contract-validation@1"
   }

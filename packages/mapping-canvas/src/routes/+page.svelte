@@ -1371,10 +1371,11 @@
     context.restore(); const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png')); if (!blob) throw new Error('PNG export failed'); download(blob, 'image/png', 'png'); status = 'Viewport PNG exported';
   }
   function canImportCanvas() { return ready && nativeRole !== 'companion' && !sharing && !replacingDocument && !agentMutationActive && !hostBatches.isRecovering && !drawing && !transformGesture && !pinch && !pendingTouchAction && !resizingGroupId && !resizeOrigin && !movingObjectId && !dragOrigin && !wheelTimer && !noteInput.hasPending(); }
-  async function commitProjectedBundle(projected: CanvasDocument) {
+  async function commitProjectedBundle(projected: CanvasDocument, options: { preserveDocumentId?: boolean } = {}) {
     await coordinateDocumentReplacement(async () => {
       const previous = history.present, managed = currentManagedShare();
-      const next = projected.id === previous.id ? { ...projected, updatedAt: mintReplacementTimestamp(previous.updatedAt) } : { ...projected, id: crypto.randomUUID(), updatedAt: new Date().toISOString() };
+      const keepId = Boolean(options.preserveDocumentId) || projected.id === previous.id;
+      const next = keepId ? { ...projected, id: previous.id, updatedAt: mintReplacementTimestamp(previous.updatedAt) } : { ...projected, id: crypto.randomUUID(), updatedAt: new Date().toISOString() };
       const committed = await commitHostReplacement(() => next, (value) => value, (value) => history = { past: [], present: value, future: [] }, 'import');
       selectedIds = [];
       if (nativeRole === 'web') await writeCanvasDocument(committed); else queueSave(committed);
@@ -1387,6 +1388,7 @@
     bundleError = null;
     try {
       const raw = JSON.parse(rawText) as unknown;
+      const hadActiveBundle = Boolean(activeOperatingBundle);
       const setBaseline = options.setBaseline ?? !operatingBundleBaseline;
       const baseline = setBaseline ? null : operatingBundleBaseline;
       const zoomPath = options.zoomPath ?? operatingBundleZoomPath;
@@ -1397,8 +1399,15 @@
       operatingBundleResult = evaluated;
       bundlePanelOpen = true;
       if (options.apply) {
-        const projected = projectBundleToDrawDocument(evaluated.bundle, { zoomPath: evaluated.zoom.path, evaluation: evaluated.evaluation, plan: evaluated.plan });
-        await commitProjectedBundle(projected);
+        const preserveDocumentId = !setBaseline && hadActiveBundle;
+        const projected = projectBundleToDrawDocument(evaluated.bundle, {
+          zoomPath: evaluated.zoom.path,
+          evaluation: evaluated.evaluation,
+          plan: evaluated.plan,
+          baseline,
+          ...(preserveDocumentId ? { documentId: history.present.id } : {})
+        });
+        await commitProjectedBundle(projected, { preserveDocumentId });
       } else {
         status = `Operating bundle evaluated · ${evaluated.evaluation.verification} · review_only`;
       }
@@ -1414,8 +1423,14 @@
       operatingBundleZoomPath = evaluated.zoom.path;
       operatingBundleResult = evaluated;
       bundleError = null;
-      const projected = projectBundleToDrawDocument(evaluated.bundle, { zoomPath: evaluated.zoom.path, evaluation: evaluated.evaluation, plan: evaluated.plan });
-      await commitProjectedBundle(projected);
+      const projected = projectBundleToDrawDocument(evaluated.bundle, {
+        zoomPath: evaluated.zoom.path,
+        evaluation: evaluated.evaluation,
+        plan: evaluated.plan,
+        baseline: operatingBundleBaseline,
+        documentId: history.present.id
+      });
+      await commitProjectedBundle(projected, { preserveDocumentId: true });
     } catch (error) {
       bundleError = error instanceof Error ? error.message : 'Zoom failed';
     }

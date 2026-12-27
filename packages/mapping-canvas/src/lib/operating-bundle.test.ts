@@ -1,4 +1,7 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
+import { initOperatingBundleBloodWasmSync } from '@create-something/database-layer/operating-bundle/blood';
 import { createDocument, isDocument, normalizeDocument, type CanvasDocument } from './document';
 import { applyCanvasOperations } from './paired-session';
 import { createDrawWebMcpTools } from './webmcp';
@@ -152,5 +155,51 @@ describe('Draw operating bundle adapter & WebMCP tools', () => {
       })
     ).rejects.toThrow(/draw_load_operating_bundle.*REPLACE CANVAS/);
     expect(controller.read()).toEqual(initial);
+  });
+
+  it('preserves protected violation flags and rejects malformed workflows under Blood Wasm', () => {
+    const wasmBytes = readFileSync(
+      fileURLToPath(new URL('../../static/wasm/operating-bundle.wasm', import.meta.url))
+    );
+    expect(initOperatingBundleBloodWasmSync(wasmBytes)).toBe(true);
+
+    const proposed = structuredClone(RELEASE_PROMOTION_EXAMPLE_BUNDLE);
+    proposed.subgraphs!['slice:release-promotion'].nodes.find((n) => n.id === 'node:release-ci')!.owner =
+      'platform-security';
+    const evaluated = evaluateDrawOperatingBundle(proposed, {
+      baseline: RELEASE_PROMOTION_EXAMPLE_BUNDLE,
+      zoomPath: ['node:release-promotion-slice']
+    });
+    expect(evaluated.evaluation.simulation.engine).toBe('blood_wasm');
+
+    const withBaseline = projectBundleToDrawDocument(proposed, {
+      zoomPath: ['node:release-promotion-slice'],
+      baseline: RELEASE_PROMOTION_EXAMPLE_BUNDLE
+    });
+    const deployerWithBaseline = withBaseline.objects.find(
+      (obj) => obj.id === 'ob-node-node:production-deployer' && obj.kind === 'note'
+    );
+    expect(deployerWithBaseline?.kind === 'note' && deployerWithBaseline.text).toContain(
+      '[PROTECTED VIOLATION]'
+    );
+
+    const withPlanOnly = projectBundleToDrawDocument(proposed, {
+      zoomPath: ['node:release-promotion-slice'],
+      evaluation: evaluated.evaluation,
+      plan: evaluated.plan
+    });
+    const deployerWithPlanOnly = withPlanOnly.objects.find(
+      (obj) => obj.id === 'ob-node-node:production-deployer' && obj.kind === 'note'
+    );
+    expect(deployerWithPlanOnly?.kind === 'note' && deployerWithPlanOnly.text).toContain(
+      '[PROTECTED VIOLATION]'
+    );
+
+    const malformed = structuredClone(RELEASE_PROMOTION_EXAMPLE_BUNDLE);
+    (malformed.workflows!['wf:release-promotion'].definition as { states: unknown[] }).states = [];
+    const malformedEval = evaluateDrawOperatingBundle(malformed);
+    expect(malformedEval.evaluation.verification).toBe('unverified');
+    expect(malformedEval.simulation.workflows[0].compiled).toBe(false);
+    expect(malformedEval.simulation.workflows[0].allPassed).toBe(false);
   });
 });
