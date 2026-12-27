@@ -347,6 +347,31 @@ test('browser planner matches Node ontology planner across zoom boundaries and f
     assert.ok(plan.affectedNodeIds.includes('node:production-deployer'));
     assert.ok(plan.protectedViolations.some((v) => v.id === 'node:production-deployer'));
   }
+
+  // Rewiring an edge between same-schema ports must seed changedEdgeIds and protected-node impact.
+  const baseWithAltPort = loadExample();
+  baseWithAltPort.subgraphs['slice:release-promotion'].nodes
+    .find((n) => n.id === 'node:release-ci')
+    .outputs.push({
+      id: 'port:verified-artifact-alt',
+      label: 'Alt verified artifact',
+      schema: 'release_verification.v1',
+      required: false
+    });
+  const rewired = structuredClone(baseWithAltPort);
+  rewired.subgraphs['slice:release-promotion'].edges.find(
+    (e) => e.id === 'edge:slice:ci-to-deployer'
+  ).sourcePort = 'port:verified-artifact-alt';
+  const nodeRewirePlan = planOperatingBundleChange(baseWithAltPort, rewired);
+  const browserRewirePlan = planOperatingBundleChangeBrowser(baseWithAltPort, rewired);
+  for (const plan of [nodeRewirePlan, browserRewirePlan]) {
+    assert.equal(plan.requiresReview, true);
+    assert.equal(plan.protectedContractsSatisfied, false);
+    assert.ok(plan.changedEdgeIds.includes('edge:slice:ci-to-deployer'));
+    assert.ok(plan.changedNodeIds.includes('node:release-ci'));
+    assert.ok(plan.affectedNodeIds.includes('node:production-deployer'));
+    assert.ok(plan.protectedViolations.some((v) => v.id === 'node:production-deployer'));
+  }
 });
 
 test('workflow zoom preserves owning node token/ports and uses per-workflow verification', () => {

@@ -425,7 +425,13 @@ pub fn plan_topology_change(
     protected_node_ids: [str],
 ) -> PlanResult fails { BundleError } {
     let empty_seeds = Vec.new<str>()
-    plan_topology_change_with_seeds(base, next, protected_node_ids, empty_seeds.view_of())?
+    plan_topology_change_with_seeds(
+        base,
+        next,
+        protected_node_ids,
+        empty_seeds.view_of(),
+        empty_seeds.view_of(),
+    )?
 }
 
 pub fn plan_topology_change_with_seeds(
@@ -433,6 +439,7 @@ pub fn plan_topology_change_with_seeds(
     next: OntologyModule,
     protected_node_ids: [str],
     extra_changed_nodes: [str],
+    extra_changed_edges: [str],
 ) -> PlanResult fails { BundleError } {
     let base_roots = Set.new<str>()
     for r in base.root_node_ids { base_roots.insert(r.clone()) }
@@ -480,6 +487,7 @@ pub fn plan_topology_change_with_seeds(
     }
 
     let changed_edges = Set.new<str>()
+    for eseed in extra_changed_edges { changed_edges.insert(eseed.clone()) }
     for k in left_edge_json.keys_view() {
         let l = left_edge_json.get(k) ?? ""
         let r = right_edge_json.lookup(k) ?? ""

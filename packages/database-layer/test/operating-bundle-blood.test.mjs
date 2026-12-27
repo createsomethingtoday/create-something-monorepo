@@ -286,6 +286,27 @@ test('Blood Wasm fail-closed error codes, zoom, and Atlas/Draw projections match
   assert.ok(wfPlan.affectedNodeIds.includes('node:production-deployer'));
   assert.ok(wfPlan.protectedViolations.some((v) => v.id === 'node:production-deployer'));
 
+  // Blood Wasm port rewiring on an edge triggers changedEdgeIds and protected violation.
+  const baseWithAltPort = loadExample();
+  baseWithAltPort.subgraphs['slice:release-promotion'].nodes
+    .find((n) => n.id === 'node:release-ci')
+    .outputs.push({
+      id: 'port:verified-artifact-alt',
+      label: 'Alt verified artifact',
+      schema: 'release_verification.v1',
+      required: false
+    });
+  const rewired = structuredClone(baseWithAltPort);
+  rewired.subgraphs['slice:release-promotion'].edges.find(
+    (e) => e.id === 'edge:slice:ci-to-deployer'
+  ).sourcePort = 'port:verified-artifact-alt';
+  const rewirePlan = bloodPlanOperatingBundleChange(baseWithAltPort, rewired);
+  assert.equal(rewirePlan.requiresReview, true);
+  assert.equal(rewirePlan.protectedContractsSatisfied, false);
+  assert.ok(rewirePlan.changedEdgeIds.includes('edge:slice:ci-to-deployer'));
+  assert.ok(rewirePlan.affectedNodeIds.includes('node:production-deployer'));
+  assert.ok(rewirePlan.protectedViolations.some((v) => v.id === 'node:production-deployer'));
+
   // Blood Wasm workflow zoom uses per-workflow verification (untested workflow stays unverified).
   const multiWf = loadExample();
   const untestedDef = structuredClone(multiWf.workflows['wf:release-promotion'].definition);

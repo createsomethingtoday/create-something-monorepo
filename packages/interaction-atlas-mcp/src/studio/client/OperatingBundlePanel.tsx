@@ -29,13 +29,13 @@ type OperatingBundlePanelProps = {
   onChangeBundleJson: (value: string) => void;
   onClose: () => void;
   onEvaluate: () => void;
+  onExportDrawJson: () => void;
   onLoadExample: () => void;
   onSelectNode: (nodeId: string) => void;
   onSetBaseline: () => void;
   onUploadFile: (text: string) => void;
   onZoomTo: (path: string[]) => void;
   plan: OperatingBundlePlanResult | null;
-  sessionId: string;
   zoom: OperatingBundleZoomFrame | null;
 };
 
@@ -48,13 +48,13 @@ export function OperatingBundlePanel({
   onChangeBundleJson,
   onClose,
   onEvaluate,
+  onExportDrawJson,
   onLoadExample,
   onSelectNode,
   onSetBaseline,
   onUploadFile,
   onZoomTo,
   plan,
-  sessionId,
   zoom
 }: OperatingBundlePanelProps): React.ReactElement {
   const [view, setView] = useState<BundlePanelView>('impact');
@@ -67,10 +67,6 @@ export function OperatingBundlePanel({
     onUploadFile(await file.text());
     if (fileRef.current) fileRef.current.value = '';
   };
-
-  const drawExportHref = `/api/sessions/${encodeURIComponent(sessionId)}/operating-bundle/draw.json${
-    zoom?.path.length ? `?path=${encodeURIComponent(zoom.path.join(','))}` : ''
-  }`;
 
   return (
     <section
@@ -125,10 +121,14 @@ export function OperatingBundlePanel({
           <button disabled={busy || !bundleJson.trim()} onClick={onSetBaseline} type="button">
             Set as baseline
           </button>
-          <a className="toolbar-link" href={drawExportHref} target="_blank" rel="noreferrer">
+          <button
+            disabled={busy || (!zoom && !bundleJson.trim())}
+            onClick={onExportDrawJson}
+            type="button"
+          >
             <Download aria-hidden="true" />
             <span>Export Draw JSON</span>
-          </a>
+          </button>
           <button
             aria-label="Close operating bundle panel"
             className="icon-only"

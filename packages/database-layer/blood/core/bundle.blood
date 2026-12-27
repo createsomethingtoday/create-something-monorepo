@@ -1057,27 +1057,124 @@ fn collect_subgraph_hosts(graph: GraphSpec, target_ref: str, mut out: Vec<str>) 
     }
 }
 
-fn collect_policy_gate_changed_nodes(baseline: OperatingBundle, proposed: OperatingBundle) -> Vec<str> {
+fn boundary_bindings_signature(graph: GraphSpec) -> str {
+    let b = std.bytes.Bytes.new()
+    b.push_str("{\"inputs\":[")
+    for i in 0u64..graph.input_bindings.len() {
+        if i > 0u64 { b.push_byte(44u8) }
+        let ib = graph.input_bindings[i]
+        b.push_str("{\"portId\":")
+        push_json_str(mut b, ib.port_id)
+        b.push_str(",\"targetNodeId\":")
+        push_json_str(mut b, ib.target_node_id)
+        b.push_str(",\"targetPortId\":")
+        push_json_str(mut b, ib.target_port_id)
+        b.push_byte(125u8)
+    }
+    b.push_str("],\"outputs\":[")
+    for i in 0u64..graph.output_bindings.len() {
+        if i > 0u64 { b.push_byte(44u8) }
+        let ob = graph.output_bindings[i]
+        b.push_str("{\"portId\":")
+        push_json_str(mut b, ob.port_id)
+        b.push_str(",\"sourceNodeId\":")
+        push_json_str(mut b, ob.source_node_id)
+        b.push_str(",\"sourcePortId\":")
+        push_json_str(mut b, ob.source_port_id)
+        b.push_byte(125u8)
+    }
+    b.push_str("]}")
+    std.bytes.Bytes.into_str_lossy(move b)
+}
+
+fn graph_boundary_signature(graph: GraphSpec) -> str {
+    let ins = ports_signature(graph.inputs.view_of())
+    let outs = ports_signature(graph.outputs.view_of())
+    let bb = boundary_bindings_signature(graph)
+    let pg = policy_gate_signature(graph.policy_gate)
+    "${ins}|${outs}|${bb}|${pg}"
+}
+
+fn evidence_entry_signature(entry: EvidenceRef) -> str {
+    let b = std.bytes.Bytes.new()
+    b.push_str("{\"evidenceRef\":")
+    if entry.evidence_ref is .Some(er) { push_json_str(mut b, er) } else { b.push_str("null") }
+    b.push_str(",\"graph\":")
+    if entry.graph is .Some(g) { b.push_str(canonical_json(g)) } else { b.push_str("null") }
+    b.push_byte(125u8)
+    std.bytes.Bytes.into_str_lossy(move b)
+}
+
+fn record_edge_wiring_sigs(graph: GraphSpec, mut sigs: Map<str, str>, mut endpoints: Map<str, (str, str)>) {
+    for e in graph.edges {
+        let sp = e.source_port ?? ""
+        let tp = e.target_port ?? ""
+        sigs.insert(e.id.clone(), "${sp}|${tp}")
+        endpoints.insert(e.id.clone(), (e.source.clone(), e.target.clone()))
+    }
+}
+
+fn collect_evidence_owners(graph: GraphSpec, ev_key: str, mut out: Vec<str>) {
+    for n in graph.nodes {
+        if n.evidence_graph_ref is .Some(eref) {
+            if eref == ev_key { push_unique_str(mut out, n.id) }
+        }
+    }
+}
+
+fn seed_graph_boundary_nodes(graph: GraphSpec, mut out: Vec<str>) {
+    for rid in graph.root_node_ids { push_unique_str(mut out, rid) }
+    for ib in graph.input_bindings { push_unique_str(mut out, ib.target_node_id) }
+    for ob in graph.output_bindings { push_unique_str(mut out, ob.source_node_id) }
+}
+
+fn collect_bundle_change_seeds(baseline: OperatingBundle, proposed: OperatingBundle) -> (Vec<str>, Vec<str>) {
     let base_sigs = Map.new<str, str>()
     let next_sigs = Map.new<str, str>()
+    let base_edge_sigs = Map.new<str, str>()
+    let base_edge_eps = Map.new<str, (str, str)>()
+    let next_edge_sigs = Map.new<str, str>()
+    let next_edge_eps = Map.new<str, (str, str)>()
+
     record_node_policy_sigs(baseline.root, mut base_sigs)
+    record_edge_wiring_sigs(baseline.root, mut base_edge_sigs, mut base_edge_eps)
     for k in baseline.subgraph_keys {
         if baseline.subgraphs.lookup(k) is .Some(sg) {
             record_node_policy_sigs(sg, mut base_sigs)
+            record_edge_wiring_sigs(sg, mut base_edge_sigs, mut base_edge_eps)
         }
     }
     record_node_policy_sigs(proposed.root, mut next_sigs)
+    record_edge_wiring_sigs(proposed.root, mut next_edge_sigs, mut next_edge_eps)
     for k in proposed.subgraph_keys {
         if proposed.subgraphs.lookup(k) is .Some(sg) {
             record_node_policy_sigs(sg, mut next_sigs)
+            record_edge_wiring_sigs(sg, mut next_edge_sigs, mut next_edge_eps)
         }
     }
 
-    let changed = Vec.new<str>()
+    let changed_nodes = Vec.new<str>()
+    let changed_edges = Vec.new<str>()
     for k in base_sigs.keys_view() {
         let l = base_sigs.get(k) ?? ""
         if next_sigs.lookup(k) is .Some(r) {
-            if l != r { push_unique_str(mut changed, k) }
+            if l != r { push_unique_str(mut changed_nodes, k) }
+        }
+    }
+    for eid in base_edge_sigs.keys_view() {
+        let l = base_edge_sigs.get(eid) ?? ""
+        if next_edge_sigs.lookup(eid) is .Some(r) {
+            if l != r {
+                push_unique_str(mut changed_edges, eid)
+                if base_edge_eps.lookup(eid) is .Some((bs, bt)) {
+                    push_unique_str(mut changed_nodes, bs)
+                    push_unique_str(mut changed_nodes, bt)
+                }
+                if next_edge_eps.lookup(eid) is .Some((ns, nt)) {
+                    push_unique_str(mut changed_nodes, ns)
+                    push_unique_str(mut changed_nodes, nt)
+                }
+            }
         }
     }
 
@@ -1092,49 +1189,76 @@ fn collect_policy_gate_changed_nodes(baseline: OperatingBundle, proposed: Operat
             workflow_entry_signature(nwf)
         } else { "none" }
         if bsig != nsig {
-            collect_workflow_owners(baseline.root, wf_key, mut changed)
-            collect_workflow_owners(proposed.root, wf_key, mut changed)
+            collect_workflow_owners(baseline.root, wf_key, mut changed_nodes)
+            collect_workflow_owners(proposed.root, wf_key, mut changed_nodes)
             for sk in baseline.subgraph_keys {
                 if baseline.subgraphs.lookup(sk) is .Some(sg) {
-                    collect_workflow_owners(sg, wf_key, mut changed)
+                    collect_workflow_owners(sg, wf_key, mut changed_nodes)
                 }
             }
             for sk in proposed.subgraph_keys {
                 if proposed.subgraphs.lookup(sk) is .Some(sg) {
-                    collect_workflow_owners(sg, wf_key, mut changed)
+                    collect_workflow_owners(sg, wf_key, mut changed_nodes)
                 }
             }
         }
     }
 
-    if policy_gate_signature(baseline.root.policy_gate) != policy_gate_signature(proposed.root.policy_gate) {
-        for rid in baseline.root.root_node_ids { push_unique_str(mut changed, rid) }
-        for rid in proposed.root.root_node_ids { push_unique_str(mut changed, rid) }
+    let all_ev_keys = Set.new<str>()
+    for k in baseline.evidence_keys { all_ev_keys.insert(k.clone()) }
+    for k in proposed.evidence_keys { all_ev_keys.insert(k.clone()) }
+    for ev_key in all_ev_keys.items_view() {
+        let bsig = if baseline.evidence_graphs.lookup(ev_key) is .Some(bev) {
+            evidence_entry_signature(bev)
+        } else { "none" }
+        let nsig = if proposed.evidence_graphs.lookup(ev_key) is .Some(nev) {
+            evidence_entry_signature(nev)
+        } else { "none" }
+        if bsig != nsig {
+            collect_evidence_owners(baseline.root, ev_key, mut changed_nodes)
+            collect_evidence_owners(proposed.root, ev_key, mut changed_nodes)
+            for sk in baseline.subgraph_keys {
+                if baseline.subgraphs.lookup(sk) is .Some(sg) {
+                    collect_evidence_owners(sg, ev_key, mut changed_nodes)
+                }
+            }
+            for sk in proposed.subgraph_keys {
+                if proposed.subgraphs.lookup(sk) is .Some(sg) {
+                    collect_evidence_owners(sg, ev_key, mut changed_nodes)
+                }
+            }
+        }
+    }
+
+    if graph_boundary_signature(baseline.root) != graph_boundary_signature(proposed.root) {
+        seed_graph_boundary_nodes(baseline.root, mut changed_nodes)
+        seed_graph_boundary_nodes(proposed.root, mut changed_nodes)
     }
     for sk in baseline.subgraph_keys {
         if baseline.subgraphs.lookup(sk) is .Some(bsg) {
             if proposed.subgraphs.lookup(sk) is .Some(nsg) {
-                if policy_gate_signature(bsg.policy_gate) != policy_gate_signature(nsg.policy_gate) {
-                    for rid in bsg.root_node_ids { push_unique_str(mut changed, rid) }
-                    for rid in nsg.root_node_ids { push_unique_str(mut changed, rid) }
-                    collect_subgraph_hosts(baseline.root, sk, mut changed)
-                    collect_subgraph_hosts(proposed.root, sk, mut changed)
+                if graph_boundary_signature(bsg) != graph_boundary_signature(nsg) {
+                    seed_graph_boundary_nodes(bsg, mut changed_nodes)
+                    seed_graph_boundary_nodes(nsg, mut changed_nodes)
+                    collect_subgraph_hosts(baseline.root, sk, mut changed_nodes)
+                    collect_subgraph_hosts(proposed.root, sk, mut changed_nodes)
                     for osk in baseline.subgraph_keys {
                         if baseline.subgraphs.lookup(osk) is .Some(osg) {
-                            collect_subgraph_hosts(osg, sk, mut changed)
+                            collect_subgraph_hosts(osg, sk, mut changed_nodes)
                         }
                     }
                     for osk in proposed.subgraph_keys {
                         if proposed.subgraphs.lookup(osk) is .Some(osg) {
-                            collect_subgraph_hosts(osg, sk, mut changed)
+                            collect_subgraph_hosts(osg, sk, mut changed_nodes)
                         }
                     }
                 }
             }
         }
     }
-    sort_strs(mut changed)
-    changed
+    sort_strs(mut changed_nodes)
+    sort_strs(mut changed_edges)
+    (move changed_nodes, move changed_edges)
 }
 
 pub fn plan_bundle_change(
@@ -1147,12 +1271,18 @@ pub fn plan_bundle_change(
     let next_mods = bundle_to_ontology_modules(proposed)
     let base_composed = compose_topology(base_mods.view_of())?
     let next_composed = compose_topology(next_mods.view_of())?
-    let policy_seeds = collect_policy_gate_changed_nodes(baseline, proposed)
+    let (node_seeds, edge_seeds) = collect_bundle_change_seeds(baseline, proposed)
     let prot = Vec.new<str>()
     if include_declared_protected {
         for p in collect_protected_node_ids(baseline) { push_unique_str(mut prot, p) }
     }
     for p in extra_protected { push_unique_str(mut prot, p) }
     sort_strs(mut prot)
-    plan_topology_change_with_seeds(base_composed, next_composed, prot.view_of(), policy_seeds.view_of())?
+    plan_topology_change_with_seeds(
+        base_composed,
+        next_composed,
+        prot.view_of(),
+        node_seeds.view_of(),
+        edge_seeds.view_of(),
+    )?
 }

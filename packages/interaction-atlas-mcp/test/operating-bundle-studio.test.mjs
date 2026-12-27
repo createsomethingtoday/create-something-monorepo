@@ -175,6 +175,43 @@ test('Atlas Studio serves operating-bundle example, import, live plan/simulate, 
     assert.equal(drawDoc.version, 'create-something.mapping-canvas.v1');
     assert.ok(drawDoc.objects.some((o) => o.kind === 'note' && o.id === 'ob-header'));
     assert.ok(drawDoc.objects.some((o) => o.kind === 'connector'));
+
+    // POST draw.json exports an unapplied candidate bundle (including nodes added only in candidate B
+    // and its protected-violation markers) rather than falling back to the saved bundle A.
+    const candidateWithExtraNode = structuredClone(proposed);
+    candidateWithExtraNode.subgraphs['slice:release-promotion'].nodes.push({
+      id: 'node:candidate-only-check',
+      title: 'Candidate Only Check',
+      owner: 'security-review',
+      path: 'checks/candidate-only',
+      tier: 'Automation',
+      surface: 'worker',
+      status: 'mapped',
+      gate: 'run'
+    });
+    const candidateDrawRes = await fetch(
+      `${baseUrl}/api/sessions/${encodeURIComponent(session.id)}/operating-bundle/draw.json`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          bundle: candidateWithExtraNode,
+          zoomPath: ['node:release-promotion-slice']
+        })
+      }
+    );
+    assert.equal(candidateDrawRes.status, 200);
+    const candidateDrawDoc = await candidateDrawRes.json();
+    assert.equal(candidateDrawDoc.version, 'create-something.mapping-canvas.v1');
+    assert.ok(
+      candidateDrawDoc.objects.some(
+        (o) => o.kind === 'note' && o.id === 'ob-node-node:candidate-only-check'
+      )
+    );
+    const deployerNote = candidateDrawDoc.objects.find(
+      (o) => o.kind === 'note' && o.id === 'ob-node-node:production-deployer'
+    );
+    assert.ok(deployerNote && deployerNote.text.includes('[PROTECTED VIOLATION]'));
   } finally {
     await new Promise((resolve, reject) => {
       server.close((error) => (error ? reject(error) : resolve()));

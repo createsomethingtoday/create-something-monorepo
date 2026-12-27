@@ -1476,15 +1476,21 @@ export function composeOperatingBundleTopology(bundle: OperatingBundleV1): Ontol
   };
 }
 
-function collectPolicyGateChangedNodes(
+function collectBundleChangeSeeds(
   baseline: OperatingBundleV1,
   proposed: OperatingBundleV1
-): string[] {
+): { changedNodeIds: string[]; changedEdgeIds: string[] } {
   const baseSigs = new Map<string, string>();
   const nextSigs = new Map<string, string>();
-  const recordNodes = (graph: OperatingBundleGraphSpec, out: Map<string, string>) => {
+  const baseEdges = new Map<string, { sig: string; source: string; target: string }>();
+  const nextEdges = new Map<string, { sig: string; source: string; target: string }>();
+  const recordGraph = (
+    graph: OperatingBundleGraphSpec,
+    nodeOut: Map<string, string>,
+    edgeOut: Map<string, { sig: string; source: string; target: string }>
+  ) => {
     for (const node of graph.nodes) {
-      out.set(
+      nodeOut.set(
         node.id,
         canonicalOperatingBundleJson({
           gate: node.gate,
@@ -1497,22 +1503,37 @@ function collectPolicyGateChangedNodes(
         })
       );
     }
+    for (const edge of graph.edges) {
+      edgeOut.set(edge.id, {
+        sig: `${edge.sourcePort ?? ''}|${edge.targetPort ?? ''}`,
+        source: edge.source,
+        target: edge.target
+      });
+    }
   };
-  recordNodes(baseline.root, baseSigs);
-  for (const sg of Object.values(baseline.subgraphs ?? {})) recordNodes(sg, baseSigs);
-  recordNodes(proposed.root, nextSigs);
-  for (const sg of Object.values(proposed.subgraphs ?? {})) recordNodes(sg, nextSigs);
+  const baseGraphs = [baseline.root, ...Object.values(baseline.subgraphs ?? {})];
+  const nextGraphs = [proposed.root, ...Object.values(proposed.subgraphs ?? {})];
+  for (const g of baseGraphs) recordGraph(g, baseSigs, baseEdges);
+  for (const g of nextGraphs) recordGraph(g, nextSigs, nextEdges);
 
-  const changed = new Set<string>();
+  const changedNodes = new Set<string>();
+  const changedEdges = new Set<string>();
   for (const [id, left] of baseSigs.entries()) {
     const right = nextSigs.get(id);
     if (right !== undefined && left !== right) {
-      changed.add(id);
+      changedNodes.add(id);
     }
   }
-
-  const baseGraphs = [baseline.root, ...Object.values(baseline.subgraphs ?? {})];
-  const nextGraphs = [proposed.root, ...Object.values(proposed.subgraphs ?? {})];
+  for (const [eid, left] of baseEdges.entries()) {
+    const right = nextEdges.get(eid);
+    if (right !== undefined && left.sig !== right.sig) {
+      changedEdges.add(eid);
+      changedNodes.add(left.source);
+      changedNodes.add(left.target);
+      changedNodes.add(right.source);
+      changedNodes.add(right.target);
+    }
+  }
 
   const allWorkflowKeys = new Set<string>([
     ...Object.keys(baseline.workflows ?? {}),
@@ -1524,32 +1545,61 @@ function collectPolicyGateChangedNodes(
     if (canonicalOperatingBundleJson(leftWf) !== canonicalOperatingBundleJson(rightWf)) {
       for (const g of [...baseGraphs, ...nextGraphs]) {
         for (const n of g.nodes) {
-          if (n.workflowRef === wfKey) changed.add(n.id);
+          if (n.workflowRef === wfKey) changedNodes.add(n.id);
         }
       }
     }
   }
 
-  const gateSig = (gate: OperatingBundlePolicyGate | undefined) =>
-    gate ? canonicalOperatingBundleJson(gate) : 'none';
-  if (gateSig(baseline.root.policyGate) !== gateSig(proposed.root.policyGate)) {
-    for (const rid of baseline.root.rootNodeIds) changed.add(rid);
-    for (const rid of proposed.root.rootNodeIds) changed.add(rid);
-  }
-  for (const [key, bsg] of Object.entries(baseline.subgraphs ?? {})) {
-    const nsg = proposed.subgraphs?.[key];
-    if (!nsg) continue;
-    if (gateSig(bsg.policyGate) !== gateSig(nsg.policyGate)) {
-      for (const rid of bsg.rootNodeIds) changed.add(rid);
-      for (const rid of nsg.rootNodeIds) changed.add(rid);
+  const allEvidenceKeys = new Set<string>([
+    ...Object.keys(baseline.evidenceGraphs ?? {}),
+    ...Object.keys(proposed.evidenceGraphs ?? {})
+  ]);
+  for (const evKey of allEvidenceKeys) {
+    const leftEv = baseline.evidenceGraphs?.[evKey] ?? null;
+    const rightEv = proposed.evidenceGraphs?.[evKey] ?? null;
+    if (canonicalOperatingBundleJson(leftEv) !== canonicalOperatingBundleJson(rightEv)) {
       for (const g of [...baseGraphs, ...nextGraphs]) {
         for (const n of g.nodes) {
-          if (n.subgraphRef === key) changed.add(n.id);
+          if (n.evidenceGraphRef === evKey) changedNodes.add(n.id);
         }
       }
     }
   }
-  return [...changed].sort();
+
+  const graphBoundarySig = (graph: OperatingBundleGraphSpec) =>
+    canonicalOperatingBundleJson({
+      inputs: graph.inputs ?? [],
+      outputs: graph.outputs ?? [],
+      boundaryBindings: graph.boundaryBindings ?? null,
+      policyGate: graph.policyGate ?? null
+    });
+  const seedBoundary = (graph: OperatingBundleGraphSpec) => {
+    for (const rid of graph.rootNodeIds) changedNodes.add(rid);
+    for (const ib of graph.boundaryBindings?.inputs ?? []) changedNodes.add(ib.targetNodeId);
+    for (const ob of graph.boundaryBindings?.outputs ?? []) changedNodes.add(ob.sourceNodeId);
+  };
+  if (graphBoundarySig(baseline.root) !== graphBoundarySig(proposed.root)) {
+    seedBoundary(baseline.root);
+    seedBoundary(proposed.root);
+  }
+  for (const [key, bsg] of Object.entries(baseline.subgraphs ?? {})) {
+    const nsg = proposed.subgraphs?.[key];
+    if (!nsg) continue;
+    if (graphBoundarySig(bsg) !== graphBoundarySig(nsg)) {
+      seedBoundary(bsg);
+      seedBoundary(nsg);
+      for (const g of [...baseGraphs, ...nextGraphs]) {
+        for (const n of g.nodes) {
+          if (n.subgraphRef === key) changedNodes.add(n.id);
+        }
+      }
+    }
+  }
+  return {
+    changedNodeIds: [...changedNodes].sort(),
+    changedEdgeIds: [...changedEdges].sort()
+  };
 }
 
 /**
@@ -1569,11 +1619,12 @@ export function planOperatingBundleChangeBrowser(
   const changedRootNodeIds = [...new Set([...base.rootNodeIds, ...next.rootNodeIds])]
     .filter((id) => base.rootNodeIds.includes(id) !== next.rootNodeIds.includes(id))
     .sort();
+  const bundleSeeds = collectBundleChangeSeeds(baseline, proposed);
   const changedNodes = new Set<string>([
     ...changedRootNodeIds,
-    ...collectPolicyGateChangedNodes(baseline, proposed)
+    ...bundleSeeds.changedNodeIds
   ]);
-  const changedEdges = new Set<string>();
+  const changedEdges = new Set<string>(bundleSeeds.changedEdgeIds);
 
   const diffRecords = <T extends { id: string }>(
     leftItems: T[],

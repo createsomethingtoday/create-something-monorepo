@@ -228,17 +228,17 @@ export async function zoomSessionOperatingBundle(
 export async function exportSessionOperatingBundleDrawJson(
   sessionId: string,
   zoomPath: string[],
-  options: { cwd?: string } = {}
+  options: { cwd?: string; bundle?: unknown; baseline?: unknown } = {}
 ): Promise<ProjectedDrawDocument> {
   const cwd = options.cwd ?? process.cwd();
   const session = await readSession(sessionId, cwd);
-  if (!session.operatingBundle) {
-    throw new Error('No operating bundle is attached to this session.');
+  const targetBundle = options.bundle ?? session.operatingBundle;
+  if (!targetBundle) {
+    throw new Error('No operating bundle provided or attached to this session.');
   }
-  const { bundle, evaluation } = evaluateOperatingBundle(session.operatingBundle);
-  const plan = session.operatingBundleBaseline
-    ? planOperatingBundleChange(session.operatingBundleBaseline, bundle)
-    : undefined;
+  const { bundle, evaluation } = evaluateOperatingBundle(targetBundle);
+  const baseline = options.baseline ?? session.operatingBundleBaseline ?? session.operatingBundle;
+  const plan = baseline ? planOperatingBundleChange(baseline, bundle) : undefined;
   return projectOperatingBundleToDrawDocument(bundle, {
     zoomPath,
     evaluation,

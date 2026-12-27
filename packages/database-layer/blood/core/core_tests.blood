@@ -394,6 +394,22 @@ test "policy-gate change on protected node triggers impact and protected violati
     assert wf_plan.changed_node_ids.contains("node:ci")
     assert wf_plan.affected_node_ids.contains("node:prod")
     assert wf_plan.protected_violations.len() == 1u64
+
+    let base_two_ports_json = minimal_bundle_json().replace(
+        "\"outputs\": [{\"id\": \"port:mid\", \"label\": \"Mid\", \"schema\": \"mid.v1\", \"required\": true}],",
+        "\"outputs\": [{\"id\": \"port:mid\", \"label\": \"Mid\", \"schema\": \"mid.v1\", \"required\": true}, {\"id\": \"port:mid-alt\", \"label\": \"Mid Alt\", \"schema\": \"mid.v1\", \"required\": false}],",
+    )
+    let rewired_json = base_two_ports_json.replace(
+        "\"sourcePort\": \"port:mid\", \"targetPort\": \"port:mid\"",
+        "\"sourcePort\": \"port:mid-alt\", \"targetPort\": \"port:mid\"",
+    )
+    let rewired_plan = plan_bundle_change(parse_bundle(base_two_ports_json)?, parse_bundle(rewired_json)?, empty.view_of(), true)?
+    assert rewired_plan.requires_review == true
+    assert rewired_plan.protected_contracts_satisfied == false
+    assert rewired_plan.changed_edge_ids.contains("edge:ci-prod")
+    assert rewired_plan.changed_node_ids.contains("node:ci")
+    assert rewired_plan.affected_node_ids.contains("node:prod")
+    assert rewired_plan.protected_violations.len() == 1u64
 }
 
 test "workflow zoom target preserves owning node token and uses per-workflow verification" {

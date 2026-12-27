@@ -2812,6 +2812,45 @@ function AtlasStudio(): React.ReactElement {
     [bundleZoom?.path, zoomToBundlePath]
   );
 
+  const exportBundleDrawJson = useCallback(async () => {
+    setBundleBusy(true);
+    setBundleError(null);
+    try {
+      const zoomPath = bundleZoom?.path ?? [];
+      let drawDoc: unknown;
+      if (bundleCandidate !== null) {
+        drawDoc = await requestJson<unknown>(
+          `/api/sessions/${encodeURIComponent(sessionId)}/operating-bundle/draw.json`,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              bundle: bundleCandidate,
+              zoomPath
+            })
+          }
+        );
+      } else {
+        const query = zoomPath.length ? `?path=${encodeURIComponent(zoomPath.join(','))}` : '';
+        drawDoc = await requestJson<unknown>(
+          `/api/sessions/${encodeURIComponent(sessionId)}/operating-bundle/draw.json${query}`
+        );
+      }
+      const blob = new Blob([JSON.stringify(drawDoc, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `${(bundleZoom?.refId ?? 'operating-bundle').replace(/[^a-zA-Z0-9._-]+/g, '-')}.draw.json`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (cause) {
+      setBundleError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setBundleBusy(false);
+    }
+  }, [bundleCandidate, bundleZoom?.path, bundleZoom?.refId, sessionId]);
+
   const onPaneClick = useCallback(() => {
     setSelectedNodeId(null);
   }, []);
@@ -3542,13 +3581,13 @@ function AtlasStudio(): React.ReactElement {
             onChangeBundleJson={setBundleJson}
             onClose={() => setBundlePanelOpen(false)}
             onEvaluate={() => void evaluateBundle({ apply: false, setBaseline: false })}
+            onExportDrawJson={() => void exportBundleDrawJson()}
             onLoadExample={() => void loadBundleExample()}
             onSelectNode={selectDatabaseNode}
             onSetBaseline={() => void evaluateBundle({ apply: true, setBaseline: true })}
             onUploadFile={(text) => setBundleJson(text)}
             onZoomTo={(path) => void zoomToBundlePath(path)}
             plan={bundlePlan}
-            sessionId={sessionId}
             zoom={bundleZoom}
           />
         ) : null}

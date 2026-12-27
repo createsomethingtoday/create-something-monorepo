@@ -1066,6 +1066,30 @@ export async function startStudioServer(options: StudioServerOptions): Promise<h
         );
         return;
       }
+      if (method === 'POST' && operatingBundleDrawMatch) {
+        const body = await readJson<{
+          bundle?: unknown;
+          baseline?: unknown;
+          zoomPath?: string[];
+        }>(request);
+        const zoomPath = Array.isArray(body?.zoomPath)
+          ? body.zoomPath.map(String)
+          : (url.searchParams.get('path') ?? '').split(',').filter(Boolean);
+        sendJson(
+          response,
+          200,
+          await exportSessionOperatingBundleDrawJson(
+            decodeURIComponent(operatingBundleDrawMatch[1] ?? ''),
+            zoomPath,
+            {
+              cwd,
+              bundle: body?.bundle,
+              baseline: body?.baseline
+            }
+          )
+        );
+        return;
+      }
 
       const healMatch = url.pathname.match(/^\/api\/sessions\/([^/]+)\/heal$/);
       if (method === 'POST' && healMatch) {

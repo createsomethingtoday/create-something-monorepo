@@ -64,5 +64,7 @@ export declare function zoomSessionOperatingBundle(sessionId: string, zoomPath: 
 }>;
 export declare function exportSessionOperatingBundleDrawJson(sessionId: string, zoomPath: string[], options?: {
     cwd?: string;
+    bundle?: unknown;
+    baseline?: unknown;
 }): Promise<ProjectedDrawDocument>;
 //# sourceMappingURL=operating-bundle.d.ts.map
