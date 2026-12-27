@@ -448,9 +448,15 @@ public actor RelayHostBridge {
             sealedReply = try peer.cipher.seal(response, sessionId: frame.sessionId, seq: outSeq)
         } catch ProtocolValidationError.frameTooLarge {
             // Keep the connection and sequence intact for the next request.
-            let failure = RPCResponse(id: request.id.utf8.count <= 1024 ? request.id : "",
+            let failure = RPCResponse(id: request.id,
                                       error: RPCError(code: -32013, message: "response_too_large"))
-            sealedReply = try peer.cipher.seal(failure, sessionId: frame.sessionId, seq: outSeq)
+            do {
+                sealedReply = try peer.cipher.seal(failure, sessionId: frame.sessionId, seq: outSeq)
+            } catch ProtocolValidationError.frameTooLarge {
+                // Even the ID alone exhausts the frame. Isolate this session.
+                peers.removeValue(forKey: frame.sessionId)
+                return
+            }
         }
         let replyText = String(data: try sealedReply.encodedData(), encoding: .utf8)!
         try await connection.send(text: replyText)

@@ -149,9 +149,10 @@ func e2eeHostPeerBridgeRoundtrip() async throws {
     #expect(large.id == "big" && large.error?.message == "response_too_large")
 
     // Escaping expands this history only after the preflight size bound.
-    let escaped = try await peerClient.call(RPCRequest(id: "escaped", method: "chats.history",
+    let longID = String(repeating: "r", count: 2048)
+    let escaped = try await peerClient.call(RPCRequest(id: longID, method: "chats.history",
         params: ["chatId": .string("chat_flick_1")]))
-    #expect(escaped.id == "escaped" && escaped.error?.message == "response_too_large")
+    #expect(escaped.id == longID && escaped.error?.message == "response_too_large")
 
     // Allowed read succeeds over E2EE.
     let spacesRes = try await peerClient.call(RPCRequest(id: "s1", method: "spaces.list"))
