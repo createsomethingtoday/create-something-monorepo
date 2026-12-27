@@ -98,6 +98,19 @@ describe('Draw operating bundle adapter & WebMCP tools', () => {
     expect(evaluated.plan?.protectedViolations.some((v) => v.id === 'node:production-deployer')).toBe(true);
   });
 
+  it('rejects conflicting shared-node ontology definitions in pre-Wasm fallback evaluation', () => {
+    expect(isDrawOperatingBundleBloodActive()).toBe(false);
+    const conflicting = structuredClone(RELEASE_PROMOTION_EXAMPLE_BUNDLE);
+    const ciCopy = structuredClone(
+      conflicting.subgraphs!['slice:release-promotion'].nodes.find((n) => n.id === 'node:release-ci')!
+    );
+    ciCopy.owner = 'conflicting-owner';
+    delete ciCopy.inputs;
+    delete ciCopy.outputs;
+    conflicting.root.nodes.push(ciCopy);
+    expect(() => evaluateDrawOperatingBundle(conflicting)).toThrow(/conflicting node node:release-ci/);
+  });
+
   it('computes fallback node verification per workflow before Wasm loads', () => {
     expect(isDrawOperatingBundleBloodActive()).toBe(false);
     const multiWf = structuredClone(RELEASE_PROMOTION_EXAMPLE_BUNDLE);

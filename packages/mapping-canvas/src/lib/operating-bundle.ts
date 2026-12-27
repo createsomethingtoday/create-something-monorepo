@@ -1,5 +1,6 @@
 import {
   OPERATING_BUNDLE_SCHEMA,
+  composeOperatingBundleTopology,
   operatingBundleDrawNodeId,
   parseOperatingBundle,
   planOperatingBundleChangeBrowser,
@@ -83,6 +84,9 @@ export function evaluateDrawOperatingBundle(
   }
 
   const bundle = parseOperatingBundle(rawInput);
+  // Compose ontology unconditionally so conflicting shared-node/edge definitions fail closed
+  // before reporting ontologyValid or simulation results (parity with Blood Wasm).
+  const composed = composeOperatingBundleTopology(bundle);
   const simulation = simulateOperatingBundleWorkflowsBrowser(bundle);
   const plan = options.baseline
     ? planOperatingBundleChangeBrowser(options.baseline, bundle, {
@@ -123,8 +127,8 @@ export function evaluateDrawOperatingBundle(
     provenance: 'declared',
     verification,
     topologyDigest: plan?.proposedDigest ?? 'browser-preview',
-    nodeCount: allGraphs.reduce((sum, graph) => sum + graph.nodes.length, 0),
-    edgeCount: allGraphs.reduce((sum, graph) => sum + graph.edges.length, 0),
+    nodeCount: composed.nodes.length,
+    edgeCount: composed.edges.length,
     subgraphCount: Object.keys(bundle.subgraphs ?? {}).length,
     workflowCount: simulation.workflows.length,
     evidenceGraphCount: Object.keys(bundle.evidenceGraphs ?? {}).length,
