@@ -1968,6 +1968,10 @@ function validateWorkflowDefinitionBrowser(def: Record<string, unknown>): string
         reqEvidence.push(field);
       }
     }
+    const supportsEvidenceConstraints =
+      def.schemaVersion === 'workflow_definition.v0.2' ||
+      def.schemaVersion === 'workflow_definition.v0.3';
+    const supportsExactEvidenceMatchers = def.schemaVersion === 'workflow_definition.v0.3';
     const reqEvidenceSet = new Set(reqEvidence);
     const reqValues =
       rawAction.requiredEvidenceValues &&
@@ -1982,10 +1986,16 @@ function validateWorkflowDefinitionBrowser(def: Record<string, unknown>): string
         ? (rawAction.requiredEvidenceMatchers as Record<string, { kind?: string; values?: unknown[] }>)
         : undefined;
     if (rawAction.requiredEvidenceValues !== undefined) {
+      if (!supportsEvidenceConstraints) {
+        return `Action "${aid}" requiredEvidenceValues requires workflow_definition.v0.2 or workflow_definition.v0.3.`;
+      }
       if (!reqValues) {
         return `Action "${aid}" requiredEvidenceValues must be an object.`;
       }
       for (const [field, val] of Object.entries(reqValues)) {
+        if (!field.trim()) {
+          return `Action "${aid}" requiredEvidenceValues fields must not be empty.`;
+        }
         if (!reqEvidenceSet.has(field)) {
           return `Action "${aid}" requiredEvidenceValues.${field} must also be declared in requiredEvidence.`;
         }
@@ -1995,12 +2005,48 @@ function validateWorkflowDefinitionBrowser(def: Record<string, unknown>): string
       }
     }
     if (rawAction.requiredEvidenceMatchers !== undefined) {
+      if (!supportsEvidenceConstraints) {
+        return `Action "${aid}" requiredEvidenceMatchers requires workflow_definition.v0.2 or workflow_definition.v0.3.`;
+      }
       if (!reqMatchers) {
         return `Action "${aid}" requiredEvidenceMatchers must be an object.`;
       }
-      for (const field of Object.keys(reqMatchers)) {
+      for (const [field, rawMatcher] of Object.entries(reqMatchers)) {
+        if (!field.trim()) {
+          return `Action "${aid}" requiredEvidenceMatchers fields must not be empty.`;
+        }
         if (!reqEvidenceSet.has(field)) {
           return `Action "${aid}" requiredEvidenceMatchers.${field} must also be declared in requiredEvidence.`;
+        }
+        if (!rawMatcher || typeof rawMatcher !== 'object' || Array.isArray(rawMatcher)) {
+          return `Action "${aid}" requiredEvidenceMatchers.${field} must be an object.`;
+        }
+        const mObj = rawMatcher as Record<string, unknown>;
+        for (const mk of Object.keys(mObj)) {
+          if (mk !== 'kind' && mk !== 'values') {
+            return `Action "${aid}" requiredEvidenceMatchers.${field} has unknown field "${mk}".`;
+          }
+        }
+        const mkind = typeof mObj.kind === 'string' ? mObj.kind : '';
+        const validKind =
+          mkind === 'contains_case_insensitive' ||
+          (supportsExactEvidenceMatchers && mkind === 'equals_one_of');
+        if (!validKind) {
+          return `Action "${aid}" requiredEvidenceMatchers.${field}.kind "${mkind}" is not supported for ${String(def.schemaVersion)}.`;
+        }
+        if (!Array.isArray(mObj.values) || mObj.values.length === 0) {
+          return `Action "${aid}" requiredEvidenceMatchers.${field}.values must be a non-empty array.`;
+        }
+        const seenMvals = new Set<string>();
+        for (let j = 0; j < mObj.values.length; j += 1) {
+          const mv = mObj.values[j];
+          if (!nonEmptyStr(mv)) {
+            return `Action "${aid}" requiredEvidenceMatchers.${field}.values[${j}] must be a non-empty string.`;
+          }
+          if (seenMvals.has(mv)) {
+            return `Action "${aid}" requiredEvidenceMatchers.${field}.values has duplicate entry "${mv}".`;
+          }
+          seenMvals.add(mv);
         }
       }
     }

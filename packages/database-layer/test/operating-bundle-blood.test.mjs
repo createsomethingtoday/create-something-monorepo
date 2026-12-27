@@ -678,20 +678,42 @@ test('Blood Wasm fail-closed error codes, zoom, and Atlas/Draw projections match
   assert.ok(upPlan.affectedNodeIds.includes('node:external-consumer'));
   assert.ok(upPlan.protectedViolations.some((v) => v.id === 'node:external-consumer'));
 
-  // Blood Wasm Unicode case-insensitive matcher matches JS/workflow-compiler (RÉUSSI vs réussi).
-  const unicodeBundle = loadExample();
-  const verifyAction = unicodeBundle.workflows['wf:release-promotion'].definition.actions.find(
+  // Blood Wasm Unicode case-insensitive matcher matches JS/workflow-compiler (RÉUSSI vs réussi) on v0.2,
+  // while workflow_definition.v0.1 rejects evidence matchers/constraints (and v0.2 rejects equals_one_of).
+  const v01WithMatcher = loadExample();
+  v01WithMatcher.workflows['wf:release-promotion'].definition.actions.find(
     (a) => a.id === 'verify_release'
-  );
-  verifyAction.requiredEvidenceMatchers = {
+  ).requiredEvidenceMatchers = {
     test_receipt: { kind: 'contains_case_insensitive', values: ['réussi'] }
   };
-  unicodeBundle.workflows['wf:release-promotion'].cases.cases[0].evidence.test_receipt =
+  v01WithMatcher.workflows['wf:release-promotion'].cases.cases[0].evidence.test_receipt =
     'RÉUSSI-release-001';
+  const v01MatcherWasm = bloodEvaluateOperatingBundle(v01WithMatcher);
+  assert.equal(v01MatcherWasm.verification, 'unverified');
+  assert.equal(v01MatcherWasm.simulation.workflows[0].compiled, false);
+  const v01MatcherTs = simulateOperatingBundleWorkflowsBrowser(parseOperatingBundle(v01WithMatcher));
+  assert.equal(v01MatcherTs.workflows[0].compiled, false);
+
+  const unicodeBundle = structuredClone(v01WithMatcher);
+  unicodeBundle.workflows['wf:release-promotion'].definition.schemaVersion =
+    'workflow_definition.v0.2';
   const unicodeEval = bloodEvaluateOperatingBundle(unicodeBundle);
   assert.equal(unicodeEval.verification, 'simulated');
   assert.equal(unicodeEval.simulation.passedCount, 3);
   assert.equal(unicodeEval.simulation.failedCount, 0);
+
+  const v02EqualsMatcher = structuredClone(unicodeBundle);
+  v02EqualsMatcher.workflows['wf:release-promotion'].definition.actions.find(
+    (a) => a.id === 'verify_release'
+  ).requiredEvidenceMatchers = {
+    test_receipt: { kind: 'equals_one_of', values: ['RÉUSSI-release-001'] }
+  };
+  assert.equal(bloodEvaluateOperatingBundle(v02EqualsMatcher).simulation.workflows[0].compiled, false);
+  assert.equal(
+    simulateOperatingBundleWorkflowsBrowser(parseOperatingBundle(v02EqualsMatcher)).workflows[0]
+      .compiled,
+    false
+  );
 
   // Blood Wasm workflow zoom uses per-workflow verification (untested workflow stays unverified).
   const multiWf = loadExample();

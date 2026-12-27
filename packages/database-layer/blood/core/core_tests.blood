@@ -453,6 +453,10 @@ test "unicode_lower matches non-ASCII case-insensitive evidence matchers" {
     assert unicode_lower("ÜBER-ΠΡΟΓΡΑΜΜΑ") == "über-προγραμμα"
     let with_matcher = minimal_bundle_json()
         .replace(
+            "\"schemaVersion\": \"workflow_definition.v0.1\"",
+            "\"schemaVersion\": \"workflow_definition.v0.2\"",
+        )
+        .replace(
             "\"requiredEvidence\": [\"sha\"], \"receipt\": {\"requiredFields\": [\"workflow_id\", \"action_id\", \"correlation_id\", \"outcome\"]}",
             "\"requiredEvidence\": [\"sha\"], \"requiredEvidenceMatchers\": {\"sha\": {\"kind\": \"contains_case_insensitive\", \"values\": [\"réussi\"]}}, \"receipt\": {\"requiredFields\": [\"workflow_id\", \"action_id\", \"correlation_id\", \"outcome\"]}",
         )

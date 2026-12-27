@@ -1449,15 +1449,19 @@
       operatingBundleZoomPath = evaluated.zoom.path;
       operatingBundleResult = evaluated;
       bundleError = null;
-      const preserveDocumentId = appliedOperatingBundleDocId !== null && appliedOperatingBundleDocId === history.present.id;
-      const projected = projectBundleToDrawDocument(evaluated.bundle, {
-        zoomPath: evaluated.zoom.path,
-        evaluation: evaluated.evaluation,
-        plan: evaluated.plan,
-        baseline: operatingBundleBaseline,
-        ...(preserveDocumentId ? { documentId: history.present.id } : {})
-      });
-      await commitProjectedBundle(projected, { preserveDocumentId });
+      const isAppliedToCurrentDoc = appliedOperatingBundleDocId !== null && appliedOperatingBundleDocId === history.present.id;
+      if (isAppliedToCurrentDoc) {
+        const projected = projectBundleToDrawDocument(evaluated.bundle, {
+          zoomPath: evaluated.zoom.path,
+          evaluation: evaluated.evaluation,
+          plan: evaluated.plan,
+          baseline: operatingBundleBaseline,
+          documentId: history.present.id
+        });
+        await commitProjectedBundle(projected, { preserveDocumentId: true });
+      } else {
+        status = `Previewing ${evaluated.zoom.title} (${evaluated.zoom.level}) · click Apply to canvas to project`;
+      }
     } catch (error) {
       bundleError = error instanceof Error ? error.message : 'Zoom failed';
     }

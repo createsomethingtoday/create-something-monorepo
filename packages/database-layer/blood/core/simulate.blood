@@ -387,11 +387,14 @@ fn str_vec_contains(items: [str], target: str) -> bool {
 fn validate_action_contracts(
     act: std.json.Value,
     aid: str,
+    schema_version: str,
     actor_ids: Set<str>,
     system_ids: Set<str>,
     agent_ids: Set<str>,
     agent_allowed: Map<str, Vec<str>>,
 ) -> Option<str> {
+    let supports_evidence_constraints = schema_version == "workflow_definition.v0.2" || schema_version == "workflow_definition.v0.3"
+    let supports_exact_matchers = schema_version == "workflow_definition.v0.3"
     let .Some(kind) = req_wf_str(act, "kind") else {
         return .Some("Action \"${aid}\" is missing kind.")
     }
@@ -460,11 +463,17 @@ fn validate_action_contracts(
         }
     }
     if act.get_view("requiredEvidenceValues") is .Some(rev_vals) {
+        if !supports_evidence_constraints {
+            return .Some("Action \"${aid}\" requiredEvidenceValues requires workflow_definition.v0.2 or workflow_definition.v0.3.")
+        }
         if !rev_vals.is_object() {
             return .Some("Action \"${aid}\" requiredEvidenceValues must be an object.")
         }
         let rev_vals_obj = rev_vals.to_owned()
         for k in obj_keys(rev_vals_obj) {
+            if k.trim().len() == 0u64 {
+                return .Some("Action \"${aid}\" requiredEvidenceValues fields must not be empty.")
+            }
             if !str_vec_contains(req_ev_list.view_of(), k) {
                 return .Some("Action \"${aid}\" requiredEvidenceValues.${k} must also be declared in requiredEvidence.")
             }
@@ -480,12 +489,55 @@ fn validate_action_contracts(
         }
     }
     if act.get_view("requiredEvidenceMatchers") is .Some(rev_matchers) {
+        if !supports_evidence_constraints {
+            return .Some("Action \"${aid}\" requiredEvidenceMatchers requires workflow_definition.v0.2 or workflow_definition.v0.3.")
+        }
         if !rev_matchers.is_object() {
             return .Some("Action \"${aid}\" requiredEvidenceMatchers must be an object.")
         }
-        for k in obj_keys(rev_matchers.to_owned()) {
+        let rev_m_obj = rev_matchers.to_owned()
+        for k in obj_keys(rev_m_obj) {
+            if k.trim().len() == 0u64 {
+                return .Some("Action \"${aid}\" requiredEvidenceMatchers fields must not be empty.")
+            }
             if !str_vec_contains(req_ev_list.view_of(), k) {
                 return .Some("Action \"${aid}\" requiredEvidenceMatchers.${k} must also be declared in requiredEvidence.")
+            }
+            let .Some(m_view) = rev_m_obj.get_view(k) else { continue }
+            if !m_view.is_object() {
+                return .Some("Action \"${aid}\" requiredEvidenceMatchers.${k} must be an object.")
+            }
+            let m_obj = m_view.to_owned()
+            for mk in obj_keys(m_obj) {
+                if mk != "kind" && mk != "values" {
+                    return .Some("Action \"${aid}\" requiredEvidenceMatchers.${k} has unknown field \"${mk}\".")
+                }
+            }
+            let mkind = req_wf_str(m_obj, "kind") ?? ""
+            let valid_kind = mkind == "contains_case_insensitive" || (supports_exact_matchers && mkind == "equals_one_of")
+            if !valid_kind {
+                return .Some("Action \"${aid}\" requiredEvidenceMatchers.${k}.kind \"${mkind}\" is not supported for ${schema_version}.")
+            }
+            let .Some(mvals) = m_obj.get_view("values") else {
+                return .Some("Action \"${aid}\" requiredEvidenceMatchers.${k}.values is required.")
+            }
+            if !mvals.is_array() || mvals.len() == 0u64 {
+                return .Some("Action \"${aid}\" requiredEvidenceMatchers.${k}.values must be a non-empty array.")
+            }
+            let seen_mvals = Set.new<str>()
+            for j in 0u64..mvals.len() {
+                if mvals.at_view(j) is .Some(mv_item) {
+                    let .Some(mv_str) = mv_item.as_str() else {
+                        return .Some("Action \"${aid}\" requiredEvidenceMatchers.${k}.values[${std.text.show(j)}] must be a string.")
+                    }
+                    if mv_str.trim().len() == 0u64 {
+                        return .Some("Action \"${aid}\" requiredEvidenceMatchers.${k}.values[${std.text.show(j)}] must be non-empty.")
+                    }
+                    if seen_mvals.contains(mv_str) {
+                        return .Some("Action \"${aid}\" requiredEvidenceMatchers.${k}.values has duplicate entry \"${mv_str}\".")
+                    }
+                    seen_mvals.insert(move mv_str)
+                }
             }
         }
     }
@@ -692,7 +744,7 @@ fn validate_workflow_definition(def: std.json.Value) -> Option<str> {
             if acts.at_view(i) is .Some(item) {
                 let act = item.to_owned()
                 let aid = req_wf_str(act, "id") ?? std.text.show(i)
-                if validate_action_contracts(act, aid, actor_ids, system_ids, agent_ids, agent_allowed) is .Some(err) {
+                if validate_action_contracts(act, aid, sv, actor_ids, system_ids, agent_ids, agent_allowed) is .Some(err) {
                     return .Some(move err)
                 }
                 if act.get_view("agentId") is .Some(agv) {
