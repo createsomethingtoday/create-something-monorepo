@@ -178,3 +178,47 @@ func e2eeHostPeerBridgeRoundtrip() async throws {
     await peerServerPipe.close(code: 1000, reason: "done")
     spliceTask.cancel()
 }
+
+@Test("Malformed encrypted RPC drops only its peer while another session keeps working")
+func malformedPeerIsolation() async throws {
+    let host = DeviceKeyPair()
+    let (socket, relay) = InMemoryWebSocketPipe.makePair()
+    let bridge = RelayHostBridge(connection: socket, hostId: "studio", deviceId: "host",
+                                 keys: host, leaseEpoch: 1, dispatcher: HostRpcDispatcher())
+    let loop = Task { await bridge.runLoop() }
+    let deadline = Task {
+        do { try await Task.sleep(for: .seconds(3)) } catch { return }
+        await relay.close(code: 1001, reason: "healthy peer got no reply")
+    }
+    defer { deadline.cancel(); loop.cancel() }
+
+    func join(_ id: String) async throws -> E2EESessionCipher {
+        let keys = DeviceKeyPair()
+        let joined = #"{"type":"peer_joined","sessionId":"\#(id)","deviceId":"\#(id)","x25519PublicKey":"\#(keys.x25519PublicKeyB64)","allowedSpaces":["create-something"],"capabilityTier":"observer"}"#
+        try await relay.send(text: joined)
+        return try E2EESessionCipher.derive(localX25519PrivateKey: keys.x25519PrivateKey,
+            remoteX25519PublicKeyB64: host.x25519PublicKeyB64, sessionId: id)
+    }
+    func send(_ frame: OpaqueCipherFrame) async throws {
+        try await relay.send(text: String(decoding: frame.encodedData(), as: UTF8.self))
+    }
+    let healthy = try await join("healthy")
+    let bad = try await join("bad")
+    try await send(bad.seal(["method": "spaces.list"], sessionId: "bad", seq: 1))
+    // A valid follow-up from the discarded session must not be dispatched.
+    let read = RPCRequest(id: "read", method: "spaces.list")
+    try await send(bad.seal(read, sessionId: "bad", seq: 2))
+    let wrongType = try await join("wrong-type")
+    let malformed: [String: JSONValue] = ["id": .string("invalid"), "method": .bool(false)]
+    try await send(wrongType.seal(malformed, sessionId: "wrong-type", seq: 1))
+    try await send(wrongType.seal(read, sessionId: "wrong-type", seq: 2))
+    try await send(healthy.seal(read, sessionId: "healthy", seq: 1))
+    let wire = try await relay.receive()
+    let frame = try JSONDecoder().decode(OpaqueCipherFrame.self, from: Data(wire.utf8))
+    #expect(frame.sessionId == "healthy")
+    let reply = try healthy.open(RPCResponse.self, frame: frame)
+    #expect(reply.id == read.id && reply.result != nil)
+    await relay.close(code: 1000, reason: "done")
+    await loop.value
+    #expect(await bridge.lastCloseCode == 1000)
+}

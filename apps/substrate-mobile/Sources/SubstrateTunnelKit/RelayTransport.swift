@@ -386,7 +386,8 @@ public actor RelayHostBridge {
                         peers.removeValue(forKey: sid)
                     }
                 case "cipher":
-                    try await handleCipherFrame(raw)
+                    guard let sessionId = obj["sessionId"] as? String else { continue }
+                    try await handleCipherFrame(raw, sessionId: sessionId)
                 case "pong":
                     continue
                 default:
@@ -429,16 +430,17 @@ public actor RelayHostBridge {
         )
     }
 
-    private func handleCipherFrame(_ raw: String) async throws {
-        let frame = try JSONDecoder().decode(OpaqueCipherFrame.self, from: Data(raw.utf8))
-        guard var peer = peers[frame.sessionId] else {
+    private func handleCipherFrame(_ raw: String, sessionId: String) async throws {
+        guard var peer = peers[sessionId] else { return }
+        // Fail closed for this peer. A malformed or replayed request must
+        // never reach dispatch or tear down the shared relay connection.
+        guard let frame = try? JSONDecoder().decode(OpaqueCipherFrame.self, from: Data(raw.utf8)),
+              frame.sessionId == sessionId, frame.seq > peer.lastIncomingSeq,
+              let request = try? peer.cipher.open(RPCRequest.self, frame: frame) else {
+            peers.removeValue(forKey: sessionId)
             return
         }
-        guard frame.seq > peer.lastIncomingSeq else {
-            throw RelayTransportError.replayDetected(seq: frame.seq)
-        }
         peer.lastIncomingSeq = frame.seq
-        let request = try peer.cipher.open(RPCRequest.self, frame: frame)
         let response = await dispatcher.dispatch(request, context: peer.context)
         let outSeq = peer.nextOutgoingSeq
         peer.nextOutgoingSeq += 1
