@@ -52,6 +52,13 @@ packages/canon/scripts/check-property-overlay-coverage.d.ts
 # Client apps (in development)
 # Keep apps ignored by default, but track Meeting Capture.
 apps/*
+!apps/substrate-mobile/
+apps/substrate-mobile/.build/
+apps/substrate-mobile/.swiftpm/
+apps/substrate-mobile/**/xcuserdata/
+apps/substrate-mobile/**/project.xcworkspace/
+apps/substrate-mobile/**/*.p8
+apps/substrate-mobile/**/*.mobileprovision
 !apps/agency-meta-maintenance/
 !apps/client-collaboration-pilot/
 !apps/client-collaboration-pilot/**
