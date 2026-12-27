@@ -1,0 +1,6 @@
+Package {
+    name: "verified_triad"
+    version: "0.1.0"
+    entry: "verified_triad.main"
+    caps: [.Fs, .Env, .Stdio, .Clock]
+}

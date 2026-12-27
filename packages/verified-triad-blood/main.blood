@@ -1,0 +1,327 @@
+namespace verified_triad
+
+pub const VERSION: str = "0.1.0-blood"
+pub const DEFAULT_THRESHOLD: f64 = 0.80
+pub const MAX_AUDIT_FILES: u64 = 500
+pub const MAX_FILE_BYTES: u64 = 1048576
+
+priv struct AuditFinding {
+    file_a: str,
+    file_b: str,
+    similarity: f64,
+    evidence_id: str,
+    exception: ExceptionMatch,
+}
+
+priv fn write_line(s: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("$s\n")?
+}
+
+priv fn print_usage() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    write_line("Verified Triad (Blood Pilot) - Computation-constrained synthesis for AI code analysis")?
+    write_line("")?
+    write_line("Usage: vt <command> [options]")?
+    write_line("")?
+    write_line("Commands:")?
+    write_line("  init                                         Initialize registry in current directory")?
+    write_line("  compute similarity <a> <b>                   Compute similarity between two files")?
+    write_line("  record usage <symbol> <count>                Record computed usage evidence for a symbol")?
+    write_line("  claim dry <a> <b> <reason>                   Claim DRY violation (requires prior compute)")?
+    write_line("  claim existence <symbol> <reason>            Claim zero-usage removal (requires usage evidence)")?
+    write_line("  audit <path> [--threshold 0.8] [--show-all]  Batch DRY audit across a directory")?
+    write_line("  status                                       Show registry status")?
+    write_line("  version                                      Show version")?
+    write_line("  help                                         Show this help")?
+}
+
+priv fn cmd_init() -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(".vt")?
+    std.sys.write_text(".vt/registry.txt", "# Verified Triad Registry\n# Format: type|key|data\n")?
+    write_line("Initialized Verified Triad registry at .vt/registry.txt")?
+    0
+}
+
+priv fn cmd_compute_similarity(file_a: str, file_b: str) -> u8
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed } {
+    let ev = compute_files(file_a, file_b)?
+    let sim_pct = format_pct_2(ev.similarity)
+    let tok_pct = format_pct_2(ev.token_overlap)
+    let line_pct = format_pct_2(ev.line_similarity)
+    let struct_pct = format_pct_2(ev.structural_similarity)
+    let ev_id = ev.id.clone()
+    let meets = ev.meets_threshold(DEFAULT_THRESHOLD)
+
+    let reg = Registry.open(".vt/registry.txt")?
+    reg.store_similarity(move ev)?
+
+    write_line("Computed similarity")?
+    write_line("  Files: $file_a <-> $file_b")?
+    write_line("  Similarity: $sim_pct")?
+    write_line("  Token overlap: $tok_pct")?
+    write_line("  Line similarity: $line_pct")?
+    write_line("  Structural similarity: $struct_pct")?
+    write_line("  Evidence ID: $ev_id")?
+    if meets {
+        write_line("  -> Meets DRY threshold (80%), claim allowed")?
+    } else {
+        write_line("  -> Below DRY threshold (80%), claim would be blocked")?
+    }
+    0
+}
+
+priv fn cmd_claim_dry(file_a: str, file_b: str, reason: str) -> u8
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed } {
+    let reg = Registry.open(".vt/registry.txt")?
+    let thresholds = TriadThresholds {}
+    match claim_dry(reg, thresholds, file_a, file_b, reason) {
+        .Blocked { reason: why } => {
+            write_line("Claim BLOCKED")?
+            write_line("  $why")?
+            1
+        }
+        .Allowed { claim_id, evidence_id, reason: why, .. } => {
+            write_line("Claim ALLOWED (grounded in computation)")?
+            write_line("  Claim ID: $claim_id")?
+            write_line("  Files: $file_a <-> $file_b")?
+            write_line("  Reason: $why")?
+            write_line("  Evidence: $evidence_id")?
+            0
+        }
+    }
+}
+
+priv fn cmd_record_usage(symbol: str, count_str: str) -> u8
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed } {
+    let count = std.num.parse_u64(count_str) catch {
+        std.Malformed { .. } => {
+            write_line("Invalid usage count: $count_str")?
+            return 1
+        }
+        std.Overflow { .. } => {
+            write_line("Usage count overflow: $count_str")?
+            return 1
+        }
+    }
+    let now = std.sys.Clock.now()
+    let ev = UsageEvidence {
+        id: make_evidence_id("use", symbol, ".", now),
+        symbol: symbol.clone(),
+        search_path: ".",
+        usage_count: count,
+        computed_at_ns: now,
+    }
+    let ev_id = ev.id.clone()
+    let reg = Registry.open(".vt/registry.txt")?
+    reg.store_usage(move ev)?
+    write_line("Recorded usage evidence for $symbol: ${count} usages [$ev_id]")?
+    0
+}
+
+priv fn cmd_claim_existence(symbol: str, reason: str) -> u8
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed } {
+    let reg = Registry.open(".vt/registry.txt")?
+    let thresholds = TriadThresholds {}
+    match claim_existence(reg, thresholds, symbol, reason) {
+        .Blocked { reason: why } => {
+            write_line("Claim BLOCKED")?
+            write_line("  $why")?
+            1
+        }
+        .Allowed { claim_id, evidence_id, reason: why, .. } => {
+            write_line("Claim ALLOWED (grounded in computation)")?
+            write_line("  Claim ID: $claim_id")?
+            write_line("  Symbol: $symbol")?
+            write_line("  Reason: $why")?
+            write_line("  Evidence: $evidence_id")?
+            0
+        }
+    }
+}
+
+priv fn cmd_status() -> u8
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed } {
+    let reg = Registry.open(".vt/registry.txt")?
+    write_line("Verified Triad Status (Blood Pilot)")?
+    write_line("===================================")?
+    write_line("Registry: .vt/registry.txt")?
+    write_line("Evidence count: ${reg.count()}")?
+    write_line("Thresholds: DRY=80% | Rams min_usages=1 | Heidegger min_connections=1")?
+    0
+}
+
+priv fn has_audit_ext(name: str) -> bool {
+    name.ends_with(".ts")
+        || name.ends_with(".tsx")
+        || name.ends_with(".js")
+        || name.ends_with(".jsx")
+        || name.ends_with(".svelte")
+}
+
+priv fn skip_audit_dir(name: str) -> bool {
+    name == "node_modules"
+        || name == ".git"
+        || name == "dist"
+        || name == "target"
+        || name == ".svelte-kit"
+        || name == ".blood"
+}
+
+priv fn collect_files(dir: str, mut out: Vec<str>)
+    needs { std.sys.Fs }
+    fails { std.sys.IoError } {
+    if out.len() >= MAX_AUDIT_FILES { return }
+    let entries = std.sys.Fs.list(dir) catch { std.sys.IoError { .. } => return }
+    for entry in entries {
+        if out.len() >= MAX_AUDIT_FILES { return }
+        let full = if dir == "." { entry.name.clone() } else { "$dir/${entry.name}" }
+        match entry.kind {
+            .Dir => {
+                if !skip_audit_dir(entry.name) {
+                    collect_files(full, mut out)?
+                }
+            }
+            .File => {
+                if has_audit_ext(entry.name) {
+                    out.push(move full)
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+priv fn cmd_audit(args: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio }
+    fails { std.sys.IoError } {
+    let path = "."
+    let threshold = DEFAULT_THRESHOLD
+    let show_all = false
+
+    let i: u64 = 1
+    while i < args.len() {
+        let arg = args[i]
+        if arg == "--threshold" && i + 1 < args.len() {
+            threshold = std.num.parse_f64(args[i + 1]) catch { std.Malformed { .. } => DEFAULT_THRESHOLD }
+            i += 2
+        } else if arg == "--show-all" {
+            show_all = true
+            i += 1
+        } else if !arg.starts_with("--") {
+            path = arg.clone()
+            i += 1
+        } else {
+            i += 1
+        }
+    }
+
+    write_line("Verified Triad DRY Audit (Blood Pilot)")?
+    write_line("======================================")?
+    write_line("Path: $path | Threshold: ${format_pct_2(threshold)}")?
+
+    let files: Vec<str> = []
+    collect_files(path, mut files)?
+    if files.is_empty() {
+        write_line("No matching files found.")?
+        return 0
+    }
+
+    let docs: Vec<SourceDoc> = []
+    for f in files {
+        let info = std.sys.Fs.stat(f) catch { std.sys.IoError { .. } => continue }
+        if info.len > MAX_FILE_BYTES { continue }
+        let text = std.sys.Fs.read_text(f) catch {
+            std.sys.IoError { .. } => continue
+            std.Malformed { .. } => continue
+        }
+        if text.len() > MAX_FILE_BYTES { continue }
+        docs.push(SourceDoc { path: f.clone(), content: move text })
+    }
+
+    let cfg = ExceptionConfig.default()
+    let now = std.sys.Clock.now()
+    let violations: Vec<AuditFinding> = []
+    let acceptable: Vec<AuditFinding> = []
+    let comparisons: u64 = 0
+
+    let n = docs.len()
+    for a in 0..n {
+        for b in (a + 1)..n {
+            comparisons += 1
+            let ev = compute_from_docs(docs[a], docs[b], now)
+            if !ev.meets_threshold(threshold) { continue }
+            let ex = check_exception(cfg, docs[a], docs[b])
+            let finding = AuditFinding {
+                file_a: docs[a].path.clone(),
+                file_b: docs[b].path.clone(),
+                similarity: ev.similarity,
+                evidence_id: ev.id,
+                exception: move ex,
+            }
+            if finding.exception.is_exception() {
+                acceptable.push(move finding)
+            } else {
+                violations.push(move finding)
+            }
+        }
+    }
+
+    write_line("Files analyzed: ${n} | Comparisons: ${comparisons}")?
+    write_line("Violations: ${violations.len()} | Acceptable (filtered): ${acceptable.len()}")?
+
+    for idx in 0..violations.len() {
+        let f = violations[idx]
+        write_line("  ${idx + 1}. ${format_pct_2(f.similarity)}  ${f.file_a} <-> ${f.file_b}  [${f.evidence_id}]")?
+    }
+
+    if show_all && !acceptable.is_empty() {
+        write_line("Filtered acceptable pairs:")?
+        for idx in 0..acceptable.len() {
+            let f = acceptable[idx]
+            write_line("  ${idx + 1}. ${format_pct_2(f.similarity)}  ${f.file_a} <-> ${f.file_b}  (${f.exception.reason()})")?
+        }
+    }
+
+    if violations.is_empty() { 0 } else { 1 }
+}
+
+pub fn main() -> u8
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock }
+    fails { std.sys.IoError, std.Malformed } {
+    let args = std.os.args()
+    if args.is_empty() {
+        print_usage()?
+        return 0
+    }
+
+    let cmd = args[0]
+    if cmd == "init" {
+        cmd_init()?
+    } else if cmd == "compute" && args.len() >= 4 && args[1] == "similarity" {
+        cmd_compute_similarity(args[2], args[3])?
+    } else if cmd == "record" && args.len() >= 4 && args[1] == "usage" {
+        cmd_record_usage(args[2], args[3])?
+    } else if cmd == "claim" && args.len() >= 5 && args[1] == "dry" {
+        cmd_claim_dry(args[2], args[3], args[4])?
+    } else if cmd == "claim" && args.len() >= 4 && args[1] == "existence" {
+        cmd_claim_existence(args[2], args[3])?
+    } else if cmd == "audit" {
+        cmd_audit(args)?
+    } else if cmd == "status" {
+        cmd_status()?
+    } else if cmd == "version" || cmd == "--version" {
+        write_line("vt $VERSION")?
+        0
+    } else if cmd == "help" || cmd == "--help" {
+        print_usage()?
+        0
+    } else {
+        write_line("Unknown command: $cmd")?
+        print_usage()?
+        1
+    }
+}

@@ -1,0 +1,243 @@
+namespace verified_triad
+
+/// Exception configuration for filtering false positives in DRY audits
+/// (parity port of packages/verified-triad-zig/src/exceptions.zig).
+@derive(std.Show)
+pub struct ExceptionConfig {
+    pub ignore_paths: Vec<str>,
+    pub ignore_files: Vec<str>,
+    pub boilerplate_max_lines: u64 = 15,
+    pub small_file_max_bytes: u64 = 300,
+}
+
+pub fn ExceptionConfig.default() -> ExceptionConfig {
+    ExceptionConfig {
+        ignore_paths: [
+            "test",
+            "tests",
+            "__tests__",
+            "fixtures",
+            "__fixtures__",
+            "__mocks__",
+            "examples",
+            "generated",
+            "dist",
+            ".svelte-kit",
+            "node_modules",
+        ],
+        ignore_files: [
+            "vite.config.ts",
+            "vite.config.js",
+            "svelte.config.js",
+            "tailwind.config.js",
+            "tailwind.config.ts",
+            "postcss.config.js",
+            "postcss.config.cjs",
+            "tsconfig.json",
+            "mdsvex.config.js",
+            "package-lock.json",
+            "pnpm-lock.yaml",
+            "yarn.lock",
+            ".prettierrc",
+            ".eslintrc.js",
+            ".eslintrc.cjs",
+        ],
+        boilerplate_max_lines: 15,
+        small_file_max_bytes: 300,
+    }
+}
+
+/// Result of checking a file pair against DRY exception patterns.
+@derive(std.Eq, std.Show)
+pub enum ExceptionMatch {
+    None,
+    IgnoredPath(str),
+    IgnoredFile(str),
+    Boilerplate,
+    SmallFile,
+    ReexportOnly,
+}
+
+pub fn ExceptionMatch.is_exception(m: ExceptionMatch) -> bool {
+    !(m is .None)
+}
+
+pub fn ExceptionMatch.reason(m: ExceptionMatch) -> str {
+    match m {
+        .None => "No exception"
+        .IgnoredPath(p) => p.clone()
+        .IgnoredFile(f) => f.clone()
+        .Boilerplate => "Both files <=15 lines"
+        .SmallFile => "Both files <=300 bytes"
+        .ReexportOnly => "Re-export only file"
+    }
+}
+
+priv fn contains_path_segment(path: str, pattern: str) -> bool {
+    for part in path.split("/") {
+        if part == pattern { return true }
+    }
+    for part in path.split("\\") {
+        if part == pattern { return true }
+    }
+    false
+}
+
+priv fn basename(path: str) -> str {
+    let slash_parts = path.split("/")
+    let last_slash = if slash_parts.len() > 0 { slash_parts[slash_parts.len() - 1].clone() } else { path.clone() }
+    let back_parts = last_slash.split("\\")
+    if back_parts.len() > 0 { back_parts[back_parts.len() - 1].clone() } else { last_slash }
+}
+
+pub fn count_lines(content: str) -> u64 {
+    if content.is_empty() { return 0 }
+    let count: u64 = 1
+    for i in 0..content.len() {
+        if content.byte(i) == '\n' {
+            count += 1
+        }
+    }
+    count
+}
+
+/// Check if a file contains only re-export statements and comments.
+pub fn is_reexport_only(content: str) -> bool {
+    let has_content = false
+    for raw_line in content.split("\n") {
+        let trimmed = raw_line.trim()
+        if trimmed.is_empty() { continue }
+        if trimmed.starts_with("//") { continue }
+        if trimmed.starts_with("/*") { continue }
+        if trimmed.starts_with("*") { continue }
+
+        has_content = true
+
+        if !trimmed.starts_with("export") {
+            return false
+        }
+
+        let is_reexport = trimmed.contains(" from ")
+            || trimmed.contains(" from\"")
+            || trimmed.contains(" from'")
+            || trimmed.starts_with("export *")
+            || trimmed.starts_with("export type")
+
+        if !is_reexport {
+            return false
+        }
+    }
+    has_content
+}
+
+/// A source document pairing its path and text content (prevents transposed string arguments).
+@derive(std.Show)
+pub struct SourceDoc {
+    pub path: str,
+    pub content: str,
+}
+
+/// Check whether a candidate file pair matches an acceptable DRY exception.
+pub fn check_exception(
+    config: ExceptionConfig,
+    doc_a: SourceDoc,
+    doc_b: SourceDoc,
+) -> ExceptionMatch {
+    for pattern in config.ignore_paths {
+        if contains_path_segment(doc_a.path, pattern) || contains_path_segment(doc_b.path, pattern) {
+            return .IgnoredPath(pattern.clone())
+        }
+    }
+
+    let name_a = basename(doc_a.path)
+    let name_b = basename(doc_b.path)
+    for pattern in config.ignore_files {
+        if name_a == pattern || name_b == pattern {
+            return .IgnoredFile(pattern.clone())
+        }
+    }
+
+    let lines_a = count_lines(doc_a.content)
+    let lines_b = count_lines(doc_b.content)
+    if lines_a <= config.boilerplate_max_lines && lines_b <= config.boilerplate_max_lines {
+        return .Boilerplate
+    }
+
+    if doc_a.content.len() <= config.small_file_max_bytes && doc_b.content.len() <= config.small_file_max_bytes {
+        return .SmallFile
+    }
+
+    if is_reexport_only(doc_a.content) || is_reexport_only(doc_b.content) {
+        return .ReexportOnly
+    }
+
+    .None
+}
+
+test "exception filters ignored path" {
+    let cfg = ExceptionConfig.default()
+    let m = check_exception(
+        cfg,
+        SourceDoc { path: "src/test/utils.ts", content: "content" },
+        SourceDoc { path: "src/lib/utils.ts", content: "content" },
+    )
+    assert m.is_exception()
+    assert m == .IgnoredPath("test")
+}
+
+test "exception filters ignored file" {
+    let cfg = ExceptionConfig.default()
+    let m = check_exception(
+        cfg,
+        SourceDoc { path: "pkg-a/vite.config.ts", content: "content here that is long enough" },
+        SourceDoc { path: "pkg-b/vite.config.ts", content: "content here that is long enough" },
+    )
+    assert m.is_exception()
+    assert m == .IgnoredFile("vite.config.ts")
+}
+
+test "exception filters boilerplate" {
+    let cfg = ExceptionConfig.default()
+    let small = "line1\nline2\nline3"
+    let m = check_exception(
+        cfg,
+        SourceDoc { path: "src/a.ts", content: small.clone() },
+        SourceDoc { path: "src/b.ts", content: small },
+    )
+    assert m == .Boilerplate
+}
+
+test "exception filters reexport only" {
+    let cfg = ExceptionConfig.default()
+    let reexport = "export { foo } from './foo';\nexport type { Bar } from './bar';"
+    let normal = "function longFunctionWithSubstantialImplementation() {\n  const alpha = 100;\n  const beta = 200;\n  const gamma = 300;\n  const delta = 400;\n  const epsilon = 500;\n  const zeta = 600;\n  const eta = 700;\n  const theta = 800;\n  const iota = 900;\n  const kappa = 1000;\n  const lambda = 1100;\n  const mu = 1200;\n  const nu = 1300;\n  const xi = 1400;\n  const omicron = 1500;\n  const pi = 1600;\n  return alpha + beta + gamma + delta;\n}"
+    let m = check_exception(
+        cfg,
+        SourceDoc { path: "src/index.ts", content: reexport },
+        SourceDoc { path: "src/other.ts", content: normal },
+    )
+    assert m == .ReexportOnly
+}
+
+test "exception passes real violation" {
+    let cfg = ExceptionConfig.default()
+    let long_code = "function validateEmail(email: string): boolean {\n  const regex = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/;\n  if (!email || email.length === 0) {\n    return false;\n  }\n  return regex.test(email);\n}\n\nfunction validatePhone(phone: string): boolean {\n  const regex = /^\\+?[\\d\\s-]{10,}$/;\n  return regex.test(phone);\n}\n\nfunction validateName(name: string): boolean {\n  if (!name || name.trim().length === 0) {\n    return false;\n  }\n  return true;\n}"
+    let m = check_exception(
+        cfg,
+        SourceDoc { path: "src/validators/email.ts", content: long_code.clone() },
+        SourceDoc { path: "src/validators/user.ts", content: long_code },
+    )
+    assert !m.is_exception()
+    assert m == .None
+}
+
+test "line counting and reexport detection" {
+    assert count_lines("single line") == 1
+    assert count_lines("one\ntwo\nthree") == 3
+    assert count_lines("") == 0
+    assert is_reexport_only("export { foo } from './foo';")
+    assert is_reexport_only("export * from './module';")
+    assert is_reexport_only("export type { Foo } from './types';")
+    assert !is_reexport_only("export function foo() {}")
+    assert !is_reexport_only("const x = 1;\nexport { x };")
+}
