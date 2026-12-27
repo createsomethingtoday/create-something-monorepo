@@ -3,6 +3,17 @@ import SwiftUI
 
 public struct StreamingChatView: View {
     @Bindable public var model: SubstrateAppModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var followsLatest = true
+    @State private var viewport: Viewport?
+
+    private enum Target: Hashable { case bottom }
+
+    private struct Viewport: Equatable {
+        let contentHeight: CGFloat
+        let visibleHeight: CGFloat
+        let nearBottom: Bool
+    }
 
     public init(model: SubstrateAppModel) {
         self.model = model
@@ -10,48 +21,12 @@ public struct StreamingChatView: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            headerBar
-            Divider().overlay(SubstrateTheme.hairline)
-
             ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
-                        if model.isLoadingHistory {
-                            ProgressView("Loading conversation…")
-                                .frame(maxWidth: .infinity)
-                        } else if model.transcript.isEmpty {
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text("\(model.activeChatSummary?.title ?? "Start a conversation")")
-                                    .font(.headline)
-                                Text(model.canCompose ? "Send a message to your bot on the connected host." : model.composerUnavailableReason)
-                                    .font(.callout)
-                                    .foregroundStyle(SubstrateTheme.secondaryInk)
-                            }
-                            .padding(.vertical, 16)
-                        }
-                        ForEach(model.transcript) { turn in
-                            turnBubble(turn)
-                        }
-
-                        if model.isSending {
-                            HStack(spacing: 8) {
-                                ProgressView().controlSize(.small)
-                                Text("Waiting for the host’s reply…")
-                                    .font(.caption)
-                                    .foregroundStyle(SubstrateTheme.secondaryInk)
-                            }
-                            .accessibilityElement(children: .combine)
-                        }
-                        Color.clear.frame(height: 1).id("latest-turn")
-                        ForEach(model.activeApprovalsForChat) { ticket in
-                            approvalCard(ticket)
-                        }
-                    }
-                    .padding(16)
+                VStack(spacing: 0) {
+                    headerBar(proxy)
+                    Divider().overlay(SubstrateTheme.hairline)
+                    conversation(proxy)
                 }
-                .background(SubstrateTheme.paper)
-                .onChange(of: model.transcript.count) { _, _ in proxy.scrollTo("latest-turn", anchor: .bottom) }
-                .onChange(of: model.isSending) { _, _ in proxy.scrollTo("latest-turn", anchor: .bottom) }
             }
 
             if let error = model.errorBanner {
@@ -87,7 +62,72 @@ public struct StreamingChatView: View {
         #endif
     }
 
-    private var headerBar: some View {
+    private func conversation(_ proxy: ScrollViewProxy) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                if model.isLoadingHistory {
+                    ProgressView("Loading conversation…")
+                        .frame(maxWidth: .infinity)
+                } else if model.transcript.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("\(model.activeChatSummary?.title ?? "Start a conversation")")
+                            .font(.headline)
+                        Text(model.canCompose ? "Send a message to your bot on the connected host." : model.composerUnavailableReason)
+                            .font(.callout)
+                            .foregroundStyle(SubstrateTheme.secondaryInk)
+                    }
+                    .padding(.vertical, 16)
+                }
+                ForEach(model.transcript) { turn in
+                    turnBubble(turn)
+                }
+
+                if model.isSending {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text("Waiting for the host’s reply…")
+                            .font(.caption)
+                            .foregroundStyle(SubstrateTheme.secondaryInk)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+                ForEach(model.activeApprovalsForChat) { ticket in
+                    approvalCard(ticket)
+                }
+            }
+            .padding(16)
+            .onGeometryChange(for: Viewport.self) { geometry in
+                let visible = geometry.bounds(of: .scrollView) ?? .zero
+                return Viewport(contentHeight: geometry.size.height,
+                                visibleHeight: visible.height,
+                                nearBottom: geometry.size.height - visible.maxY <= 16)
+            } action: { new in
+                guard new.visibleHeight > 0 else { return }
+                // A taller reply or keyboard resize is not a user scrolling away.
+                let resized = viewport?.contentHeight != new.contentHeight || viewport?.visibleHeight != new.visibleHeight
+                viewport = new
+                if resized && followsLatest && !new.nearBottom {
+                    proxy.scrollTo(Target.bottom, anchor: .bottom)
+                } else {
+                    followsLatest = new.nearBottom
+                }
+            }
+            Color.clear.frame(height: 1).id(Target.bottom)
+        }
+        .background(SubstrateTheme.paper)
+        .onChange(of: model.activeChatId, initial: true) { _, _ in
+            followsLatest = true
+            proxy.scrollTo(Target.bottom, anchor: .bottom)
+        }
+        .onChange(of: model.isSending) { _, sending in
+            if sending {
+                followsLatest = true
+                proxy.scrollTo(Target.bottom, anchor: .bottom)
+            }
+        }
+    }
+
+    private func headerBar(_ proxy: ScrollViewProxy) -> some View {
         HStack {
             StatusDot(color: model.selectedHost?.connectionMode == .relayE2EE || model.selectedHost?.connectionMode == .lanDirect ? SubstrateTheme.working : SubstrateTheme.offline, pulsing: model.isSending)
             Text(model.selectedHost?.label ?? "Offline")
@@ -100,9 +140,29 @@ public struct StreamingChatView: View {
             if let ratio = model.activeChatSummary?.contextUsageRatio {
                 PillBadge("\(Int((ratio * 100).rounded()))% ctx", tint: ratio >= 0.9 ? SubstrateTheme.danger : SubstrateTheme.secondaryInk)
             }
+            if !followsLatest {
+                Button {
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+                        proxy.scrollTo(Target.bottom, anchor: .bottom)
+                    }
+                } label: {
+                    Image(systemName: "arrow.down.to.line")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(SubstrateTheme.surface)
+                        .frame(width: 32, height: 32)
+                        .background(SubstrateTheme.ink, in: Circle())
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Jump to latest")
+                .accessibilityIdentifier("chat.jumpToLatest")
+                .help("Jump to latest")
+            }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
+        .frame(minHeight: 44)
+        .padding(.leading, 16)
+        .padding(.trailing, followsLatest ? 16 : 6)
         .background(SubstrateTheme.surface)
     }
 
