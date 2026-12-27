@@ -299,6 +299,145 @@ fn validate_replay_manifest(manifest: std.json.Value, workflow_id: str) -> Optio
     .None
 }
 
+fn is_valid_action_kind(k: str) -> bool {
+    k == "read" || k == "write" || k == "decision" || k == "publish"
+}
+
+fn str_vec_contains(items: [str], target: str) -> bool {
+    for s in items {
+        if s == target { return true }
+    }
+    false
+}
+
+fn validate_action_contracts(
+    act: std.json.Value,
+    aid: str,
+    actor_ids: Set<str>,
+    system_ids: Set<str>,
+) -> Option<str> {
+    let .Some(kind) = req_wf_str(act, "kind") else {
+        return .Some("Action \"${aid}\" is missing kind.")
+    }
+    if !is_valid_action_kind(kind) {
+        return .Some("Action \"${aid}\" has invalid kind \"${kind}\".")
+    }
+    let .Some(auth) = req_wf_str(act, "authority") else {
+        return .Some("Action \"${aid}\" is missing authority.")
+    }
+    if !actor_ids.contains(auth) {
+        return .Some("Action \"${aid}\" references unknown authority \"${auth}\".")
+    }
+    let .Some(autonomy) = req_wf_str(act, "autonomy") else {
+        return .Some("Action \"${aid}\" is missing autonomy.")
+    }
+    if !is_valid_autonomy(autonomy) {
+        return .Some("Action \"${aid}\" has invalid autonomy \"${autonomy}\".")
+    }
+    if autonomy == "approval_required" {
+        let .Some(ap) = act.get_view("approval") else {
+            return .Some("Approval-required action \"${aid}\" is missing approval contract.")
+        }
+        if !ap.is_object() {
+            return .Some("Approval-required action \"${aid}\" approval must be an object.")
+        }
+        let ap_obj = ap.to_owned()
+        let req_flag = if ap_obj.get_view("required") is .Some(rv) { rv.as_bool() ?? false } else { false }
+        if !req_flag || req_wf_str(ap_obj, "owner").is_none() {
+            return .Some("Approval-required action \"${aid}\" must require approval and name an approval owner.")
+        }
+    }
+
+    let systems_count: u64 = 0u64
+    if act.get_view("systemsTouched") is .Some(st) {
+        if !st.is_array() {
+            return .Some("Action \"${aid}\" systemsTouched must be an array.")
+        }
+        systems_count = st.len()
+        for j in 0u64..st.len() {
+            if st.at_view(j) is .Some(sv_item) {
+                let .Some(sid) = sv_item.as_str() else {
+                    return .Some("Action \"${aid}\" systemsTouched[${std.text.show(j)}] must be a string.")
+                }
+                if !system_ids.contains(sid) {
+                    return .Some("Action \"${aid}\" references unknown system \"${sid}\".")
+                }
+            }
+        }
+    }
+
+    let req_ev_list = Vec.new<str>()
+    if act.get_view("requiredEvidence") is .Some(rev) {
+        if !rev.is_array() {
+            return .Some("Action \"${aid}\" requiredEvidence must be an array.")
+        }
+        for j in 0u64..rev.len() {
+            if rev.at_view(j) is .Some(ev_item) {
+                let .Some(ev_name) = ev_item.as_str() else {
+                    return .Some("Action \"${aid}\" requiredEvidence[${std.text.show(j)}] must be a string.")
+                }
+                if ev_name.trim().len() == 0u64 {
+                    return .Some("Action \"${aid}\" requiredEvidence[${std.text.show(j)}] must be non-empty.")
+                }
+                req_ev_list.push(move ev_name)
+            }
+        }
+    }
+    if act.get_view("requiredEvidenceValues") is .Some(rev_vals) {
+        if !rev_vals.is_object() {
+            return .Some("Action \"${aid}\" requiredEvidenceValues must be an object.")
+        }
+        for k in obj_keys(rev_vals.to_owned()) {
+            if !str_vec_contains(req_ev_list.view_of(), k) {
+                return .Some("Action \"${aid}\" requiredEvidenceValues.${k} must also be declared in requiredEvidence.")
+            }
+        }
+    }
+    if act.get_view("requiredEvidenceMatchers") is .Some(rev_matchers) {
+        if !rev_matchers.is_object() {
+            return .Some("Action \"${aid}\" requiredEvidenceMatchers must be an object.")
+        }
+        for k in obj_keys(rev_matchers.to_owned()) {
+            if !str_vec_contains(req_ev_list.view_of(), k) {
+                return .Some("Action \"${aid}\" requiredEvidenceMatchers.${k} must also be declared in requiredEvidence.")
+            }
+        }
+    }
+
+    if kind != "read" {
+        if systems_count == 0u64 {
+            return .Some("Consequential action \"${aid}\" must name at least one owning system in systemsTouched.")
+        }
+        if req_ev_list.len() == 0u64 {
+            return .Some("Consequential action \"${aid}\" must declare requiredEvidence.")
+        }
+        let .Some(rcpt) = act.get_view("receipt") else {
+            return .Some("Consequential action \"${aid}\" is missing receipt contract.")
+        }
+        if !rcpt.is_object() {
+            return .Some("Consequential action \"${aid}\" receipt must be an object.")
+        }
+        let rfields = json_str_list(rcpt.to_owned(), "requiredFields")
+        if !str_vec_contains(rfields.view_of(), "workflow_id")
+            || !str_vec_contains(rfields.view_of(), "action_id")
+            || !str_vec_contains(rfields.view_of(), "correlation_id")
+            || !str_vec_contains(rfields.view_of(), "outcome") {
+            return .Some("Consequential action \"${aid}\" must emit the base receipt fields.")
+        }
+        let .Some(rec) = act.get_view("recovery") else {
+            return .Some("Consequential action \"${aid}\" is missing recovery contract.")
+        }
+        if !rec.is_object() {
+            return .Some("Consequential action \"${aid}\" recovery must be an object.")
+        }
+        let rec_obj = rec.to_owned()
+        if req_wf_str(rec_obj, "owner").is_none() || req_wf_str(rec_obj, "path").is_none() {
+            return .Some("Consequential action \"${aid}\" must name a recovery owner and path.")
+        }
+    }
+    .None
+}
+
 fn validate_workflow_definition(def: std.json.Value) -> Option<str> {
     let .Some(sv) = req_wf_str(def, "schemaVersion") else {
         return .Some("Workflow definition is missing schemaVersion.")
@@ -373,45 +512,8 @@ fn validate_workflow_definition(def: std.json.Value) -> Option<str> {
             if acts.at_view(i) is .Some(item) {
                 let act = item.to_owned()
                 let aid = req_wf_str(act, "id") ?? std.text.show(i)
-                let .Some(auth) = req_wf_str(act, "authority") else {
-                    return .Some("Action \"${aid}\" is missing authority.")
-                }
-                if !actor_ids.contains(auth) {
-                    return .Some("Action \"${aid}\" references unknown authority \"${auth}\".")
-                }
-                let .Some(autonomy) = req_wf_str(act, "autonomy") else {
-                    return .Some("Action \"${aid}\" is missing autonomy.")
-                }
-                if !is_valid_autonomy(autonomy) {
-                    return .Some("Action \"${aid}\" has invalid autonomy \"${autonomy}\".")
-                }
-                if autonomy == "approval_required" {
-                    let .Some(ap) = act.get_view("approval") else {
-                        return .Some("Approval-required action \"${aid}\" is missing approval contract.")
-                    }
-                    if !ap.is_object() {
-                        return .Some("Approval-required action \"${aid}\" approval must be an object.")
-                    }
-                    let ap_obj = ap.to_owned()
-                    let req_flag = if ap_obj.get_view("required") is .Some(rv) { rv.as_bool() ?? false } else { false }
-                    if !req_flag || req_wf_str(ap_obj, "owner").is_none() {
-                        return .Some("Approval-required action \"${aid}\" must require approval and name an approval owner.")
-                    }
-                }
-                if act.get_view("systemsTouched") is .Some(st) {
-                    if !st.is_array() {
-                        return .Some("Action \"${aid}\" systemsTouched must be an array.")
-                    }
-                    for j in 0u64..st.len() {
-                        if st.at_view(j) is .Some(sv_item) {
-                            let .Some(sid) = sv_item.as_str() else {
-                                return .Some("Action \"${aid}\" systemsTouched[${std.text.show(j)}] must be a string.")
-                            }
-                            if !system_ids.contains(sid) {
-                                return .Some("Action \"${aid}\" references unknown system \"${sid}\".")
-                            }
-                        }
-                    }
+                if validate_action_contracts(act, aid, actor_ids, system_ids) is .Some(err) {
+                    return .Some(move err)
                 }
             }
         }

@@ -563,6 +563,19 @@ test('Blood Wasm fail-closed error codes, zoom, and Atlas/Draw projections match
   assert.equal(reusedTsSim.allPassed, true);
   assert.equal(reusedTsSim.passedCount, 3);
 
+  // Consequential action with empty systemsTouched fails compilation in both Blood Wasm and TS.
+  const noSysBundle = loadExample();
+  noSysBundle.workflows['wf:release-promotion'].definition.actions.find(
+    (a) => a.id === 'promote_release'
+  ).systemsTouched = [];
+  const noSysWasm = bloodEvaluateOperatingBundle(noSysBundle);
+  assert.equal(noSysWasm.verification, 'unverified');
+  assert.equal(noSysWasm.simulation.allPassed, false);
+  assert.equal(noSysWasm.simulation.workflows[0].compiled, false);
+  const noSysTs = simulateOperatingBundleWorkflowsBrowser(parseOperatingBundle(noSysBundle));
+  assert.equal(noSysTs.allPassed, false);
+  assert.equal(noSysTs.workflows[0].compiled, false);
+
   // Removing a top-level protectedNodeIds entry is detected in both Blood Wasm and TS planners.
   const topProtBase = loadExample();
   delete topProtBase.subgraphs['slice:release-promotion'].nodes.find(

@@ -92,9 +92,9 @@ fn minimal_bundle_json() -> str {
             "states": [{"id": "cand", "title": "Cand"}, {"id": "ver", "title": "Ver"}, {"id": "prod", "title": "Prod", "terminal": true}],
             "objects": [{"id": "artifact", "title": "Artifact", "sourceSystemId": "src", "requiredFields": ["sha"]}],
             "actions": [
-              {"id": "verify", "title": "Verify", "authority": "bot", "autonomy": "auto_allow", "requiredEvidence": ["sha"], "receipt": {"requiredFields": ["id"]}},
-              {"id": "promote", "title": "Promote", "authority": "mgr", "autonomy": "approval_required", "approval": {"required": true, "owner": "mgr"}, "requiredEvidence": ["sha"], "receipt": {"requiredFields": ["id"]}},
-              {"id": "bypass", "title": "Bypass", "authority": "mgr", "autonomy": "blocked", "requiredEvidence": ["sha"], "receipt": {"requiredFields": ["id"]}}
+              {"id": "verify", "title": "Verify", "kind": "decision", "authority": "bot", "autonomy": "auto_allow", "systemsTouched": ["src"], "requiredEvidence": ["sha"], "receipt": {"requiredFields": ["workflow_id", "action_id", "correlation_id", "outcome"]}, "recovery": {"owner": "ops", "path": "retry"}},
+              {"id": "promote", "title": "Promote", "kind": "publish", "authority": "mgr", "autonomy": "approval_required", "approval": {"required": true, "owner": "mgr"}, "systemsTouched": ["src"], "requiredEvidence": ["sha"], "receipt": {"requiredFields": ["workflow_id", "action_id", "correlation_id", "outcome"]}, "recovery": {"owner": "mgr", "path": "rollback"}},
+              {"id": "bypass", "title": "Bypass", "kind": "publish", "authority": "mgr", "autonomy": "blocked", "systemsTouched": ["src"], "requiredEvidence": ["sha"], "receipt": {"requiredFields": ["workflow_id", "action_id", "correlation_id", "outcome"]}, "recovery": {"owner": "mgr", "path": "audit"}}
             ],
             "transitions": [
               {"id": "t1", "from": "cand", "to": "ver", "actionId": "verify"},
@@ -453,8 +453,8 @@ test "unicode_lower matches non-ASCII case-insensitive evidence matchers" {
     assert unicode_lower("ÜBER-ΠΡΟΓΡΑΜΜΑ") == "über-προγραμμα"
     let with_matcher = minimal_bundle_json()
         .replace(
-            "\"requiredEvidence\": [\"sha\"], \"receipt\": {\"requiredFields\": [\"id\"]}}",
-            "\"requiredEvidence\": [\"sha\"], \"requiredEvidenceMatchers\": {\"sha\": {\"kind\": \"contains_case_insensitive\", \"values\": [\"réussi\"]}}, \"receipt\": {\"requiredFields\": [\"id\"]}}",
+            "\"requiredEvidence\": [\"sha\"], \"receipt\": {\"requiredFields\": [\"workflow_id\", \"action_id\", \"correlation_id\", \"outcome\"]}",
+            "\"requiredEvidence\": [\"sha\"], \"requiredEvidenceMatchers\": {\"sha\": {\"kind\": \"contains_case_insensitive\", \"values\": [\"réussi\"]}}, \"receipt\": {\"requiredFields\": [\"workflow_id\", \"action_id\", \"correlation_id\", \"outcome\"]}",
         )
         .replace("\"evidence\": {\"sha\": \"abc\"}", "\"evidence\": {\"sha\": \"RÉUSSI-001\"}")
     let ev = evaluate_bundle(parse_bundle(with_matcher)?, "blood_native")?
@@ -488,7 +488,7 @@ test "workflow zoom target preserves owning node token and uses per-workflow ver
         )
         .replace(
             "}\n      },\n      \"workflows_placeholder\": true,",
-            "},\n        \"wf:untested\": {\n          \"id\": \"wf:untested\",\n          \"definition\": {\n            \"schemaVersion\": \"workflow_definition.v0.1\",\n            \"workflowId\": \"test.untested\",\n            \"version\": \"0.1.0\",\n            \"title\": \"Untested Workflow\",\n            \"owners\": {\"workflow\": \"ops\", \"policy\": \"sec\", \"technical\": \"ops\"},\n            \"actors\": [{\"id\": \"mgr\", \"title\": \"Mgr\"}],\n            \"states\": [{\"id\": \"draft\", \"title\": \"Draft\"}],\n            \"actions\": [{\"id\": \"noop\", \"title\": \"Noop\", \"authority\": \"mgr\", \"autonomy\": \"auto_allow\"}],\n            \"transitions\": []\n          }\n        }\n      },",
+            "},\n        \"wf:untested\": {\n          \"id\": \"wf:untested\",\n          \"definition\": {\n            \"schemaVersion\": \"workflow_definition.v0.1\",\n            \"workflowId\": \"test.untested\",\n            \"version\": \"0.1.0\",\n            \"title\": \"Untested Workflow\",\n            \"owners\": {\"workflow\": \"ops\", \"policy\": \"sec\", \"technical\": \"ops\"},\n            \"actors\": [{\"id\": \"mgr\", \"title\": \"Mgr\"}],\n            \"states\": [{\"id\": \"draft\", \"title\": \"Draft\"}],\n            \"actions\": [{\"id\": \"noop\", \"title\": \"Noop\", \"kind\": \"read\", \"authority\": \"mgr\", \"autonomy\": \"auto_allow\"}],\n            \"transitions\": []\n          }\n        }\n      },",
         )
     let two_bundle = parse_bundle(two_wf_json)?
     let two_ev = evaluate_bundle(two_bundle, "blood_native")?

@@ -1900,8 +1900,13 @@ function validateWorkflowDefinitionBrowser(def: Record<string, unknown>): string
       }
     }
   }
+  const ACTION_KINDS = new Set(['read', 'write', 'decision', 'publish']);
+  const BASE_RECEIPT_FIELDS = ['workflow_id', 'action_id', 'correlation_id', 'outcome'];
   for (const rawAction of def.actions as Record<string, unknown>[]) {
     const aid = String(rawAction.id);
+    if (!nonEmptyStr(rawAction.kind) || !ACTION_KINDS.has(rawAction.kind)) {
+      return `Action "${aid}" has invalid kind "${String(rawAction.kind ?? '')}".`;
+    }
     if (!nonEmptyStr(rawAction.authority) || !actors.ids.has(rawAction.authority)) {
       return `Action "${aid}" references unknown authority "${String(rawAction.authority ?? '')}".`;
     }
@@ -1914,14 +1919,68 @@ function validateWorkflowDefinitionBrowser(def: Record<string, unknown>): string
         return `Approval-required action "${aid}" must require approval and name an approval owner.`;
       }
     }
+    let systemsCount = 0;
     if (rawAction.systemsTouched !== undefined) {
       if (!Array.isArray(rawAction.systemsTouched)) {
         return `Action "${aid}" systemsTouched must be an array.`;
       }
+      systemsCount = rawAction.systemsTouched.length;
       for (const sid of rawAction.systemsTouched) {
         if (typeof sid !== 'string' || !systems.ids.has(sid)) {
           return `Action "${aid}" references unknown system "${String(sid)}".`;
         }
+      }
+    }
+    const reqEvidence: string[] = [];
+    if (rawAction.requiredEvidence !== undefined) {
+      if (!Array.isArray(rawAction.requiredEvidence)) {
+        return `Action "${aid}" requiredEvidence must be an array.`;
+      }
+      for (const field of rawAction.requiredEvidence) {
+        if (!nonEmptyStr(field)) {
+          return `Action "${aid}" requiredEvidence entries must be non-empty strings.`;
+        }
+        reqEvidence.push(field);
+      }
+    }
+    const reqEvidenceSet = new Set(reqEvidence);
+    if (rawAction.requiredEvidenceValues !== undefined) {
+      if (!rawAction.requiredEvidenceValues || typeof rawAction.requiredEvidenceValues !== 'object' || Array.isArray(rawAction.requiredEvidenceValues)) {
+        return `Action "${aid}" requiredEvidenceValues must be an object.`;
+      }
+      for (const field of Object.keys(rawAction.requiredEvidenceValues as Record<string, unknown>)) {
+        if (!reqEvidenceSet.has(field)) {
+          return `Action "${aid}" requiredEvidenceValues.${field} must also be declared in requiredEvidence.`;
+        }
+      }
+    }
+    if (rawAction.requiredEvidenceMatchers !== undefined) {
+      if (!rawAction.requiredEvidenceMatchers || typeof rawAction.requiredEvidenceMatchers !== 'object' || Array.isArray(rawAction.requiredEvidenceMatchers)) {
+        return `Action "${aid}" requiredEvidenceMatchers must be an object.`;
+      }
+      for (const field of Object.keys(rawAction.requiredEvidenceMatchers as Record<string, unknown>)) {
+        if (!reqEvidenceSet.has(field)) {
+          return `Action "${aid}" requiredEvidenceMatchers.${field} must also be declared in requiredEvidence.`;
+        }
+      }
+    }
+    if (rawAction.kind !== 'read') {
+      if (systemsCount === 0) {
+        return `Consequential action "${aid}" must name at least one owning system in systemsTouched.`;
+      }
+      if (reqEvidence.length === 0) {
+        return `Consequential action "${aid}" must declare requiredEvidence.`;
+      }
+      const rcpt = rawAction.receipt as Record<string, unknown> | undefined;
+      const receiptFields = Array.isArray(rcpt?.requiredFields)
+        ? rcpt.requiredFields.filter((f): f is string => typeof f === 'string')
+        : [];
+      if (!BASE_RECEIPT_FIELDS.every((f) => receiptFields.includes(f))) {
+        return `Consequential action "${aid}" must emit the base receipt fields.`;
+      }
+      const rec = rawAction.recovery as Record<string, unknown> | undefined;
+      if (!rec || !nonEmptyStr(rec.owner) || !nonEmptyStr(rec.path)) {
+        return `Consequential action "${aid}" must name a recovery owner and path.`;
       }
     }
   }
