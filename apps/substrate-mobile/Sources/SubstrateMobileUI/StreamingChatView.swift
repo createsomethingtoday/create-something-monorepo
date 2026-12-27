@@ -62,7 +62,18 @@ public struct StreamingChatView: View {
                     .padding(.horizontal, 16).padding(.vertical, 8)
             }
             Divider().overlay(SubstrateTheme.hairline)
-            if model.canCompose || model.isSending || (!model.composerDraft.isEmpty && model.selectedHost?.capabilityTier == .operatorTier) {
+            if model.isLiveMode, let host = model.selectedHost, host.connectionMode == .offline {
+                Button {
+                    Task { await model.selectHost(host.id) }
+                } label: {
+                    Label("Reconnect to \(host.label)", systemImage: "arrow.clockwise")
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(SubstrateTheme.ink)
+                .disabled(model.isConnecting || model.isRefreshing || model.isSending)
+                .padding(12)
+            } else if model.canCompose || model.isSending || (!model.composerDraft.isEmpty && model.selectedHost?.capabilityTier == .operatorTier) {
                 composerBar
             } else {
                 Label(model.composerUnavailableReason, systemImage: "eye")
