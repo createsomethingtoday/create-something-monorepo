@@ -1,0 +1,77 @@
+# Build, check, lint, test, and smoke-verify the Blood Phase 1 pilot (packages/verified-triad-blood).
+name: Verified Triad Blood Pilot
+
+on:
+  pull_request:
+    paths:
+      - 'packages/verified-triad-blood/**'
+      - '.github/workflows/verified-triad-blood.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verified-triad-blood-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BLOOD_VERSION: '0.0.25'
+  # Commit SHA of the v0.0.25 tag of anomalyco/blood. Update together with BLOOD_VERSION.
+  BLOOD_INSTALLER_SHA: 427981f4d5a53da52eaa1f70b75170bd23c2de46
+
+jobs:
+  verify:
+    name: Verify ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            name: darwin-arm64
+          - os: ubuntu-24.04
+            name: linux-x64
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Install Blood
+        run: |
+          curl --proto '=https' --tlsv1.2 -fsSLo "$RUNNER_TEMP/blood-install.sh" \
+            "https://raw.githubusercontent.com/anomalyco/blood/${BLOOD_INSTALLER_SHA}/tools/install/install.sh"
+          sh "$RUNNER_TEMP/blood-install.sh" --version "$BLOOD_VERSION"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Check, lint, and test
+        working-directory: packages/verified-triad-blood
+        run: |
+          blood --version
+          blood check
+          blood lint
+          blood test
+
+      - name: Release build and CLI smoke test
+        working-directory: packages/verified-triad-blood
+        run: |
+          blood build --release -o "$RUNNER_TEMP/vt-blood"
+          ls -lh "$RUNNER_TEMP/vt-blood"
+          SMOKE="$(mktemp -d)"
+          trap 'rm -rf "$SMOKE"' EXIT
+          cd "$SMOKE"
+          printf 'function validate(x: string): boolean {\n  if (!x) {\n    return false;\n  }\n  return true;\n}\n' > a.ts
+          printf 'function validate(x: string): boolean {\n  if (!x) {\n    return false;\n  }\n  return true;\n}\n' > b.ts
+          "$RUNNER_TEMP/vt-blood" version
+          "$RUNNER_TEMP/vt-blood" init
+          if "$RUNNER_TEMP/vt-blood" claim dry a.ts b.ts "duplicate"; then
+            echo "expected claim dry without evidence to fail" >&2
+            exit 1
+          fi
+          "$RUNNER_TEMP/vt-blood" compute similarity a.ts b.ts
+          "$RUNNER_TEMP/vt-blood" claim dry a.ts b.ts "duplicate"
+          "$RUNNER_TEMP/vt-blood" record usage deadHelper 0
+          "$RUNNER_TEMP/vt-blood" claim existence deadHelper "unused helper"
+          "$RUNNER_TEMP/vt-blood" status
+          "$RUNNER_TEMP/vt-blood" audit . --threshold 0.80 --show-all
