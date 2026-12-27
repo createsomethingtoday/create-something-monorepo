@@ -1,5 +1,5 @@
 import Foundation
-import SubstrateMobileUI
+@testable import SubstrateMobileUI
 import SubstrateTunnelKit
 import Testing
 
@@ -76,4 +76,32 @@ func conversationSelection() async throws {
     await model.openChat(chatId: other.chatId)
     #expect(model.activeChatId == other.chatId && model.transcript.isEmpty)
     #expect(model.errorBanner == "chat_not_found")
+}
+
+private actor OversizedHistorySession: MobileRPCSession {
+    let host = HostRpcDispatcher(seed: .sample())
+    func call(_ request: RPCRequest) async throws -> RPCResponse {
+        if request.method == "chats.history" {
+            return RPCResponse(id: request.id, error: RPCError(code: -32013, message: "response_too_large"))
+        }
+        let peer = PeerAccessContext(sessionId: "s", deviceId: "phone", policy: .defaultCreateSomething, capabilityTier: .observer)
+        return await host.dispatch(request, context: peer)
+    }
+    func close() async {}
+}
+
+@Test("An oversized selected history does not suppress the live inbox on connect or refresh")
+@MainActor
+func inboxSurvivesHistoryError() async {
+    let model = SubstrateAppModel(session: OversizedHistorySession())
+    let fixture = SubstrateAppModel()
+    model.hosts = fixture.hosts
+    model.selectedHostId = fixture.selectedHostId
+    for _ in 0..<2 {
+        model.inboxEntries = []
+        await model.refreshAll()
+        #expect(model.errorBanner?.contains("too large") == true)
+        #expect(!model.inboxEntries.isEmpty)
+        #expect(model.inboxEntries.allSatisfy { $0.spaceId == "create-something" })
+    }
 }

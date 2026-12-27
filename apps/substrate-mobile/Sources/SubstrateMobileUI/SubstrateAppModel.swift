@@ -81,7 +81,12 @@ public final class SubstrateAppModel {
     private var peerDevice: RegisteredDeviceInfo?
     private var registeredPeers: [RegisteredDeviceInfo] = []
     private var composerBotId: String?
-    private var liveRPC: MobileRelayRPC?
+    private var liveRPC: (any MobileRPCSession)?
+
+    convenience init(session: any MobileRPCSession) {
+        self.init(dispatcher: nil)
+        liveRPC = session
+    }
     private var connectionRevision = UUID()
     public private(set) var isRefreshing = false
     public private(set) var isConnecting = false
@@ -559,6 +564,15 @@ public final class SubstrateAppModel {
         }
 
         if isLiveMode, errorBanner != nil { return }
+        let inboxRes = await dispatch(RPCRequest(method: "inbox.list"), context: ctx)
+        if let result = inboxRes.result, let decoded = try? result.decode(InboxListResult.self) {
+            inboxEntries = decoded.entries
+            approvals = decoded.approvals
+        }
+
+        // A recoverable RPC error belongs to its own resource. Only a lost
+        // transport should stop the independent history request.
+        if isLiveMode && liveRPC == nil { return }
         if !activeChatId.isEmpty {
             let requestedChat = activeChatId
             let histRes = await dispatch(
@@ -568,13 +582,6 @@ public final class SubstrateAppModel {
             if requestedChat == activeChatId, let result = histRes.result, let decoded = try? result.decode([ChatTurn].self) {
                 transcript = decoded
             }
-        }
-
-        if isLiveMode, errorBanner != nil { return }
-        let inboxRes = await dispatch(RPCRequest(method: "inbox.list"), context: ctx)
-        if let result = inboxRes.result, let decoded = try? result.decode(InboxListResult.self) {
-            inboxEntries = decoded.entries
-            approvals = decoded.approvals
         }
     }
 

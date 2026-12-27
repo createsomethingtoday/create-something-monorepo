@@ -545,3 +545,30 @@ test('host-signed metadata-only push notification succeeds; forged signature and
   );
   assert.equal(leakRes.status, 400);
 });
+
+for (const role of ['host', 'peer'] as const) {
+  test(`disconnect during ${role} registry lookup does not publish a session`, async () => {
+    const ctx = await setupPairedTopology();
+    const ws = await openRelaySocket(ctx.worker, ctx.harness.env, ctx.hostId, role);
+    const registry = ctx.harness.registries.getInstance('usr_micah')!;
+    const original = registry.fetch.bind(registry);
+    let interrupted = false;
+    registry.fetch = async request => {
+      const reply = await original(request);
+      if (request.method === 'GET' && !interrupted) {
+        interrupted = true;
+        ws.close(1000, 'cancelled');
+        await ws.waitForClose();
+      }
+      return reply;
+    };
+    const host = { hostId: ctx.hostId, deviceId: ctx.hostDeviceId, leaseEpoch: 1, keys: ctx.hostKeys };
+    const peer = { hostId: ctx.hostId, deviceId: ctx.macPeerDeviceId, sessionId: 'retry-1', keys: ctx.macPeerKeys };
+    await assert.rejects(role === 'host' ? authenticateHostSocket(ws, host) : authenticatePeerSocket(ws, peer), /socket_closed/);
+    assert.equal(interrupted, true);
+    // Reuse the same session ID or lease. The cancelled attempt must not own it.
+    const retry = await openRelaySocket(ctx.worker, ctx.harness.env, ctx.hostId, role);
+    const ack = role === 'host' ? await authenticateHostSocket(retry, host) : await authenticatePeerSocket(retry, peer);
+    assert.equal(ack.type, 'auth_ok');
+  });
+}

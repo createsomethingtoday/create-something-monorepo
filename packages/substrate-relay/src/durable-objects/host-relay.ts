@@ -466,12 +466,14 @@ export class HostRelayDO {
             if (session) {
               pending.authenticated = true;
               boundHostSession = session;
+              if (pending.closed) handleClose();
             }
           } else {
             const session = await this.authenticatePeer(pending, parsed);
             if (session) {
               pending.authenticated = true;
               boundPeerSession = session;
+              if (pending.closed) handleClose();
             }
           }
           return;
@@ -631,6 +633,7 @@ export class HostRelayDO {
 
     const version = this.accessVersions.get(auth.deviceId);
     const device = await this.deviceLookup(bound.ownerSub, auth.deviceId);
+    if (pending.closed) return null;
     if (
       !device ||
       device.revokedAt !== undefined ||
@@ -652,6 +655,7 @@ export class HostRelayDO {
       protocolVersion: auth.protocolVersion,
     });
     const sigOk = await verifyEd25519(device.ed25519PublicKey, transcript, auth.signature);
+    if (pending.closed) return null;
     if (!sigOk) {
       pending.closed = true;
       this.metrics.rejectedFrames += 1;
@@ -666,6 +670,7 @@ export class HostRelayDO {
         return null;
       }
       const lastEpoch = await this.getLastLeaseEpoch();
+      if (pending.closed) return null;
       if (auth.leaseEpoch <= lastEpoch) {
         pending.closed = true;
         this.metrics.rejectedFrames += 1;
@@ -674,6 +679,7 @@ export class HostRelayDO {
       }
 
       await this.setLastLeaseEpoch(auth.leaseEpoch);
+      if (pending.closed) return null;
 
       const previousHost = this.activeHost;
       if (previousHost && !previousHost.closed) {
@@ -757,6 +763,7 @@ export class HostRelayDO {
 
     const version = this.accessVersions.get(auth.deviceId);
     const device = await this.deviceLookup(bound.ownerSub, auth.deviceId);
+    if (pending.closed) return null;
     if (!device || device.role !== 'peer' || device.revokedAt !== undefined ||
         device.ownerSub !== bound.ownerSub || (device.hostId && device.hostId !== bound.hostId)) {
       pending.closed = true;
@@ -773,6 +780,7 @@ export class HostRelayDO {
       protocolVersion: auth.protocolVersion,
     });
     const sigOk = await verifyEd25519(device.ed25519PublicKey, transcript, auth.signature);
+    if (pending.closed) return null;
     if (!sigOk) {
       pending.closed = true;
       this.metrics.rejectedFrames += 1;

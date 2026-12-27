@@ -1,9 +1,14 @@
 import Foundation
 import SubstrateTunnelKit
 
+protocol MobileRPCSession: Sendable {
+    func call(_ request: RPCRequest) async throws -> RPCResponse
+    func close() async
+}
+
 /// RelayPeerClient owns one receive stream. Serialize complete exchanges so
 /// concurrent SwiftUI tasks cannot consume one another's RPC replies.
-actor MobileRelayRPC {
+actor MobileRelayRPC: MobileRPCSession {
     private let client: RelayPeerClient
     private var busy = false
     private var closed = false
