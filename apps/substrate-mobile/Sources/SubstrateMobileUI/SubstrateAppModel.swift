@@ -380,6 +380,21 @@ public final class SubstrateAppModel {
         selectedHostId = ""
     }
 
+    /// Probe only an existing session. Explicit Stop and sign-out stay disconnected.
+    public func verifyForegroundConnection() async {
+        guard isLiveMode, liveRPC != nil, selectedHost?.connectionMode == .relayE2EE,
+              !isLocked, !isRefreshing, !isSending, !isConnecting, !isLoadingHistory else { return }
+        let revision = connectionRevision
+        isRefreshing = true
+        let response = await dispatch(RPCRequest(method: "status.get"), context: currentPeerContext())
+        isRefreshing = false
+        guard revision == connectionRevision, !isLocked, isSignedIn else { return }
+        // One fresh handshake, without replaying any interrupted action.
+        if liveRPC == nil || response.error != nil {
+            await connectHost(selectedHostId)
+        }
+    }
+
     private func connectHost(_ hostId: String) async {
         guard !isConnecting, !isRefreshing, let session = identitySession,
               let peer = registeredPeers.first(where: { $0.hostId == hostId }) ?? registeredPeers.first(where: { $0.hostId == nil }),
@@ -392,10 +407,12 @@ public final class SubstrateAppModel {
         statusBanner = nil
         defer { isConnecting = false }
         connectionRevision = UUID()
+        let resumeChat = selectedHostId == hostId && selectedSpaceId == "create-something"
         let oldRPC = liveRPC
         liveRPC = nil
+        saveDraft()
         await oldRPC?.close()
-        clearRemoteContent()
+        clearRemoteContent(preservingConversation: resumeChat)
         selectedHostId = hostId
         peerDevice = peer
         updateConnectionMode(.connecting)
@@ -422,6 +439,9 @@ public final class SubstrateAppModel {
                                       policy: SpaceRemotePolicy(allowedSpaces: host.policy.allowedSpaces.filter { status.allowedSpaces.contains($0) }, explicitOptInSpaces: host.policy.explicitOptInSpaces),
                                       capabilityTier: status.capabilityTier, platformLabel: status.daemonBuild)
             }
+            if resumeChat && selectedHost?.policy.allows(spaceId: selectedSpaceId) != true {
+                clearRemoteContent()
+            }
             selectedSpaceId = selectedHost?.policy.allowedSpaces.first ?? ""
             await refreshAll()
             composerDraft = savedDrafts[draftKey] ?? ""
@@ -431,7 +451,7 @@ public final class SubstrateAppModel {
             liveRPC = nil
             await failedRPC?.close()
             updateConnectionMode(.offline)
-            clearRemoteContent()
+            clearRemoteContent(preservingConversation: resumeChat)
             errorBanner = "Connection failed or host is offline. Choose the host to retry."
         }
     }
@@ -501,12 +521,15 @@ public final class SubstrateAppModel {
         } catch {
             if revision == connectionRevision {
                 liveRPC = nil
-                await rpc.close()
+                statusBanner = nil
                 updateConnectionMode(.offline)
                 clearRemoteContent(preservingConversation: true)
-                errorBanner = "Connection lost. The last action may not have completed; refresh before retrying."
+                errorBanner = request.method == "chat.send"
+                    ? "Connection lost. Reconnect and check the conversation before sending again."
+                    : "Connection lost. Reconnect to refresh this conversation."
+                await rpc.close()
             }
-            return RPCResponse(id: request.id, error: RPCError(code: -32000, message: "Connection unavailable. The last action may have completed; refresh before retrying."))
+            return RPCResponse(id: request.id, error: RPCError(code: -32000, message: errorBanner ?? "Connection lost. Reconnect to continue."))
         }
     }
 
@@ -594,8 +617,14 @@ public final class SubstrateAppModel {
         )
         if let result = chatRes.result, let decoded = try? result.decode([ChatSummary].self) {
             chats = decoded
-            if !chats.contains(where: { $0.chatId == activeChatId }) && composerBotId == nil {
+            let newChat = composerBotId.map { id in
+                activeChatId == "chat_\(id)_1" && bots.contains { $0.botId == id }
+            } ?? false
+            if !chats.contains(where: { $0.chatId == activeChatId }) && !newChat {
+                saveDraft()
+                composerBotId = nil
                 activeChatId = chats.first?.chatId ?? ""
+                composerDraft = savedDrafts[draftKey] ?? ""
                 transcript = []
             }
         }
@@ -610,7 +639,7 @@ public final class SubstrateAppModel {
         // A recoverable RPC error belongs to its own resource. Only a lost
         // transport should stop the independent history request.
         if isLiveMode && liveRPC == nil { return }
-        if !activeChatId.isEmpty {
+        if chats.contains(where: { $0.chatId == activeChatId }) {
             let requestedChat = activeChatId
             let histRes = await dispatch(
                 RPCRequest(method: "chats.history", params: ["chatId": .string(activeChatId)]),

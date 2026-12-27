@@ -14,6 +14,7 @@ private actor ComposerSession: MobileRPCSession {
     init(_ outcome: Outcome = .success) { self.outcome = outcome }
     func call(_ request: RPCRequest) async throws -> RPCResponse {
         sent.append(request)
+        if closed { throw RelayTransportError.closed(code: 1001, reason: "offline") }
         if request.method == "chat.send" {
             sendWaiter?.resume(); sendWaiter = nil
             switch outcome {
@@ -172,4 +173,36 @@ func conversationDrafts() async throws {
 func composerDeadline() {
     #expect(MobileRelayRPC.deadlineSeconds(for: "chat.send") == 150)
     #expect(MobileRelayRPC.deadlineSeconds(for: "chats.history") == 20)
+}
+
+@Test("A lost history request clears the connected banner and keeps the selected chat")
+@MainActor
+func lostHistoryClearsConnectedStatus() async throws {
+    let session = ComposerSession()
+    let model = await connectedComposer(session)
+    let chat = try #require(model.chats.first)
+    model.statusBanner = "Connected"
+    await session.close()
+    await model.openChat(chatId: chat.chatId)
+    #expect(model.statusBanner == nil)
+    #expect(model.selectedHost?.connectionMode == .offline)
+    #expect(model.activeChatId == chat.chatId)
+    #expect(model.errorBanner?.contains("Reconnect") == true)
+    #expect(await session.sendCount() == 0)
+}
+
+@Test("Foreground checks are read-only and never repeat a disconnected send")
+@MainActor
+func foregroundProbesOnce() async {
+    let session = ComposerSession(.disconnected)
+    let model = await connectedComposer(session)
+    await model.verifyForegroundConnection()
+    #expect(await session.requests().last?.method == "status.get")
+    model.composerDraft = "unconfirmed"
+    await model.sendMessage()
+    await model.verifyForegroundConnection()
+    #expect(await session.sendCount() == 1)
+    #expect(await session.requests().last?.method == "chat.send")
+    #expect(model.composerDraft == "unconfirmed")
+    #expect(model.errorBanner?.contains("before sending again") == true)
 }

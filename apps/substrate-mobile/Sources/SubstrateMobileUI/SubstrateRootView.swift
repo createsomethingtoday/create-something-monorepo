@@ -1,6 +1,8 @@
 import SwiftUI
 
 public struct SubstrateRootView: View {
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var wasBackgrounded = false
     @Bindable public var model: SubstrateAppModel
 
     public init(model: SubstrateAppModel) {
@@ -51,10 +53,18 @@ public struct SubstrateRootView: View {
                 lockOverlay
             }
         }
+        .preferredColorScheme(.light)
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { wasBackgrounded = true }
+            if phase == .active && wasBackgrounded {
+                wasBackgrounded = false
+                Task { await model.verifyForegroundConnection() }
+            }
+        }
         .safeAreaInset(edge: .top) {
             if let error = model.errorBanner, model.selectedTab != .chat {
                 banner(error, color: SubstrateTheme.danger) { model.errorBanner = nil }
-            } else if let info = model.statusBanner {
+            } else if model.errorBanner == nil, let info = model.statusBanner {
                 banner(info, color: SubstrateTheme.ink) { model.statusBanner = nil }
             }
         }
