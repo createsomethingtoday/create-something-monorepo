@@ -1065,13 +1065,23 @@ fn workflow_entry_signature(entry: WorkflowEntry) -> str {
 
 fn record_node_policy_sigs(graph: GraphSpec, mut out: Map<str, str>) {
     for n in graph.nodes {
-        let prot_flag = if n.is_protected { "1" } else { "0" }
-        let wf = n.workflow_ref ?? ""
-        let sg = n.subgraph_ref ?? ""
-        let ev = n.evidence_graph_ref ?? ""
-        let ins = ports_signature(n.inputs.view_of())
-        let outs = ports_signature(n.outputs.view_of())
-        out.insert(n.id.clone(), "${n.gate}|${prot_flag}|${wf}|${sg}|${ev}|${ins}|${outs}")
+        let b = std.bytes.Bytes.new()
+        b.push_str("{\"evidenceGraphRef\":")
+        if n.evidence_graph_ref is .Some(ev) { push_json_str(mut b, ev) } else { b.push_str("null") }
+        b.push_str(",\"gate\":")
+        push_json_str(mut b, n.gate)
+        b.push_str(",\"inputs\":")
+        b.push_str(ports_signature(n.inputs.view_of()))
+        b.push_str(",\"outputs\":")
+        b.push_str(ports_signature(n.outputs.view_of()))
+        b.push_str(",\"protected\":")
+        if n.is_protected { b.push_str("true") } else { b.push_str("false") }
+        b.push_str(",\"subgraphRef\":")
+        if n.subgraph_ref is .Some(sg) { push_json_str(mut b, sg) } else { b.push_str("null") }
+        b.push_str(",\"workflowRef\":")
+        if n.workflow_ref is .Some(wf) { push_json_str(mut b, wf) } else { b.push_str("null") }
+        b.push_byte(125u8)
+        out.insert(n.id.clone(), std.bytes.Bytes.into_str_lossy(move b))
     }
 }
 
@@ -1122,11 +1132,18 @@ fn boundary_bindings_signature(graph: GraphSpec) -> str {
 }
 
 fn graph_boundary_signature(graph: GraphSpec) -> str {
-    let ins = ports_signature(graph.inputs.view_of())
-    let outs = ports_signature(graph.outputs.view_of())
-    let bb = boundary_bindings_signature(graph)
+    let b = std.bytes.Bytes.new()
+    b.push_str("{\"boundaryBindings\":")
+    b.push_str(boundary_bindings_signature(graph))
+    b.push_str(",\"inputs\":")
+    b.push_str(ports_signature(graph.inputs.view_of()))
+    b.push_str(",\"outputs\":")
+    b.push_str(ports_signature(graph.outputs.view_of()))
+    b.push_str(",\"policyGate\":")
     let pg = policy_gate_signature(graph.policy_gate)
-    "${ins}|${outs}|${bb}|${pg}"
+    if pg == "none" { b.push_str("null") } else { b.push_str(pg) }
+    b.push_byte(125u8)
+    std.bytes.Bytes.into_str_lossy(move b)
 }
 
 fn evidence_entry_signature(entry: EvidenceRef) -> str {
@@ -1141,9 +1158,13 @@ fn evidence_entry_signature(entry: EvidenceRef) -> str {
 
 fn record_edge_wiring_sigs(graph: GraphSpec, mut sigs: Map<str, str>, mut endpoints: Map<str, (str, str)>) {
     for e in graph.edges {
-        let sp = e.source_port ?? ""
-        let tp = e.target_port ?? ""
-        sigs.insert(e.id.clone(), "${sp}|${tp}")
+        let b = std.bytes.Bytes.new()
+        b.push_byte(91u8)
+        if e.source_port is .Some(sp) { push_json_str(mut b, sp) } else { b.push_str("null") }
+        b.push_byte(44u8)
+        if e.target_port is .Some(tp) { push_json_str(mut b, tp) } else { b.push_str("null") }
+        b.push_byte(93u8)
+        sigs.insert(e.id.clone(), std.bytes.Bytes.into_str_lossy(move b))
         endpoints.insert(e.id.clone(), (e.source.clone(), e.target.clone()))
     }
 }

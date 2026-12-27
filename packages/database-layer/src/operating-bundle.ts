@@ -1534,7 +1534,7 @@ function collectBundleChangeSeeds(
     }
     for (const edge of graph.edges) {
       edgeOut.set(edge.id, {
-        sig: `${edge.sourcePort ?? ''}|${edge.targetPort ?? ''}`,
+        sig: canonicalOperatingBundleJson([edge.sourcePort ?? null, edge.targetPort ?? null]),
         source: edge.source,
         target: edge.target
       });

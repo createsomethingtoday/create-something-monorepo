@@ -228,6 +228,52 @@ test('Atlas Studio serves operating-bundle example, import, live plan/simulate, 
     const cliParsed = JSON.parse(cliResult.stdout);
     assert.equal(cliParsed.evaluation.simulation.allPassed, false);
     assert.equal(cliParsed.evaluation.simulation.failedCount, 1);
+
+    // Comma-containing zoom tokens survive GET /zoom and GET /draw.json via pathJson query param.
+    const commaBundle = structuredClone(example);
+    const renameWrapper = (id) => (id === 'node:release-promotion-slice' ? 'release,slice' : id);
+    commaBundle.root.rootNodeIds = commaBundle.root.rootNodeIds.map(renameWrapper);
+    commaBundle.root.nodes = commaBundle.root.nodes.map((n) => ({ ...n, id: renameWrapper(n.id) }));
+    commaBundle.root.edges = commaBundle.root.edges.map((e) => ({
+      ...e,
+      source: renameWrapper(e.source),
+      target: renameWrapper(e.target)
+    }));
+    if (commaBundle.root.boundaryBindings?.inputs) {
+      commaBundle.root.boundaryBindings.inputs = commaBundle.root.boundaryBindings.inputs.map(
+        (b) => ({ ...b, targetNodeId: renameWrapper(b.targetNodeId) })
+      );
+    }
+    if (commaBundle.root.boundaryBindings?.outputs) {
+      commaBundle.root.boundaryBindings.outputs = commaBundle.root.boundaryBindings.outputs.map(
+        (b) => ({ ...b, sourceNodeId: renameWrapper(b.sourceNodeId) })
+      );
+    }
+    const commaImportRes = await fetch(
+      `${baseUrl}/api/sessions/${encodeURIComponent(session.id)}/operating-bundle/import`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ bundle: commaBundle, setBaseline: true })
+      }
+    );
+    assert.equal(commaImportRes.status, 200);
+    const pathJsonQuery = encodeURIComponent(JSON.stringify(['release,slice']));
+    const commaZoomRes = await fetch(
+      `${baseUrl}/api/sessions/${encodeURIComponent(session.id)}/operating-bundle/zoom?pathJson=${pathJsonQuery}`
+    );
+    assert.equal(commaZoomRes.status, 200);
+    const commaZoom = await commaZoomRes.json();
+    assert.equal(commaZoom.frame.level, 'subgraph');
+    assert.deepEqual(commaZoom.frame.path, ['release,slice']);
+
+    const commaDrawRes = await fetch(
+      `${baseUrl}/api/sessions/${encodeURIComponent(session.id)}/operating-bundle/draw.json?pathJson=${pathJsonQuery}`
+    );
+    assert.equal(commaDrawRes.status, 200);
+    const commaDrawDoc = await commaDrawRes.json();
+    assert.equal(commaDrawDoc.version, 'create-something.mapping-canvas.v1');
+    assert.ok(commaDrawDoc.objects.some((o) => o.kind === 'note' && o.id === 'ob-header'));
   } finally {
     await new Promise((resolve, reject) => {
       server.close((error) => (error ? reject(error) : resolve()));

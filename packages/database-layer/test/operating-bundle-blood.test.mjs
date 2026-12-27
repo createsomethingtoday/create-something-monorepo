@@ -7,7 +7,8 @@ import { fileURLToPath } from 'node:url';
 import {
   OperatingBundleValidationError,
   operatingBundleToOntologyModules,
-  parseOperatingBundle
+  parseOperatingBundle,
+  planOperatingBundleChangeBrowser
 } from '../dist/operating-bundle.js';
 import {
   initOperatingBundleBloodWasmSync,
@@ -358,6 +359,44 @@ test('Blood Wasm fail-closed error codes, zoom, and Atlas/Draw projections match
   assert.ok(rewirePlan.changedEdgeIds.includes('edge:slice:ci-to-deployer'));
   assert.ok(rewirePlan.affectedNodeIds.includes('node:production-deployer'));
   assert.ok(rewirePlan.protectedViolations.some((v) => v.id === 'node:production-deployer'));
+
+  // Blood Wasm & TS planner detect pipe-containing port rewiring without delimiter collisions.
+  const pipeBase = loadExample();
+  const pipeCi = pipeBase.subgraphs['slice:release-promotion'].nodes.find(
+    (n) => n.id === 'node:release-ci'
+  );
+  const pipeDep = pipeBase.subgraphs['slice:release-promotion'].nodes.find(
+    (n) => n.id === 'node:production-deployer'
+  );
+  pipeCi.outputs.push(
+    { id: 'a|b', label: 'Port A|B', schema: 'release_verification.v1', required: false },
+    { id: 'a', label: 'Port A', schema: 'release_verification.v1', required: false }
+  );
+  pipeDep.inputs.push(
+    { id: 'c', label: 'Port C', schema: 'release_verification.v1', required: false },
+    { id: 'b|c', label: 'Port B|C', schema: 'release_verification.v1', required: false }
+  );
+  const pipeEdgeBase = pipeBase.subgraphs['slice:release-promotion'].edges.find(
+    (e) => e.id === 'edge:slice:ci-to-deployer'
+  );
+  pipeEdgeBase.sourcePort = 'a|b';
+  pipeEdgeBase.targetPort = 'c';
+  const pipeProposed = structuredClone(pipeBase);
+  const pipeEdgeNext = pipeProposed.subgraphs['slice:release-promotion'].edges.find(
+    (e) => e.id === 'edge:slice:ci-to-deployer'
+  );
+  pipeEdgeNext.sourcePort = 'a';
+  pipeEdgeNext.targetPort = 'b|c';
+  const pipeWasmPlan = bloodPlanOperatingBundleChange(pipeBase, pipeProposed);
+  assert.equal(pipeWasmPlan.requiresReview, true);
+  assert.equal(pipeWasmPlan.protectedContractsSatisfied, false);
+  assert.ok(pipeWasmPlan.changedEdgeIds.includes('edge:slice:ci-to-deployer'));
+  assert.ok(pipeWasmPlan.protectedViolations.some((v) => v.id === 'node:production-deployer'));
+  const pipeTsPlan = planOperatingBundleChangeBrowser(pipeBase, pipeProposed);
+  assert.equal(pipeTsPlan.requiresReview, true);
+  assert.equal(pipeTsPlan.protectedContractsSatisfied, false);
+  assert.ok(pipeTsPlan.changedEdgeIds.includes('edge:slice:ci-to-deployer'));
+  assert.ok(pipeTsPlan.protectedViolations.some((v) => v.id === 'node:production-deployer'));
 
   // Blood Wasm propagates bound inner output changes back to owning wrapper and external protected consumer.
   const withConsumer = loadExample();

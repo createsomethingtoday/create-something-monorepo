@@ -1033,11 +1033,32 @@ export async function startStudioServer(options: StudioServerOptions): Promise<h
         return;
       }
 
+      const parseZoomPathQuery = (): string[] => {
+        const pathJson = url.searchParams.get('pathJson');
+        if (pathJson !== null) {
+          let parsed: unknown;
+          try {
+            parsed = JSON.parse(pathJson);
+          } catch {
+            throw new Error('Invalid pathJson query parameter: expected a JSON array of strings.');
+          }
+          if (!Array.isArray(parsed) || !parsed.every((item) => typeof item === 'string')) {
+            throw new Error('Invalid pathJson query parameter: expected a JSON array of strings.');
+          }
+          return parsed.filter((item) => item.length > 0);
+        }
+        const segments = url.searchParams.getAll('segment').filter((item) => item.length > 0);
+        if (segments.length > 0) {
+          return segments;
+        }
+        return (url.searchParams.get('path') ?? '').split(',').filter(Boolean);
+      };
+
       const operatingBundleZoomMatch = url.pathname.match(
         /^\/api\/sessions\/([^/]+)\/operating-bundle\/zoom$/
       );
       if (method === 'GET' && operatingBundleZoomMatch) {
-        const zoomPath = (url.searchParams.get('path') ?? '').split(',').filter(Boolean);
+        const zoomPath = parseZoomPathQuery();
         sendJson(
           response,
           200,
@@ -1054,7 +1075,7 @@ export async function startStudioServer(options: StudioServerOptions): Promise<h
         /^\/api\/sessions\/([^/]+)\/operating-bundle\/draw\.json$/
       );
       if (method === 'GET' && operatingBundleDrawMatch) {
-        const zoomPath = (url.searchParams.get('path') ?? '').split(',').filter(Boolean);
+        const zoomPath = parseZoomPathQuery();
         sendJson(
           response,
           200,
@@ -1074,7 +1095,7 @@ export async function startStudioServer(options: StudioServerOptions): Promise<h
         }>(request);
         const zoomPath = Array.isArray(body?.zoomPath)
           ? body.zoomPath.map(String)
-          : (url.searchParams.get('path') ?? '').split(',').filter(Boolean);
+          : parseZoomPathQuery();
         sendJson(
           response,
           200,

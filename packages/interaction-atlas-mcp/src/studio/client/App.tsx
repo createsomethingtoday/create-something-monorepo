@@ -2824,7 +2824,7 @@ function AtlasStudio(): React.ReactElement {
             setActiveNodeIds(new Set(result.plan.affectedNodeIds));
           }
         } else {
-          const query = path.length ? `?path=${encodeURIComponent(path.join(','))}` : '';
+          const query = path.length ? `?pathJson=${encodeURIComponent(JSON.stringify(path))}` : '';
           const result = await requestJson<{
             frame: OperatingBundleZoomFrame;
             canvas: { nodes: AtlasCanvasNode[]; edges: AtlasCanvasEdge[] };
@@ -2880,7 +2880,9 @@ function AtlasStudio(): React.ReactElement {
           }
         );
       } else {
-        const query = zoomPath.length ? `?path=${encodeURIComponent(zoomPath.join(','))}` : '';
+        const query = zoomPath.length
+          ? `?pathJson=${encodeURIComponent(JSON.stringify(zoomPath))}`
+          : '';
         drawDoc = await requestJson<unknown>(
           `/api/sessions/${encodeURIComponent(sessionId)}/operating-bundle/draw.json${query}`
         );
