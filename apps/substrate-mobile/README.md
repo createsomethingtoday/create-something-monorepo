@@ -2,7 +2,7 @@
 
 ## Current scope
 
-The iOS app starts disconnected. Sign in under Security, paste the single-use URI from the [macOS host](Sources/SubstrateTunnelDaemon/README.md), then choose the host. The live host serves a read-only snapshot of the CREATE SOMETHING roster and its saved history. Restart the host to refresh its snapshot. Webflow is excluded. The local test dispatcher uses simulated replies and approvals. Live bot turns, LAN switching, Live Activity delivery and background host supervision remain unverified or unwired.
+The iOS app starts disconnected. Sign in under Security, paste the single-use URI from the [macOS host](Sources/SubstrateTunnelDaemon/README.md), then choose the host. The host defaults to a read-only CREATE SOMETHING snapshot. With `--live-bots`, paired Operators can send text to the host’s signed Codex CLI. Live turns are held in memory until the host exits. Restart the host to refresh its snapshot. Webflow is excluded. The local test dispatcher uses simulated replies and approvals. Physical-device acceptance, LAN switching, Live Activity delivery and background host supervision remain unverified or unwired.
 
 Debug targets the Apple push sandbox. Release signing requires a matching distribution profile and production push configuration. Notification registration requires a connected peer and permission on the phone. No Apple private key belongs in the repository.
 

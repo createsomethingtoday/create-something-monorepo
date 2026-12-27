@@ -35,10 +35,12 @@ actor MobileRelayRPC: MobileRPCSession {
 
     // Closing the socket unblocks URLSession receive, including when a host
     // goes offline between authentication and its first RPC response.
-    private func deadline() -> Task<Void, Never> {
+    static func deadlineSeconds(for method: String) -> Int { method == "chat.send" ? 150 : 20 }
+
+    private func deadline(seconds: Int = 20) -> Task<Void, Never> {
         let client = client
         return Task {
-            do { try await Task.sleep(for: .seconds(20)) }
+            do { try await Task.sleep(for: .seconds(seconds)) }
             catch { return }
             await client.close()
         }
@@ -53,7 +55,7 @@ actor MobileRelayRPC: MobileRPCSession {
 
     func call(_ request: RPCRequest) async throws -> RPCResponse {
         try await acquire()
-        let timeout = deadline()
+        let timeout = deadline(seconds: Self.deadlineSeconds(for: request.method))
         defer { timeout.cancel(); release() }
         let response = try await client.call(request)
         guard response.id == request.id else {

@@ -52,7 +52,7 @@ public struct SubstrateRootView: View {
             }
         }
         .safeAreaInset(edge: .top) {
-            if let error = model.errorBanner {
+            if let error = model.errorBanner, model.selectedTab != .chat {
                 banner(error, color: SubstrateTheme.danger) { model.errorBanner = nil }
             } else if let info = model.statusBanner {
                 banner(info, color: SubstrateTheme.ink) { model.statusBanner = nil }
