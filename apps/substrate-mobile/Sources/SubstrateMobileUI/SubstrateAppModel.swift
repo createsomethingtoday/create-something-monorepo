@@ -66,6 +66,9 @@ public final class SubstrateAppModel {
     public var pairedDevices: [RegisteredDeviceInfo] = []
     public var composerDraft: String = ""
     public var isSending: Bool = false
+    public private(set) var isLoadingHistory = false
+    private var sendRevision = UUID()
+    private var savedDrafts: [String: String] = [:]
     public var statusBanner: String?
     public var errorBanner: String?
     public var isLocked: Bool = false
@@ -129,6 +132,31 @@ public final class SubstrateAppModel {
             $0.name.lowercased().contains(q) || $0.roleTitle.lowercased().contains(q)
         }
     }
+
+    public var canCompose: Bool {
+        guard let host = selectedHost,
+              host.connectionMode == .relayE2EE || host.connectionMode == .lanDirect,
+              host.capabilityTier == .operatorTier,
+              host.policy.allows(spaceId: selectedSpaceId),
+              !isConnecting, !isLoadingHistory else { return false }
+        if isLiveMode {
+            return liveRPC != nil && selectedSpaceId == "create-something" &&
+                (activeChatSummary?.botId ?? composerBotId) != nil
+        }
+        return true
+    }
+
+    public var composerUnavailableReason: String {
+        if selectedHost?.capabilityTier == .observer { return "Observer access · read-only" }
+        if selectedHost?.connectionMode == .offline || selectedHost == nil { return "Connect to a host to send messages." }
+        if isLoadingHistory { return "Loading conversation…" }
+        if isLiveMode && selectedSpaceId != "create-something" { return "Remote chat is available in CREATE SOMETHING." }
+        return "Choose a bot to start a conversation."
+    }
+
+    private var draftKey: String { "\(selectedHostId)|\(selectedSpaceId)|\(activeChatId)" }
+
+    private func saveDraft() { savedDrafts[draftKey] = composerDraft }
 
     public var activeChatSummary: ChatSummary? {
         chats.first(where: { $0.chatId == activeChatId })
@@ -275,6 +303,7 @@ public final class SubstrateAppModel {
         pendingRemoteRequests = []
         selectedHostId = ""
         clearRemoteContent()
+        savedDrafts.removeAll()
         statusBanner = nil
         errorBanner = nil
         selectedTab = .security
@@ -395,6 +424,7 @@ public final class SubstrateAppModel {
             }
             selectedSpaceId = selectedHost?.policy.allowedSpaces.first ?? ""
             await refreshAll()
+            composerDraft = savedDrafts[draftKey] ?? ""
             if errorBanner == nil { statusBanner = "Connected to \(host.label) over E2EE relay." }
         } catch {
             let failedRPC = liveRPC
@@ -406,7 +436,13 @@ public final class SubstrateAppModel {
         }
     }
 
-    private func clearRemoteContent() {
+    private func clearRemoteContent(preservingConversation: Bool = false) {
+        if preservingConversation {
+            conversationBot = nil
+            spaces = []; bots = []; chats = []; transcript = []; inboxEntries = []; approvals = []
+            return
+        }
+        saveDraft()
         conversationBot = nil
         spaces = []; bots = []; chats = []; transcript = []; inboxEntries = []; approvals = []
         activeChatId = ""; selectedSpaceId = ""; composerDraft = ""; composerBotId = nil
@@ -443,6 +479,7 @@ public final class SubstrateAppModel {
                 case "bots.list": _ = try result.decode([BotSummary].self)
                 case "chats.list": _ = try result.decode([ChatSummary].self)
                 case "chats.history": _ = try result.decode([ChatTurn].self)
+                case "chat.send": _ = try result.decode(ChatTurn.self)
                 case "inbox.list": _ = try result.decode(InboxListResult.self)
                 case "chat.stop":
                     guard case .object(let acknowledgment) = result,
@@ -466,7 +503,7 @@ public final class SubstrateAppModel {
                 liveRPC = nil
                 await rpc.close()
                 updateConnectionMode(.offline)
-                clearRemoteContent()
+                clearRemoteContent(preservingConversation: true)
                 errorBanner = "Connection lost. The last action may not have completed; refresh before retrying."
             }
             return RPCResponse(id: request.id, error: RPCError(code: -32000, message: "Connection unavailable. The last action may have completed; refresh before retrying."))
@@ -519,7 +556,7 @@ public final class SubstrateAppModel {
     }
 
     public func refreshAll() async {
-        if isLiveMode && (liveRPC == nil || isRefreshing) { return }
+        if isLiveMode && (liveRPC == nil || isRefreshing || isSending) { return }
         isRefreshing = true
         defer { isRefreshing = false }
         errorBanner = nil
@@ -557,7 +594,7 @@ public final class SubstrateAppModel {
         )
         if let result = chatRes.result, let decoded = try? result.decode([ChatSummary].self) {
             chats = decoded
-            if !chats.contains(where: { $0.chatId == activeChatId }) {
+            if !chats.contains(where: { $0.chatId == activeChatId }) && composerBotId == nil {
                 activeChatId = chats.first?.chatId ?? ""
                 transcript = []
             }
@@ -586,27 +623,34 @@ public final class SubstrateAppModel {
     }
 
     public func selectHost(_ hostId: String) async {
+        guard !isSending else { return }
+        saveDraft()
         if isLiveMode {
             await connectHost(hostId)
             return
         }
         selectedHostId = hostId
+        composerDraft = savedDrafts[draftKey] ?? ""
         statusBanner = selectedHost.map { "Switched to \($0.label) (\($0.connectionMode.rawValue))" }
         await refreshAll()
     }
 
     public func selectSpace(_ spaceId: String) async {
+        guard !isSending else { return }
         guard selectedHost?.policy.allows(spaceId: spaceId) == true else {
             errorBanner = "\(spaceId) is local-only and denied remotely by default."
             return
         }
         if isLiveMode && (isRefreshing || isConnecting) { return }
+        saveDraft()
         selectedSpaceId = spaceId
+        composerDraft = savedDrafts[draftKey] ?? ""
         errorBanner = nil
         await refreshAll()
     }
 
     public func openBot(botId: String) async {
+        guard !isSending else { return }
         guard let bot = bots.first(where: { $0.botId == botId }),
               selectedHost?.policy.allows(spaceId: bot.spaceId) == true else { return }
         let saved = conversations(for: bot)
@@ -615,8 +659,10 @@ public final class SubstrateAppModel {
         } else if let chat = saved.first {
             await openChat(chatId: chat.chatId)
         } else if isLiveMode {
+            saveDraft()
             composerBotId = botId
-            activeChatId = ""
+            activeChatId = "chat_\(botId)_1"
+            composerDraft = savedDrafts[draftKey] ?? ""
             transcript = []
             selectedTab = .chat
         } else {
@@ -625,11 +671,16 @@ public final class SubstrateAppModel {
     }
 
     public func openChat(chatId: String) async {
+        guard !isSending, !isLoadingHistory else { return }
+        saveDraft()
+        isLoadingHistory = true
+        defer { isLoadingHistory = false }
         let revision = connectionRevision
         conversationBot = nil
         transcript = []
         errorBanner = nil
         activeChatId = chatId
+        composerDraft = savedDrafts[draftKey] ?? ""
         composerBotId = chats.first(where: { $0.chatId == chatId })?.botId
         inboxEntries = inboxEntries.map { entry in
             entry.chatId == chatId
@@ -650,49 +701,74 @@ public final class SubstrateAppModel {
     }
 
     public func sendMessage() async {
-        let trimmed = composerDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let draft = composerDraft
+        let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !isSending else { return }
-        let targetBot = activeChatSummary?.botId ?? composerBotId ?? bots.first?.botId
-        if isLiveMode && (targetBot == nil || liveRPC == nil || isConnecting) {
-            errorBanner = "Connect to a host and choose a bot before sending."
+        guard !isLiveMode || trimmed.utf8.count <= 32 * 1024 else {
+            errorBanner = "Shorten your message to 32 KB or less. Your draft is saved."
             return
         }
-        let botId = targetBot ?? "canon"
+        guard canCompose, !isRefreshing else {
+            errorBanner = composerUnavailableReason
+            return
+        }
+        let botId = activeChatSummary?.botId ?? composerBotId ?? "canon"
+        if activeChatId.isEmpty { activeChatId = "chat_\(botId)_1" }
+        let chatId = activeChatId
         let revision = connectionRevision
+        let turnRevision = UUID()
+        sendRevision = turnRevision
         isSending = true
         errorBanner = nil
-        composerDraft = ""
-        var params: [String: JSONValue] = ["spaceId": .string(selectedSpaceId), "botId": .string(botId), "text": .string(trimmed)]
-        if !activeChatId.isEmpty { params["chatId"] = .string(activeChatId) }
+        statusBanner = nil
         let res = await dispatch(
-            RPCRequest(method: "chat.send", params: params),
+            RPCRequest(method: "chat.send", params: ["spaceId": .string(selectedSpaceId),
+                "botId": .string(botId), "text": .string(trimmed), "chatId": .string(chatId)]),
             context: currentPeerContext()
         )
+        guard sendRevision == turnRevision else { return }
         isSending = false
-        guard !isLiveMode || revision == connectionRevision else { return }
+        guard revision == connectionRevision else { return }
         if let err = res.error {
-            composerDraft = trimmed
             errorBanner = err.message
             return
         }
+        guard let result = res.result, let reply = try? result.decode(ChatTurn.self), reply.role == .assistant else {
+            errorBanner = "The host returned an invalid reply. Refresh history before retrying."
+            return
+        }
+        if composerDraft == draft { composerDraft = ""; saveDraft() }
+        // The RPC returns the final assistant turn, not a stream. Show it while
+        // the canonical user + assistant history is fetched from the host.
+        transcript.append(reply)
         await refreshAll()
     }
 
     public func stopActiveTurn() async {
-        let revision = connectionRevision
+        guard isSending else { return }
+        if isLiveMode {
+            // RPC exchanges are serialized. A chat.stop request would queue
+            // behind chat.send; closing the peer interrupts its host session.
+            sendRevision = UUID()
+            connectionRevision = UUID()
+            let rpc = liveRPC
+            liveRPC = nil
+            isSending = false
+            updateConnectionMode(.offline)
+            await rpc?.close()
+            statusBanner = "Disconnected to cancel the turn. Reconnect and refresh history to confirm the host outcome. Your draft is saved."
+            return
+        }
         let res = await dispatch(
             RPCRequest(method: "chat.stop", params: ["chatId": .string(activeChatId)]),
             context: currentPeerContext()
         )
-        guard !isLiveMode || revision == connectionRevision else { return }
-        if let err = res.error {
-            errorBanner = err.message
-        } else {
-            statusBanner = "Stop signal sent over E2EE."
-        }
+        if let err = res.error { errorBanner = err.message }
+        else { statusBanner = "Stop signal sent." }
     }
 
     public func decideApproval(ticket: ApprovalTicket, approved: Bool) async {
+        guard selectedHost?.capabilityTier == .operatorTier, !isSending else { return }
         let revision = connectionRevision
         let res = await dispatch(
             RPCRequest(

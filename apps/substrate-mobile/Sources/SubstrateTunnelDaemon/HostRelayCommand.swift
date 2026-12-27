@@ -25,15 +25,20 @@ struct HostRelayOptions {
     let hostLabel: String
     let deviceId: String?
     let pairFromStdin: Bool
+    let liveBots: Bool
 
     init(arguments: [String]) throws {
         var values: [String: String] = [:]
         var pair = false
+        var live = false
         var index = 0
         let valueOptions: Set<String> = ["--host-id", "--roster-dir", "--host-label", "--device-id"]
         while index < arguments.count {
             let option = arguments[index]
-            if option == "--pair-stdin", !pair {
+            if option == "--live-bots", !live {
+                live = true
+                index += 1
+            } else if option == "--pair-stdin", !pair {
                 pair = true
                 index += 1
             } else if valueOptions.contains(option), values[option] == nil,
@@ -63,6 +68,7 @@ struct HostRelayOptions {
         self.hostLabel = label
         self.deviceId = values["--device-id"]
         self.pairFromStdin = pair
+        self.liveBots = live
     }
 
     private static func validIdentifier(_ value: String) -> Bool {
@@ -70,13 +76,15 @@ struct HostRelayOptions {
     }
 }
 
-/// Restrict the SDK's snapshot dispatcher to reads, including for previously paired
-/// Operator devices. The SDK still owns authentication, encryption and RPC policy.
-/// Never pass an Operator context to its demonstration chat/approval handlers.
-actor ReadOnlyHostConnection: WebSocketConnection {
+/// Intersect registry permissions with the local host's explicit ceiling.
+actor ScopedHostConnection: WebSocketConnection {
     private let upstream: any WebSocketConnection
+    private let liveBots: Bool
 
-    init(upstream: any WebSocketConnection) { self.upstream = upstream }
+    init(upstream: any WebSocketConnection, liveBots: Bool) {
+        self.upstream = upstream
+        self.liveBots = liveBots
+    }
 
     func send(text: String) async throws { try await upstream.send(text: text) }
 
@@ -88,19 +96,21 @@ actor ReadOnlyHostConnection: WebSocketConnection {
         switch frame["type"] as? String {
         case "auth_ok":
             if let peers = frame["connectedPeers"] as? [[String: Any]] {
-                frame["connectedPeers"] = peers.map(Self.observer)
+                frame["connectedPeers"] = peers.map { scoped($0) }
             }
         case "peer_joined":
-            frame = Self.observer(frame)
+            frame = scoped(frame)
         default:
             return text // Ciphertext passes through untouched.
         }
         return String(decoding: try JSONSerialization.data(withJSONObject: frame), as: UTF8.self)
     }
 
-    private static func observer(_ peer: [String: Any]) -> [String: Any] {
+    private func scoped(_ peer: [String: Any]) -> [String: Any] {
         var result = peer
-        result["capabilityTier"] = CapabilityTier.observer.rawValue
+        let granted = peer["capabilityTier"] as? String
+        let canSend = liveBots && granted == CapabilityTier.operatorTier.rawValue
+        result["capabilityTier"] = (canSend ? CapabilityTier.operatorTier : .observer).rawValue
         // This command opts in only CREATE SOMETHING, never Webflow.
         result["allowedSpaces"] = ((peer["allowedSpaces"] as? [String]) ?? []).filter { $0 == "create-something" }
         result["explicitOptInSpaces"] = [String]()
@@ -110,19 +120,25 @@ actor ReadOnlyHostConnection: WebSocketConnection {
     func close(code: Int, reason: String) async { await upstream.close(code: code, reason: reason) }
 }
 
-func serveRelay(arguments: [String]) async throws {
-    let options = try HostRelayOptions(arguments: arguments)
-    let fleetDirectory = options.rosterDirectory.appendingPathComponent(".cs-fleet", isDirectory: true)
+func verifiedLibrary(_ directory: URL) throws -> Data {
+    let fleetDirectory = directory.appendingPathComponent(".cs-fleet", isDirectory: true)
     let expected = try String(contentsOf: fleetDirectory.appendingPathComponent("library.sha256"), encoding: .utf8)
         .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     let library = try Data(contentsOf: fleetDirectory.appendingPathComponent("library.json"))
     let actual = SHA256.hash(data: library).map { String(format: "%02x", $0) }.joined()
     guard expected.count == 64, expected == actual else { throw HostRelayCommandError.unverifiedRoster }
+    return library
+}
+
+func serveRelay(arguments: [String]) async throws {
+    let options = try HostRelayOptions(arguments: arguments)
+    let library = try verifiedLibrary(options.rosterDirectory)
+    let executor = options.liveBots ? try CodexBotExecutor(library: library) : nil
     let seed = try RosterSnapshotLoader.load(
         rosterDir: options.rosterDirectory, hostId: options.hostId, hostLabel: options.hostLabel
     )
     // Detect a library change across the loader's separate read before exposing it.
-    guard try Data(contentsOf: fleetDirectory.appendingPathComponent("library.json")) == library else {
+    guard try verifiedLibrary(options.rosterDirectory) == library else {
         throw HostRelayCommandError.unverifiedRoster
     }
     let keyStore = AppleKeychainKeyStore()
@@ -142,7 +158,7 @@ func serveRelay(arguments: [String]) async throws {
         }
         let pairing = try await RelayControlPlaneClient().startQRPairing(
             identityJWT: token, hostId: options.hostId, hostLabel: options.hostLabel,
-            keys: keys, policy: .defaultCreateSomething, capabilityTier: .observer
+            keys: keys, policy: .defaultCreateSomething, capabilityTier: options.liveBots ? .operatorTier : .observer
         )
         deviceId = pairing.hostDeviceId
         // The pairing URI is intentionally shown to the local operator for scanning.
@@ -160,14 +176,15 @@ func serveRelay(arguments: [String]) async throws {
     url.path = "/v1/hosts/\(options.hostId)/ws"
     url.queryItems = [URLQueryItem(name: "role", value: "host")]
     guard let endpoint = url.url else { throw HostRelayCommandError.invalidArguments }
-    let connection = ReadOnlyHostConnection(upstream: URLSessionWebSocketConnection(url: endpoint))
+    let connection = ScopedHostConnection(upstream: URLSessionWebSocketConnection(url: endpoint), liveBots: options.liveBots)
     let bridge = RelayHostBridge(
         connection: connection, hostId: options.hostId, deviceId: deviceId, keys: keys,
-        leaseEpoch: epoch, dispatcher: HostRpcDispatcher(seed: seed, initialLeaseEpoch: epoch)
+        leaseEpoch: epoch, dispatcher: HostRpcDispatcher(seed: seed, initialLeaseEpoch: epoch, executor: executor)
     )
     do {
         try await bridge.authenticate()
-        FileHandle.standardError.write(Data("Relay authenticated; read-only roster snapshot. Live send, stop, approvals and handoff are unavailable. Restart to refresh snapshot.\n".utf8))
+        let mode = options.liveBots ? "live Codex chat for operators, in-memory history" : "read-only snapshot"
+        FileHandle.standardError.write(Data("Relay authenticated: \(mode). Approvals and handoff disabled.\n".utf8))
         let heartbeat = Task {
             while !Task.isCancelled {
                 do {

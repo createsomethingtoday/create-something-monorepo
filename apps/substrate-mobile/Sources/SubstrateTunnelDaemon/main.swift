@@ -190,6 +190,6 @@ if args.first == "--interop-selftest" {
     exit(2)
     #endif
 } else {
-    FileHandle.standardError.write(Data("Usage:\n  substrate-tunnel-daemon --serve-socket <path> --roster-dir <dir>\n  substrate-tunnel-daemon --serve-relay --host-id <id> --roster-dir <dir> (--device-id <registered-id> | --pair-stdin) [--host-label <label>]\n    Relay mode is read-only. --pair-stdin reads one Identity JWT line from stdin and prints a short-lived pairing URI.\n    Keys use Keychain account host:<id>. No credentials are accepted in arguments.\n  substrate-tunnel-daemon --interop-selftest\n".utf8))
+    FileHandle.standardError.write(Data("Usage:\n  substrate-tunnel-daemon --serve-socket <path> --roster-dir <dir>\n  substrate-tunnel-daemon --serve-relay --host-id <id> --roster-dir <dir> (--device-id <registered-id> | --pair-stdin) [--host-label <label>] [--live-bots]\n    Relay mode is read-only unless --live-bots is supplied. --pair-stdin reads one Identity JWT line from stdin and prints a short-lived pairing URI.\n    Keys use Keychain account host:<id>. No credentials are accepted in arguments.\n  substrate-tunnel-daemon --interop-selftest\n".utf8))
     exit(2)
 }

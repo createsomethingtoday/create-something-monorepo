@@ -30,6 +30,10 @@ let package = Package(
             exclude: ["README.md"]
         ),
         .testTarget(
+            name: "SubstrateDaemonTests",
+            dependencies: ["SubstrateTunnelKit", "SubstrateTunnelDaemon"]
+        ),
+        .testTarget(
             name: "SubstrateTunnelKitTests",
             dependencies: ["SubstrateTunnelKit", "SubstrateMobileUI"],
             path: "Tests/SubstrateTunnelKitTests"
