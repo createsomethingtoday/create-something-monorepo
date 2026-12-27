@@ -444,6 +444,7 @@ function IconButton({
   active = false,
   ariaLabel,
   children,
+  disabled = false,
   icon: Icon,
   onClick,
   title
@@ -451,6 +452,7 @@ function IconButton({
   active?: boolean;
   ariaLabel?: string;
   children: React.ReactNode;
+  disabled?: boolean;
   icon: LucideIcon;
   onClick: () => void;
   title?: string;
@@ -460,6 +462,7 @@ function IconButton({
       aria-label={ariaLabel ?? title ?? (typeof children === 'string' ? children : undefined)}
       aria-pressed={active}
       className="toolbar-button"
+      disabled={disabled}
       onClick={onClick}
       title={title}
       type="button"
@@ -1315,6 +1318,7 @@ function DatabaseLayerPanel({
 }
 
 function Rail({
+  canvasReadOnly = false,
   onAcceptSuggestion,
   onAddObservation,
   onCreateProposal,
@@ -1323,6 +1327,7 @@ function Rail({
   open,
   session
 }: {
+  canvasReadOnly?: boolean;
   onAcceptSuggestion: (suggestionId: string) => void;
   onAddObservation: (text: string) => void;
   onCreateProposal: () => void;
@@ -1511,7 +1516,13 @@ function Rail({
                   <p>{suggestion.reason}</p>
                   <button
                     className="subtle-button"
+                    disabled={canvasReadOnly}
                     onClick={() => onAcceptSuggestion(suggestion.id)}
+                    title={
+                      canvasReadOnly
+                        ? 'Return to the root canvas to accept suggestions onto the session'
+                        : undefined
+                    }
                     type="button"
                   >
                     <Check aria-hidden="true" />
@@ -1732,6 +1743,7 @@ function Inspector({
   onZoomNode,
   open,
   palette,
+  paletteDisabled = false,
   readOnly = false,
   selectedNode,
   sessionId
@@ -1745,6 +1757,7 @@ function Inspector({
   onZoomNode?: (node: AtlasCanvasNode) => void;
   open: boolean;
   palette: Palette | null;
+  paletteDisabled?: boolean;
   readOnly?: boolean;
   selectedNode: AtlasCanvasNode | null;
   sessionId: string;
@@ -1974,13 +1987,28 @@ function Inspector({
           {KIND_ORDER.map((kind) => {
             const Icon = KIND_ICONS[kind];
             return (
-              <button key={kind} onClick={() => onAddNode(kind)} type="button">
+              <button
+                disabled={paletteDisabled}
+                key={kind}
+                onClick={() => onAddNode(kind)}
+                title={
+                  paletteDisabled
+                    ? 'Read-only zoom preview — return to the root canvas to add nodes'
+                    : undefined
+                }
+                type="button"
+              >
                 <Icon aria-hidden="true" />
                 <span>{formatKind(kind)}</span>
               </button>
             );
           })}
         </div>
+        {paletteDisabled ? (
+          <p className="empty">
+            Read-only zoom preview · return to the root canvas to add nodes from the palette.
+          </p>
+        ) : null}
         {palette ? (
           <p className="palette-meta">
             {KIND_ORDER.reduce((count, kind) => count + (palette[kind]?.length ?? 0), 0)} Atlas
@@ -2528,6 +2556,7 @@ function AtlasStudio(): React.ReactElement {
 
   const patchNode = useCallback(
     async (nodeId: string, payload: Partial<AtlasCanvasNode>) => {
+      if (isZoomedBundleView) return;
       const next = await requestJson<AtlasSession>(
         `/api/sessions/${encodeURIComponent(sessionId)}/nodes/${encodeURIComponent(nodeId)}`,
         {
@@ -2538,7 +2567,7 @@ function AtlasStudio(): React.ReactElement {
       applySession(next, 'local');
       setError(null);
     },
-    [applySession, sessionId]
+    [applySession, isZoomedBundleView, sessionId]
   );
 
   const resetStoryPanelPosition = useCallback(() => {
@@ -2942,6 +2971,7 @@ function AtlasStudio(): React.ReactElement {
 
   const acceptSuggestion = useCallback(
     async (suggestionId: string) => {
+      if (isZoomedBundleView) return;
       const next = await requestJson<AtlasSession>(
         `/api/sessions/${encodeURIComponent(sessionId)}/suggestions/${encodeURIComponent(
           suggestionId
@@ -2956,11 +2986,12 @@ function AtlasStudio(): React.ReactElement {
       applySession(next, 'local');
       setInspectorOpen(true);
     },
-    [applySession, sessionId]
+    [applySession, isZoomedBundleView, sessionId]
   );
 
   const addNode = useCallback(
     async (kind: AtlasCanvasNodeKind) => {
+      if (isZoomedBundleView) return;
       const stage = canvasStageRef.current;
       const center = {
         x: ((stage?.clientWidth ?? window.innerWidth) / 2 - canvasViewport.x) / canvasViewport.zoom,
@@ -2983,7 +3014,7 @@ function AtlasStudio(): React.ReactElement {
       applySession(next, 'local');
       setInspectorOpen(true);
     },
-    [applySession, canvasViewport, sessionId]
+    [applySession, canvasViewport, isZoomedBundleView, sessionId]
   );
 
   const saveDraft = useCallback(() => {
@@ -3077,6 +3108,7 @@ function AtlasStudio(): React.ReactElement {
   }, [presenterMode, session?.story]);
 
   const tidyCanvas = useCallback(async () => {
+    if (isZoomedBundleView) return;
     const viewportWidth = canvasStageRef.current?.clientWidth ?? window.innerWidth;
     const result = await requestJson<{
       session: AtlasSession;
@@ -3094,7 +3126,7 @@ function AtlasStudio(): React.ReactElement {
     applySession(result.session, 'local');
     setError(null);
     window.setTimeout(() => fitCanvas(), 40);
-  }, [applySession, fitCanvas, sessionId]);
+  }, [applySession, fitCanvas, isZoomedBundleView, sessionId]);
 
   const healCanvas = useCallback(async () => {
     const result = await requestJson<{
@@ -3398,7 +3430,16 @@ function AtlasStudio(): React.ReactElement {
           <IconButton icon={MapIcon} onClick={fitCanvas} title="Fit map">
             Fit
           </IconButton>
-          <IconButton icon={Rows3} onClick={() => void tidyCanvas()} title="Arrange map">
+          <IconButton
+            disabled={isZoomedBundleView}
+            icon={Rows3}
+            onClick={() => void tidyCanvas()}
+            title={
+              isZoomedBundleView
+                ? 'Return to the root canvas to arrange map'
+                : 'Arrange map'
+            }
+          >
             Arrange
           </IconButton>
           <IconButton
@@ -3543,6 +3584,7 @@ function AtlasStudio(): React.ReactElement {
         </div>
 
         <Rail
+          canvasReadOnly={isZoomedBundleView}
           onAcceptSuggestion={acceptSuggestion}
           onAddObservation={addObservation}
           onCreateProposal={() => void createProposal()}
@@ -3563,6 +3605,7 @@ function AtlasStudio(): React.ReactElement {
           onZoomNode={zoomSelectedNode}
           open={inspectorOpen}
           palette={palette}
+          paletteDisabled={isZoomedBundleView}
           readOnly={isSelectedNodeReadOnly}
           selectedNode={selectedNode}
           sessionId={sessionId}
