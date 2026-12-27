@@ -290,3 +290,110 @@ func liveHistoryAndExecutorFailure() async throws {
     #expect(result.error?.message == "message_too_large")
     #expect(await executor.calls.isEmpty)
 }
+
+private final class TestHistory: LiveHistoryStore, @unchecked Sendable {
+    private let lock = NSLock()
+    private var records: [String: LiveConversation] = [:]
+    let failAt: Int?
+    init(failAt: Int? = nil) { self.failAt = failAt }
+    func load() -> [LiveConversation] { lock.withLock { Array(records.values) } }
+    func save(_ conversation: LiveConversation) throws {
+        if conversation.turns.count == failAt { throw CocoaError(.fileWriteOutOfSpace) }
+        lock.withLock { records[conversation.chat.chatId] = conversation }
+    }
+}
+
+@Test("A restarted live host reopens default and archived chats and continues once")
+func restartHistory() async throws {
+    let store = TestHistory()
+    let seed = HostBackendSeed.sample()
+    let first = try HostRpcDispatcher(seed: seed, executor: RecordingLiveExecutor(), history: store)
+    for bot in ["loupe", "canon"] {
+        let result = await first.dispatch(liveSend(bot), context: liveOperator)
+        #expect(result.error == nil)
+    }
+    let executor = RecordingLiveExecutor()
+    let second = try HostRpcDispatcher(seed: seed, executor: executor, history: store)
+    for (bot, count) in [("loupe", 2), ("canon", 4)] {
+        let request = RPCRequest(method: "chats.history", params: ["chatId": .string("chat_\(bot)_1")])
+        let result = await second.dispatch(request, context: liveOperator)
+        let turns = try #require(result.result).decode([ChatTurn].self)
+        #expect(turns.count == count)
+        #expect(turns.last?.markdown == "actual executor response")
+        #expect(Set(turns.map(\.id)).count == count)
+    }
+    #expect(await executor.calls.isEmpty)
+    _ = await second.dispatch(liveSend("canon"), context: liveOperator)
+    #expect(await executor.calls.first?.1.count == 5)
+    #expect(store.load().first { $0.chat.botId == "canon" }?.turns.count == 4)
+}
+
+@Test("A failed write never acknowledges a lost message or replays a pending turn", arguments: [1, 2])
+func failedHistoryWrite(failAt: Int) async throws {
+    let store = TestHistory(failAt: failAt)
+    let executor = RecordingLiveExecutor()
+    let host = try HostRpcDispatcher(seed: .sample(), executor: executor, history: store)
+    let send = await host.dispatch(liveSend(), context: liveOperator)
+    #expect(send.error?.code == -32014)
+    #expect(await executor.calls.count == failAt - 1)
+    let restored = try HostRpcDispatcher(seed: .sample(), executor: executor, history: store)
+    for dispatcher in [host, restored] {
+        let list = await dispatcher.dispatch(RPCRequest(method: "chats.list"), context: liveOperator)
+        let chat = try #require(list.result).decode([ChatSummary].self).first { $0.botId == "loupe" }
+        if failAt == 1 {
+            #expect(chat == nil)
+        } else {
+            #expect(chat?.turnCount == 1)
+            #expect(chat?.status == .idle)
+        }
+    }
+    #expect(await executor.calls.count == failAt - 1)
+}
+
+@Test("Restored turns cannot cross a changed bot mapping or bypass Space access")
+func historyScope() async throws {
+    let store = TestHistory()
+    let seed = HostBackendSeed.sample()
+    let host = try HostRpcDispatcher(seed: seed, executor: RecordingLiveExecutor(), history: store)
+    _ = await host.dispatch(liveSend("canon"), context: liveOperator)
+    let restored = try HostRpcDispatcher(seed: seed, executor: RecordingLiveExecutor(), history: store)
+    let request = RPCRequest(method: "chats.history", params: ["chatId": .string("chat_canon_1")])
+    let denied = PeerAccessContext(sessionId: "other", deviceId: "phone",
+        policy: SpaceRemotePolicy(allowedSpaces: []), capabilityTier: .observer)
+    #expect(await restored.dispatch(request, context: denied).error?.code == -32003)
+    let changed = HostBackendSeed(hostId: seed.hostId, hostLabel: seed.hostLabel, spaces: seed.spaces,
+        bots: seed.bots.filter { $0.botId != "canon" }, chats: [], transcripts: [:], inbox: [], approvals: [])
+    let removed = try HostRpcDispatcher(seed: changed, executor: RecordingLiveExecutor(), history: store)
+    #expect(await removed.dispatch(request, context: liveOperator).error?.code == -32004)
+}
+
+@Test("Long persisted chats expose the latest turns without truncating storage")
+func longHistoryWindow() async throws {
+    let store = TestHistory()
+    let seed = HostBackendSeed.sample()
+    let chat = try #require(seed.chats.first { $0.botId == "canon" })
+    let turns = (0..<12).map { ChatTurn(role: .assistant, markdown: String(repeating: "x", count: 24000), createdAt: Int64($0)) }
+    try store.save(LiveConversation(chat: chat, turns: turns))
+    let restored = try HostRpcDispatcher(seed: seed, executor: RecordingLiveExecutor(), history: store)
+    let request = RPCRequest(method: "chats.history", params: ["chatId": .string(chat.chatId)])
+    let response = await restored.dispatch(request, context: liveOperator)
+    let window = try #require(response.result).decode([ChatTurn].self)
+    #expect(window.first?.role == .system)
+    #expect(window.last == turns.last)
+    #expect(try JSONEncoder().encode(response).count < 190 * 1024)
+    #expect(store.load().first?.turns == turns)
+}
+
+@Test("An archive ID reassigned to a different bot cannot overwrite saved turns")
+func reassignedArchiveFailsClosed() throws {
+    let seed = HostBackendSeed.sample()
+    let store = TestHistory()
+    let conflicting = ChatSummary(chatId: "chat_canon_1", spaceId: "create-something", botId: "loupe",
+        title: "Other bot", turnCount: 1, updatedAt: 1, contextUsageRatio: 0, status: .idle)
+    let saved = LiveConversation(chat: conflicting, turns: [ChatTurn(role: .user, markdown: "private", createdAt: 1)])
+    try store.save(saved)
+    #expect(throws: (any Error).self) {
+        try HostRpcDispatcher(seed: seed, executor: RecordingLiveExecutor(), history: store)
+    }
+    #expect(store.load() == [saved])
+}

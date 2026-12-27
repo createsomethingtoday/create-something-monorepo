@@ -49,9 +49,29 @@ Tunnel encryption ends at the host. Only enable this for trusted Operators
 and conversations approved for that provider. Messages are limited to 32 KiB.
 
 Stop disconnects the mobile peer. Reconnect and refresh to verify the outcome.
-An accepted user message may remain after cancellation or failure. New turns
-live in host memory only and never overwrite Blood archives. Long histories
-may exceed the relay response limit.
+An accepted user message remains after cancellation or failure. The host
+never resends interrupted requests. A reply is acknowledged only after saving.
+
+### Conversation history
+
+Live mode stores new turns on the Mac under
+`~/Library/Application Support/Substrate Mobile/History/`. Each conversation
+has its own atomically replaced AES-GCM record. Host and registered device IDs
+scope the files. The encryption key derives from the host’s Keychain X25519 key.
+Keep both the files and original Keychain identity. Deleting the identity can
+make saved history unrecoverable. There is no automatic expiry or cloud sync.
+
+Restart with the same macOS account, host ID, device ID and `--live-bots`.
+The host merges live turns with the current read-only roster archives and
+hides conversations for absent bots. The phone receives the newest messages
+that fit the relay frame, with a notice when earlier messages remain on the Mac.
+The provider context limit above still applies. Read-only mode omits live turns.
+
+Only one writer may use a scope. On `history_unavailable`, check for a running
+writer, the original Keychain identity, file permissions, conflicting chat IDs
+and damaged records. Preserve the directory before recovery. Roll back with
+the prior daemon after stopping the new one. Older daemons ignore saved turns
+and cannot export their in-memory messages, so finish those chats before upgrading.
 
 To verify with one real request, run from the Swift package directory:
 
