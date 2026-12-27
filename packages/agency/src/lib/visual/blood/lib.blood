@@ -1,0 +1,241 @@
+namespace agency_visual
+
+fn clamp(v: f64, lo: f64, hi: f64) -> f64 {
+ if v < lo { lo } else if v > hi { hi } else { v }
+}
+
+@export("mat4_ortho")
+pub fn mat4_ortho(mut out: [f32], left: f32, right: f32, bottom: f32, top: f32, near: f32, far: f32) {
+ if out.len() != 16u64 { return }
+ for i in 0u64..16u64 { out[i] = 0.0f32 }
+ let rl = (right - left).to_f64()
+ let tb = (top - bottom).to_f64()
+ let fn_ = (far - near).to_f64()
+ if rl == 0.0 || tb == 0.0 || fn_ == 0.0 { return }
+ out[0u64] = (2.0 / rl).to_f32()
+ out[5u64] = (2.0 / tb).to_f32()
+ out[10u64] = (-2.0 / fn_).to_f32()
+ out[12u64] = (-(right + left).to_f64() / rl).to_f32()
+ out[13u64] = (-(top + bottom).to_f64() / tb).to_f32()
+ out[14u64] = (-(far + near).to_f64() / fn_).to_f32()
+ out[15u64] = 1.0f32
+}
+
+@export("mat4_persp")
+pub fn mat4_persp(mut out: [f32], fov_rad: f32, aspect: f32, near: f32, far: f32) {
+ if out.len() != 16u64 { return }
+ for i in 0u64..16u64 { out[i] = 0.0f32 }
+ let half = fov_rad.to_f64() * 0.5
+ let s = std.f64.sin(half)
+ let c = std.f64.cos(half)
+ let a = aspect.to_f64()
+ let nf = (near - far).to_f64()
+ if s == 0.0 || a == 0.0 || nf == 0.0 { return }
+ let f = c / s
+ out[0u64] = (f / a).to_f32()
+ out[5u64] = f.to_f32()
+ out[10u64] = ((far + near).to_f64() / nf).to_f32()
+ out[11u64] = -1.0f32
+ out[14u64] = ((2.0 * far.to_f64() * near.to_f64()) / nf).to_f32()
+}
+
+@export("mat4_look_at")
+pub fn mat4_look_at(
+ mut out: [f32],
+ ex: f32, ey: f32, ez: f32,
+ tx: f32, ty: f32, tz: f32,
+ ux: f32, uy: f32, uz: f32
+) {
+ if out.len() != 16u64 { return }
+ let zx = (ex - tx).to_f64()
+ let zy = (ey - ty).to_f64()
+ let zz = (ez - tz).to_f64()
+ let zl = std.f64.sqrt(zx * zx + zy * zy + zz * zz)
+ if zl < 1e-9 { return }
+ let z0 = zx / zl
+ let z1 = zy / zl
+ let z2 = zz / zl
+
+ let upx = ux.to_f64()
+ let upy = uy.to_f64()
+ let upz = uz.to_f64()
+ let xx = upy * z2 - upz * z1
+ let xy = upz * z0 - upx * z2
+ let xz = upx * z1 - upy * z0
+ let xl = std.f64.sqrt(xx * xx + xy * xy + xz * xz)
+ if xl < 1e-9 { return }
+ let x0 = xx / xl
+ let x1 = xy / xl
+ let x2 = xz / xl
+
+ let y0 = z1 * x2 - z2 * x1
+ let y1 = z2 * x0 - z0 * x2
+ let y2 = z0 * x1 - z1 * x0
+
+ let e0 = ex.to_f64()
+ let e1 = ey.to_f64()
+ let e2 = ez.to_f64()
+
+ out[0u64] = x0.to_f32()
+ out[1u64] = y0.to_f32()
+ out[2u64] = z0.to_f32()
+ out[3u64] = 0.0f32
+ out[4u64] = x1.to_f32()
+ out[5u64] = y1.to_f32()
+ out[6u64] = z1.to_f32()
+ out[7u64] = 0.0f32
+ out[8u64] = x2.to_f32()
+ out[9u64] = y2.to_f32()
+ out[10u64] = z2.to_f32()
+ out[11u64] = 0.0f32
+ out[12u64] = (-(x0 * e0 + x1 * e1 + x2 * e2)).to_f32()
+ out[13u64] = (-(y0 * e0 + y1 * e1 + y2 * e2)).to_f32()
+ out[14u64] = (-(z0 * e0 + z1 * e1 + z2 * e2)).to_f32()
+ out[15u64] = 1.0f32
+}
+
+@export("mat4_mul")
+pub fn mat4_mul(mut out: [f32], a: [f32], b: [f32]) {
+ if out.len() != 16u64 || a.len() != 16u64 || b.len() != 16u64 { return }
+ for col in 0u64..4u64 {
+  let b0 = b[col * 4u64].to_f64()
+  let b1 = b[col * 4u64 + 1u64].to_f64()
+  let b2 = b[col * 4u64 + 2u64].to_f64()
+  let b3 = b[col * 4u64 + 3u64].to_f64()
+  for row in 0u64..4u64 {
+   let v = a[row].to_f64() * b0
+    + a[4u64 + row].to_f64() * b1
+    + a[8u64 + row].to_f64() * b2
+    + a[12u64 + row].to_f64() * b3
+   out[col * 4u64 + row] = v.to_f32()
+  }
+ }
+}
+
+// Projects a world-space point through column-major VP matrix into [nx, ny, visible].
+@export("project_point")
+pub fn project_point(vp: [f32], x: f32, y: f32, z: f32, mut out3: [f32]) {
+ if vp.len() != 16u64 || out3.len() != 3u64 { return }
+ let px = x.to_f64()
+ let py = y.to_f64()
+ let pz = z.to_f64()
+ let cx = vp[0u64].to_f64() * px + vp[4u64].to_f64() * py + vp[8u64].to_f64() * pz + vp[12u64].to_f64()
+ let cy = vp[1u64].to_f64() * px + vp[5u64].to_f64() * py + vp[9u64].to_f64() * pz + vp[13u64].to_f64()
+ let cz = vp[2u64].to_f64() * px + vp[6u64].to_f64() * py + vp[10u64].to_f64() * pz + vp[14u64].to_f64()
+ let cw = vp[3u64].to_f64() * px + vp[7u64].to_f64() * py + vp[11u64].to_f64() * pz + vp[15u64].to_f64()
+ if cw.abs() < 1e-7 {
+  out3[0u64] = 0.5f32
+  out3[1u64] = 0.5f32
+  out3[2u64] = 0.0f32
+  return
+ }
+ let ndc_x = cx / cw
+ let ndc_y = cy / cw
+ let ndc_z = cz / cw
+ out3[0u64] = ((ndc_x + 1.0) * 0.5).to_f32()
+ out3[1u64] = ((1.0 - ndc_y) * 0.5).to_f32()
+ out3[2u64] = if ndc_z > -1.0 && ndc_z < 1.0 { 1.0f32 } else { 0.0f32 }
+}
+
+// Deterministic stage morph across three paper vertex targets (progress in [0, 2]).
+@export("paper_morph")
+pub fn paper_morph(compressed: [f32], opening: [f32], settled: [f32], mut out: [f32], progress: f32) {
+ let n = out.len()
+ if compressed.len() != n || opening.len() != n || settled.len() != n { return }
+ let p = clamp(progress.to_f64(), 0.0, 2.0)
+ if p <= 1.0 {
+  for i in 0u64..n {
+   let a = compressed[i].to_f64()
+   let b = opening[i].to_f64()
+   out[i] = (a + (b - a) * p).to_f32()
+  }
+ } else {
+  let t = p - 1.0
+  for i in 0u64..n {
+   let a = opening[i].to_f64()
+   let b = settled[i].to_f64()
+   out[i] = (a + (b - a) * t).to_f32()
+  }
+ }
+}
+
+// Deterministic waterway easing step.
+// state (8 f32): [0]=displayedProgress, [1..3]=valveAngles[0..2], [4]=branchOp, [5]=heldOp, [6]=safeOp, [7]=proofOp
+@export("pipeline_step")
+pub fn pipeline_step(
+ mut state: [f32],
+ dt: f32,
+ target_progress: f32,
+ reduced: u32,
+ v0: u32,
+ v1: u32,
+ v2: u32,
+ held: u32,
+ safe_work: u32,
+ proof: u32
+) {
+ if state.len() != 8u64 { return }
+ let step_dt = clamp(dt.to_f64(), 0.0, 0.05)
+ let alpha_flow = if reduced != 0u32 { 1.0 } else { 1.0 - std.f64.exp(-step_dt * 4.8) }
+ let alpha_valve = if reduced != 0u32 { 1.0 } else { 1.0 - std.f64.exp(-step_dt * 7.0) }
+ let alpha_fade = if reduced != 0u32 { 1.0 } else { 1.0 - std.f64.exp(-step_dt * 6.0) }
+
+ let cur_p = state[0u64].to_f64()
+ state[0u64] = (cur_p + (target_progress.to_f64() - cur_p) * alpha_flow).to_f32()
+
+ let half_pi = 1.5707963267948966
+ let quarter_pi = 0.7853981633974483
+ let t0 = if v0 == 0u32 { quarter_pi } else if v0 == 1u32 { half_pi } else { 0.0 }
+ let t1 = if v1 == 0u32 { quarter_pi } else if v1 == 1u32 { half_pi } else { 0.0 }
+ let t2 = if v2 == 0u32 { quarter_pi } else if v2 == 1u32 { half_pi } else { 0.0 }
+
+ state[1u64] = (state[1u64].to_f64() + (t0 - state[1u64].to_f64()) * alpha_valve).to_f32()
+ state[2u64] = (state[2u64].to_f64() + (t1 - state[2u64].to_f64()) * alpha_valve).to_f32()
+ state[3u64] = (state[3u64].to_f64() + (t2 - state[3u64].to_f64()) * alpha_valve).to_f32()
+
+ let branch_t = if held != 0u32 { 0.68 } else { 0.0 }
+ let held_t = if held != 0u32 { 1.0 } else { 0.0 }
+ let safe_t = if safe_work != 0u32 { 0.52 } else { 0.0 }
+ let proof_t = if proof != 0u32 { 0.82 } else { 0.0 }
+
+ state[4u64] = (state[4u64].to_f64() + (branch_t - state[4u64].to_f64()) * alpha_fade).to_f32()
+ state[5u64] = (state[5u64].to_f64() + (held_t - state[5u64].to_f64()) * alpha_fade).to_f32()
+ state[6u64] = (state[6u64].to_f64() + (safe_t - state[6u64].to_f64()) * alpha_fade).to_f32()
+ state[7u64] = (state[7u64].to_f64() + (proof_t - state[7u64].to_f64()) * alpha_fade).to_f32()
+}
+
+test "camera matrices and screen projection remain exact" {
+ let proj = std.Vec.new<f32>()
+ let view = std.Vec.new<f32>()
+ let vp = std.Vec.new<f32>()
+ for _ in 0u64..16u64 {
+  proj.push(0.0f32)
+  view.push(0.0f32)
+  vp.push(0.0f32)
+ }
+ mat4_persp(mut proj.slice_mut(0u64, 16u64), 0.6f32, 1.5f32, 0.1f32, 60.0f32)
+ mat4_look_at(mut view.slice_mut(0u64, 16u64), 0.0f32, 2.0f32, 10.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 0.0f32)
+ mat4_mul(mut vp.slice_mut(0u64, 16u64), proj.view_of(), view.view_of())
+ let pt = std.Vec.new<f32>()
+ for _ in 0u64..3u64 { pt.push(0.0f32) }
+ project_point(vp.view_of(), 0.0f32, 0.0f32, 0.0f32, mut pt.slice_mut(0u64, 3u64))
+ assert (pt[0u64] - 0.5f32).abs() < 0.001f32
+ assert (pt[1u64] - 0.5f32).abs() < 0.001f32
+ assert pt[2u64] == 1.0f32
+}
+
+test "paper_morph and pipeline_step snap cleanly in reduced motion" {
+ let c = std.Vec.new<f32>()
+ let o = std.Vec.new<f32>()
+ let s = std.Vec.new<f32>()
+ let out = std.Vec.new<f32>()
+ c.push(0.0f32); o.push(1.0f32); s.push(3.0f32); out.push(0.0f32)
+ paper_morph(c.view_of(), o.view_of(), s.view_of(), mut out.slice_mut(0u64, 1u64), 1.5f32)
+ assert (out[0u64] - 2.0f32).abs() < 0.001f32
+
+ let st = std.Vec.new<f32>()
+ for _ in 0u64..8u64 { st.push(0.0f32) }
+ pipeline_step(mut st.slice_mut(0u64, 8u64), 0.016f32, 0.75f32, 1u32, 2u32, 1u32, 0u32, 1u32, 1u32, 1u32)
+ assert (st[0u64] - 0.75f32).abs() < 0.001f32
+ assert st[5u64] == 1.0f32
+}

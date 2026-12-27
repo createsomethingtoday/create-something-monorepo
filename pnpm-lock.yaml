@@ -745,9 +745,6 @@ importers:
       stripe:
         specifier: ^18.5.0
         version: 18.5.0(@types/node@24.10.9)
-      three:
-        specifier: ^0.170.0
-        version: 0.170.0
       '@astryxdesign/core':
         specifier: 0.7.14
         version: 0.7.14(@stylexjs/stylex@0.19.1)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
@@ -791,9 +788,6 @@ importers:
       '@types/react-dom':
         specifier: ^19.2.3
         version: 19.2.3(@types/react@19.2.14)
-      '@types/three':
-        specifier: ^0.170.0
-        version: 0.170.0
       autoprefixer:
         specifier: 10.4.22
         version: 10.4.22(postcss@8.5.26)
