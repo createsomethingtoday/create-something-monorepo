@@ -1,3 +1,4 @@
+import { sha256Hex } from '../src/crypto/webcrypto.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { IdentityVerifier } from '../src/auth/identity.js';
@@ -334,3 +335,52 @@ test('device revocation marks device revoked and preserves explicit webflow opt-
   const revoked = (await revokeRes.json()) as { device: { revokedAt?: number } };
   assert.equal(typeof revoked.device.revokedAt, 'number');
 });
+
+for (const outcome of ['approve', 'deny', 'expire'] as const) {
+  test(`remote approval race with ${outcome} registers only the winning device`, async () => {
+    const { harness, worker, ownerJwt } = await setupWorker();
+    const keys = await generateDeviceKeyBundle();
+    const root = 'https://relay.createsomething.space/v1';
+    const headers = { Authorization: `Bearer ${ownerJwt}`, 'Content-Type': 'application/json' };
+    const response = await worker.fetch(new Request(root + '/pairing/remote-request', {
+      method: 'POST', headers, body: JSON.stringify({
+        targetEmail: 'micah@createsomething.io', role: 'peer', label: 'Phone',
+        ed25519PublicKey: keys.ed25519PublicKeyB64, x25519PublicKey: keys.x25519PublicKeyB64,
+      }),
+    }), harness.env);
+    assert.equal(response.status, 201);
+    const { requestId, verificationCode } = await response.json() as { requestId: string; verificationCode: string };
+    const decide = (decision: string) => worker.fetch(new Request(root + '/pairing/remote-requests/' + requestId + '/decide', {
+      method: 'POST', headers, body: JSON.stringify({ decision, verificationCode, allowedSpaces: ['create-something'] }),
+    }), harness.env);
+    // Both owners see the same pending snapshot before either can commit.
+    const inbox = harness.inboxes.getInstance(await sha256Hex('micah@createsomething.io'))!;
+    const fetch = inbox.fetch.bind(inbox);
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    let reads = 0;
+    inbox.fetch = async request => {
+      const result = await fetch(request);
+      if (request.url.endsWith('?owner=1')) {
+        if (outcome === 'expire') {
+          harness.advanceTime(LIMITS.PAIRING_REMOTE_TTL_MS + 1);
+          release();
+        } else if (outcome === 'deny') {
+          assert.equal((await decide('deny')).status, 200);
+          release();
+        } else if (++reads === 2) release();
+        await gate;
+      }
+      return result;
+    };
+    if (outcome === 'approve') {
+      const results = await Promise.all([decide('approve'), decide('approve')]);
+      assert.deepEqual(results.map(r => r.status).sort(), [200, 409]);
+    } else {
+      assert.equal((await decide('approve')).status, outcome === 'deny' ? 409 : 410);
+    }
+    const list = await worker.fetch(new Request(root + '/devices', { headers }), harness.env);
+    const { devices } = await list.json() as { devices: { revokedAt?: number }[] };
+    assert.equal(devices.filter(d => !d.revokedAt).length, outcome === 'approve' ? 1 : 0);
+  });
+}

@@ -115,8 +115,9 @@ test('rejects tampered signature and disallowed identity', async () => {
 
   const valid = await issuer.mintJwt(baseClaims(nowSec));
   const parts = valid.split('.');
-  const lastChar = parts[2]!.endsWith('A') ? 'B' : 'A';
-  const tampered = `${parts[0]}.${parts[1]}.${parts[2]!.slice(0, -1)}${lastChar}`;
+  // Change a full data character, avoiding the partial final base64 group.
+  const firstChar = parts[2]!.startsWith('A') ? 'B' : 'A';
+  const tampered = `${parts[0]}.${parts[1]}.${firstChar}${parts[2]!.slice(1)}`;
   const tamperedRes = await verifier.verifyBearerToken(tampered, env);
   assert.equal(tamperedRes.ok, false);
   if (!tamperedRes.ok) {

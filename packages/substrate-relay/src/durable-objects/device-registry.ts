@@ -64,6 +64,7 @@ export interface RemotePairingRecord {
   readonly expiresAt: number;
   readonly decidedAt?: number;
   readonly consumedAt?: number;
+  readonly registrationPending?: boolean;
   readonly approval?: {
     readonly deviceId: string;
     readonly ownerSub: string;
@@ -218,6 +219,14 @@ export class DeviceRegistryDO {
           }
           if (existing.ownerSub !== ownerSub || existing.role !== role) {
             return jsonResponse({ error: 'device_conflict' }, 409);
+          }
+          if (body.createOnly === true) {
+            // Never restore a stale grant over a later owner policy edit.
+            if (existing.ed25519PublicKey !== ed25519PublicKey ||
+                existing.x25519PublicKey !== x25519PublicKey || existing.hostId !== hostId) {
+              return jsonResponse({ error: 'device_conflict' }, 409);
+            }
+            return jsonResponse({ device: existing });
           }
         }
 
@@ -516,9 +525,34 @@ export class PairingInboxDO {
   private readonly state: CfDurableObjectState;
   private readonly nowFn: () => number;
 
-  constructor(state: CfDurableObjectState, _env?: RelayEnv, nowFn: () => number = () => Date.now()) {
+  constructor(state: CfDurableObjectState, private readonly env: RelayEnv, nowFn: () => number = () => Date.now()) {
     this.state = state;
     this.nowFn = nowFn;
+  }
+
+  // Called under the inbox lock. A lost response can be retried by the
+  // authenticated poller using the original immutable device ID and policy.
+  private async registerApproved(rec: RemotePairingRecord): Promise<Response | null> {
+    const approval = rec.approval;
+    if (rec.status !== 'approved' || !approval) throw new Error('missing_approval');
+    const { ownerSub, hostId } = approval;
+    if (hostId) {
+      const relay = this.env.HOST_RELAY.get(this.env.HOST_RELAY.idFromName(hostId));
+      const bound = await relay.fetch('https://relay.internal/internal/bind-host', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ hostId, ownerSub }),
+      });
+      if (!bound.ok) return bound;
+    }
+    const registry = this.env.DEVICE_REGISTRY.get(this.env.DEVICE_REGISTRY.idFromName(ownerSub));
+    const registered = await registry.fetch('https://registry.internal/internal/devices', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ...approval, role: rec.role, label: rec.label, createOnly: true,
+        ed25519PublicKey: rec.ed25519PublicKey, x25519PublicKey: rec.x25519PublicKey,
+      }),
+    });
+    return registered.ok ? null : registered;
   }
 
   private async loadRequests(): Promise<Record<string, RemotePairingRecord>> {
@@ -707,12 +741,18 @@ export class PairingInboxDO {
           return jsonResponse({ status: 'expired' });
         }
 
+        if (rec.registrationPending) {
+          const failure = await this.registerApproved(rec);
+          if (failure) return jsonResponse({ error: 'registration_unavailable' }, 503);
+        }
+
         // Consume approval payload and clear poll hash cleanly on delivery.
         requests[requestId] = {
           ...rec,
           consumedAt: now,
           pollTokenHash: undefined,
           approval: undefined,
+          registrationPending: false,
         };
         await this.saveRequests(requests);
 
@@ -783,6 +823,7 @@ export class PairingInboxDO {
         requests[requestId] = {
           ...rec,
           status: 'approved',
+          registrationPending: true,
           decidedAt: now,
           approval: {
             deviceId,
@@ -793,6 +834,13 @@ export class PairingInboxDO {
             capabilityTier,
           },
         };
+        // Persist the winning decision first. Denial, expiry and competing
+        // approvals can no longer race the cross-object side effects.
+        await this.saveRequests(requests);
+        const committed = requests[requestId]!;
+        const failure = await this.registerApproved(committed);
+        if (failure) return failure;
+        requests[requestId] = { ...committed, registrationPending: false };
         await this.saveRequests(requests);
 
         return jsonResponse({

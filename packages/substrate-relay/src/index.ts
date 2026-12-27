@@ -296,38 +296,7 @@ export function createRelayWorker(deps: RelayWorkerDeps = {}) {
           ? (pendingReq.hostId ?? `host_${randomTokenBase64Url(12)}`)
           : undefined;
 
-        const registerRes = await registry.fetch('https://registry.internal/internal/devices', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            deviceId: mintedDeviceId,
-            ownerSub: identity.sub,
-            role: pendingReq.role,
-            ...(resolvedHostId ? { hostId: resolvedHostId } : {}),
-            label: pendingReq.label,
-            ed25519PublicKey: pendingReq.ed25519PublicKey,
-            x25519PublicKey: pendingReq.x25519PublicKey,
-            allowedSpaces: spacePolicy.value.allowedSpaces,
-            explicitOptInSpaces: spacePolicy.value.explicitOptInSpaces,
-            capabilityTier: body.capabilityTier ?? 'operator',
-          }),
-        });
-        if (!registerRes.ok) {
-          return withSecurityHeaders(registerRes);
-        }
-
-        if (resolvedHostId) {
-          const relay = env.HOST_RELAY.get(env.HOST_RELAY.idFromName(resolvedHostId));
-          const bindRes = await relay.fetch('https://relay.internal/internal/bind-host', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ hostId: resolvedHostId, ownerSub: identity.sub }),
-          });
-          if (!bindRes.ok) {
-            return withSecurityHeaders(bindRes);
-          }
-        }
-
+        // The inbox commits exactly one approval before registering its device.
         const decideRes = await inbox.fetch(
           `https://inbox.internal/internal/requests/${encodeURIComponent(requestId)}/decide`,
           {

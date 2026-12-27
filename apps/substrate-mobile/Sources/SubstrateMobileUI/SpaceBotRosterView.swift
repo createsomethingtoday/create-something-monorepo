@@ -95,6 +95,9 @@ public struct SpaceBotRosterView: View {
         .background(SubstrateTheme.paper)
         .searchable(text: $model.searchQuery, prompt: "Find a bot")
         .navigationTitle("Bots")
+        .sheet(item: $model.conversationBot) { bot in
+            SavedConversationsView(model: model, bot: bot)
+        }
     }
 
     private func botColor(_ status: BotAvailability) -> Color {
@@ -105,5 +108,41 @@ public struct SpaceBotRosterView: View {
         case .failed: SubstrateTheme.danger
         case .idle: SubstrateTheme.offline
         }
+    }
+}
+
+struct SavedConversationsView: View {
+    @Bindable var model: SubstrateAppModel
+    let bot: BotSummary
+
+    var body: some View {
+        NavigationStack {
+            List(model.conversations(for: bot)) { chat in
+                Button {
+                    Task { await model.openChat(chatId: chat.chatId) }
+                } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(chat.title)
+                            .foregroundStyle(.primary)
+                            .lineLimit(nil)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .multilineTextAlignment(.leading)
+                        Text(chat.turnCount == 1 ? "1 message" : "\(chat.turnCount) messages")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    .padding(.vertical, 6)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            .navigationTitle(bot.name)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { model.conversationBot = nil }
+                }
+            }
+        }
+        .frame(minWidth: 280, minHeight: 280)
     }
 }

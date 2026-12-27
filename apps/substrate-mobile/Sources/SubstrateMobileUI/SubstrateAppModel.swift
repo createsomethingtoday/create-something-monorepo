@@ -53,6 +53,11 @@ public final class SubstrateAppModel {
     public var spaces: [SpaceSummary] = []
     public var bots: [BotSummary] = []
     public var chats: [ChatSummary] = []
+    public var conversationBot: BotSummary?
+    public func conversations(for bot: BotSummary) -> [ChatSummary] {
+        chats.filter { $0.botId == bot.botId && $0.spaceId == bot.spaceId }
+    }
+
     public var activeChatId: String = "chat_canon_1"
     public var transcript: [ChatTurn] = []
     public var inboxEntries: [InboxEntry] = []
@@ -397,6 +402,7 @@ public final class SubstrateAppModel {
     }
 
     private func clearRemoteContent() {
+        conversationBot = nil
         spaces = []; bots = []; chats = []; transcript = []; inboxEntries = []; approvals = []
         activeChatId = ""; selectedSpaceId = ""; composerDraft = ""; composerBotId = nil
     }
@@ -554,11 +560,12 @@ public final class SubstrateAppModel {
 
         if isLiveMode, errorBanner != nil { return }
         if !activeChatId.isEmpty {
+            let requestedChat = activeChatId
             let histRes = await dispatch(
                 RPCRequest(method: "chats.history", params: ["chatId": .string(activeChatId)]),
                 context: ctx
             )
-            if let result = histRes.result, let decoded = try? result.decode([ChatTurn].self) {
+            if requestedChat == activeChatId, let result = histRes.result, let decoded = try? result.decode([ChatTurn].self) {
                 transcript = decoded
             }
         }
@@ -595,7 +602,10 @@ public final class SubstrateAppModel {
     public func openBot(botId: String) async {
         guard let bot = bots.first(where: { $0.botId == botId }),
               selectedHost?.policy.allows(spaceId: bot.spaceId) == true else { return }
-        if let chat = chats.first(where: { $0.botId == botId }) {
+        let saved = conversations(for: bot)
+        if saved.count > 1 {
+            conversationBot = bot
+        } else if let chat = saved.first {
             await openChat(chatId: chat.chatId)
         } else if isLiveMode {
             composerBotId = botId
@@ -609,6 +619,9 @@ public final class SubstrateAppModel {
 
     public func openChat(chatId: String) async {
         let revision = connectionRevision
+        conversationBot = nil
+        transcript = []
+        errorBanner = nil
         activeChatId = chatId
         composerBotId = chats.first(where: { $0.chatId == chatId })?.botId
         inboxEntries = inboxEntries.map { entry in
@@ -620,10 +633,10 @@ public final class SubstrateAppModel {
             RPCRequest(method: "chats.history", params: ["chatId": .string(chatId)]),
             context: currentPeerContext()
         )
-        guard !isLiveMode || revision == connectionRevision else { return }
+        guard revision == connectionRevision, activeChatId == chatId else { return }
         if let result = res.result, let decoded = try? result.decode([ChatTurn].self) {
             transcript = decoded
-        } else if let err = res.error {
+        } else if let err = res.error, errorBanner == nil {
             errorBanner = err.message
         }
         selectedTab = .chat

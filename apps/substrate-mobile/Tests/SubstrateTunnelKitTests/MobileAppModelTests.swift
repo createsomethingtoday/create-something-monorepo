@@ -58,3 +58,22 @@ func liveLaunch() async {
     #expect(model.transcript.isEmpty && model.inboxEntries.isEmpty && model.bots.isEmpty)
     #expect(model.selectedTab == .security)
 }
+
+@Test("Bot selection offers every saved chat and failed history clears previous messages")
+@MainActor
+func conversationSelection() async throws {
+    let model = SubstrateAppModel()
+    await model.refreshAll()
+    let first = try #require(model.chats.first)
+    let other = ChatSummary(chatId: "missing", spaceId: first.spaceId, botId: first.botId,
+        title: "Second", turnCount: 1, updatedAt: 1, contextUsageRatio: 0, status: .idle)
+    model.chats.append(other)
+    await model.openBot(botId: first.botId)
+    let bot = try #require(model.conversationBot)
+    #expect(model.conversations(for: bot) == [first, other])
+    await model.openChat(chatId: first.chatId)
+    #expect(!model.transcript.isEmpty && model.conversationBot == nil)
+    await model.openChat(chatId: other.chatId)
+    #expect(model.activeChatId == other.chatId && model.transcript.isEmpty)
+    #expect(model.errorBanner == "chat_not_found")
+}
