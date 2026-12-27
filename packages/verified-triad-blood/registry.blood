@@ -144,12 +144,22 @@ pub fn Registry.open(db_path: str) -> Registry
                     std.Malformed { .. } => continue
                     std.Overflow { .. } => continue
                 }
+                // Legacy rows lack provenance. Use zero for unknown time and a stable fallback ID.
+                let legacy = parts.len() == 3
+                if !legacy && (parts.len() != 5 || parts[3].is_empty()) { continue }
+                let stamp = if legacy { 0 } else {
+                    std.num.parse_u64(parts[4]) catch {
+                        std.Malformed { .. } => continue
+                        std.Overflow { .. } => continue
+                    }
+                }
+                let id = if legacy { make_evidence_id("use", sym, ".", stamp) } else { parts[3].clone() }
                 let ev = UsageEvidence {
-                    id: make_evidence_id("use", sym, ".", now),
+                    id: move id,
                     symbol: sym.clone(),
                     search_path: ".",
                     usage_count: cnt,
-                    computed_at_ns: now,
+                    computed_at_ns: stamp,
                 }
                 reg.usage_cache.insert(sym.clone(), move ev)
             }
@@ -174,7 +184,7 @@ pub fn Registry.save(reg: Registry)
     }
     for key in reg.usage_cache.keys_view() {
         let .Some(ev) = reg.usage_cache.get_view(key) else { continue }
-        out.push("usage|$key|${ev.usage_count}\n")
+        out.push("usage|$key|${ev.usage_count}|${ev.id}|${ev.computed_at_ns}\n")
     }
     std.sys.write_text(reg.db_path, out)?
 }
@@ -241,7 +251,7 @@ pub fn claim_existence(
     reason: str,
 ) -> ClaimResult needs { std.sys.Clock } {
     let .Some(ev) = reg.get_usage(symbol) else {
-        return .Blocked { reason: "No evidence found. Run: vt compute usages" }
+        return .Blocked { reason: "No evidence found. Run: vt record usage <symbol> <count>" }
     }
 
     if ev.meets_minimum(thresholds.min_usages) {
@@ -307,5 +317,35 @@ test "existence claim blocks when usages exist and allows when zero" {
 
         assert claim_existence(reg, thresholds, "activeFn", "unused") is .Blocked { .. }
         assert claim_existence(reg, thresholds, "deadFn", "unused") is .Allowed { .. }
+    }
+}
+
+test "usage receipts retain identity and timestamp across unrelated saves" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        let reg = Registry.open("registry.txt")?
+        reg.store_usage(UsageEvidence {
+            id: "original", symbol: "deadFn", search_path: ".",
+            usage_count: 0, computed_at_ns: 12345,
+        })?
+        let reopened = Registry.open("registry.txt")?
+        reopened.save()?
+        let final_reg = Registry.open("registry.txt")?
+        let .Some(ev) = final_reg.get_usage("deadFn") else { assert false; return }
+        assert ev.id == "original"
+        assert ev.computed_at_ns == 12345
+    }
+}
+
+test "legacy usage rows migrate with unknown time and stable identity" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        std.sys.write_text("legacy.txt", "usage|active|3\n")?
+        let reg = Registry.open("legacy.txt")?
+        let .Some(before) = reg.get_usage("active") else { assert false; return }
+        reg.save()?
+        let reopened = Registry.open("legacy.txt")?
+        let .Some(after) = reopened.get_usage("active") else { assert false; return }
+        assert after.id == before.id
+        assert after.computed_at_ns == 0
+        assert after.usage_count == 3
     }
 }
