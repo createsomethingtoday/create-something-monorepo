@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 import {
@@ -585,4 +587,29 @@ test('operating-bundle CLI check and zoom return clean JSON output', () => {
   );
   assert.equal(zoomOut.level, 'subgraph');
   assert.equal(zoomOut.nodes.length, 4);
+
+  // CLI check must exit non-zero when workflow-compiler cross-check fails even if Blood replay passed.
+  const compilerFailing = loadExample();
+  compilerFailing.workflows['wf:release-promotion'].definition.actions.find(
+    (a) => a.id === 'promote_release'
+  ).receipt.requiredFields = ['correlation_id'];
+  const evalFail = evaluateOperatingBundle(compilerFailing);
+  assert.equal(evalFail.evaluation.verification, 'unverified');
+  assert.equal(evalFail.evaluation.simulation.allPassed, false);
+  assert.ok(evalFail.evaluation.simulation.failedCount > 0);
+  assert.equal(evalFail.evaluation.simulation.workflows[0].compiled, false);
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ob-cli-check-'));
+  try {
+    const tmpBundle = path.join(tmpDir, 'compiler-fail.json');
+    fs.writeFileSync(tmpBundle, JSON.stringify(compilerFailing), 'utf8');
+    const cliFail = spawnSync('node', [cliPath, 'check', tmpBundle], { encoding: 'utf8' });
+    assert.equal(cliFail.status, 1);
+    const parsedFail = JSON.parse(cliFail.stdout);
+    assert.equal(parsedFail.verification, 'unverified');
+    assert.equal(parsedFail.simulation.allPassed, false);
+    assert.ok(parsedFail.simulation.failedCount > 0);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });

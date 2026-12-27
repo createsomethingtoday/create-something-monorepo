@@ -24,7 +24,7 @@ try {
     const file = args[0] ?? defaultBundle;
     const { evaluation } = evaluateOperatingBundle(readJson(file));
     output = evaluation;
-    if (evaluation.simulation.failedCount > 0) process.exitCode = 1;
+    if (!evaluation.simulation.allPassed || evaluation.simulation.failedCount > 0) process.exitCode = 1;
   } else if (command === 'simulate') {
     const file = args[0] ?? defaultBundle;
     const { evaluation } = evaluateOperatingBundle(readJson(file));
@@ -34,7 +34,7 @@ try {
       verification: evaluation.verification,
       simulation: evaluation.simulation
     };
-    if (!evaluation.simulation.allPassed) process.exitCode = 1;
+    if (!evaluation.simulation.allPassed || evaluation.simulation.failedCount > 0) process.exitCode = 1;
   } else if (command === 'plan') {
     if (args.length < 2) throw new Error(usage);
     output = planOperatingBundleChange(readJson(args[0]), readJson(args[1]), {

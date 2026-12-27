@@ -67,6 +67,7 @@ export function evaluateOperatingBundle(input) {
 
   // Cross-check embedded workflows with @createsomething/workflow-compiler.
   const crossCheckErrors = [];
+  const crossCheckByWorkflow = new Map();
   for (const workflowRef of Object.keys(bundle.workflows ?? {}).sort()) {
     const entry = bundle.workflows[workflowRef];
     try {
@@ -75,17 +76,36 @@ export function evaluateOperatingBundle(input) {
         const replayed = replayWorkflow(compiled, entry.cases);
         const summary = createAcceptanceSummary(compiled, replayed.report);
         if (!summary.allExpectationsMatched) {
-          crossCheckErrors.push(`workflow_compiler replay mismatch for "${workflowRef}".`);
+          const msg = `workflow_compiler replay mismatch for "${workflowRef}".`;
+          crossCheckErrors.push(msg);
+          crossCheckByWorkflow.set(workflowRef, msg);
         }
       }
     } catch (error) {
-      crossCheckErrors.push(
-        `workflow_compiler error for "${workflowRef}": ${error instanceof Error ? error.message : String(error)}`
-      );
+      const msg = `workflow_compiler error for "${workflowRef}": ${error instanceof Error ? error.message : String(error)}`;
+      crossCheckErrors.push(msg);
+      crossCheckByWorkflow.set(workflowRef, msg);
     }
   }
 
   if (crossCheckErrors.length > 0) {
+    const workflows = bloodEval.simulation.workflows.map((wf) => {
+      const crossErr = crossCheckByWorkflow.get(wf.workflowRef);
+      if (!crossErr) return wf;
+      return {
+        ...wf,
+        compiled: false,
+        allPassed: false,
+        passedCount: 0,
+        failedCount: Math.max(1, wf.failedCount ?? 0),
+        error: wf.error ? `${wf.error}; ${crossErr}` : crossErr
+      };
+    });
+    const passedCount = workflows.reduce((sum, wf) => sum + (wf.passedCount ?? 0), 0);
+    const failedCount = Math.max(
+      crossCheckErrors.length,
+      workflows.reduce((sum, wf) => sum + (wf.failedCount ?? 0), 0)
+    );
     return {
       bundle,
       evaluation: {
@@ -96,6 +116,9 @@ export function evaluateOperatingBundle(input) {
         ),
         simulation: {
           ...bloodEval.simulation,
+          workflows,
+          passedCount,
+          failedCount,
           allPassed: false
         },
         unresolved: [...new Set([...bloodEval.unresolved, ...crossCheckErrors])].sort()
