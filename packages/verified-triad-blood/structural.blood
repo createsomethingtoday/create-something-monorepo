@@ -1,0 +1,208 @@
+namespace verified_triad
+
+/// Structural fingerprint of source code (parity port of packages/verified-triad-zig/src/structural.zig).
+@derive(std.Eq, std.Show)
+pub struct StructuralFingerprint {
+    pub function_count: u64 = 0,
+    pub control_flow_count: u64 = 0,
+    pub export_count: u64 = 0,
+    pub import_count: u64 = 0,
+    pub class_count: u64 = 0,
+    pub arrow_function_count: u64 = 0,
+    pub return_count: u64 = 0,
+    pub max_brace_depth: u64 = 0,
+    pub line_count: u64 = 0,
+    pub avg_line_length: f64 = 0.0,
+}
+
+/// Result of comparing two structural fingerprints.
+@derive(std.Copy, std.Show)
+pub struct StructuralSimilarity {
+    pub similarity: f64,
+    pub feature_similarity: f64,
+    pub complexity_similarity: f64,
+}
+
+/// Extract structural fingerprint from source code without a full AST parser.
+pub fn extract_fingerprint(content: str) -> StructuralFingerprint {
+    let fp = StructuralFingerprint {}
+    let current_depth: u64 = 0
+    let total_line_length: u64 = 0
+    let line_count: u64 = 0
+
+    let lines = content.split("\n")
+    for raw_line in lines {
+        let trimmed = raw_line.trim()
+        if trimmed.is_empty() { continue }
+
+        line_count += 1
+        total_line_length += trimmed.len()
+
+        // Track brace depth for structural complexity
+        for i in 0..trimmed.len() {
+            let b = trimmed.byte(i)
+            if b == '{' {
+                current_depth += 1
+                if current_depth > fp.max_brace_depth {
+                    fp.max_brace_depth = current_depth
+                }
+            } else if b == '}' {
+                if current_depth > 0 { current_depth -= 1 }
+            }
+        }
+
+        if trimmed.contains("function ") || trimmed.contains("function(") {
+            fp.function_count += 1
+        }
+        if trimmed.contains("=>") {
+            fp.arrow_function_count += 1
+        }
+        if trimmed.starts_with("if ") || trimmed.starts_with("if(") {
+            fp.control_flow_count += 1
+        }
+        if trimmed.starts_with("for ") || trimmed.starts_with("for(") {
+            fp.control_flow_count += 1
+        }
+        if trimmed.starts_with("while ") || trimmed.starts_with("while(") {
+            fp.control_flow_count += 1
+        }
+        if trimmed.starts_with("switch ") || trimmed.starts_with("switch(") {
+            fp.control_flow_count += 1
+        }
+        if trimmed.starts_with("export ") {
+            fp.export_count += 1
+        }
+        if trimmed.starts_with("import ") {
+            fp.import_count += 1
+        }
+        if trimmed.starts_with("class ") || trimmed.contains("interface ") {
+            fp.class_count += 1
+        }
+        if trimmed.starts_with("return ") || trimmed == "return;" {
+            fp.return_count += 1
+        }
+    }
+
+    fp.line_count = line_count
+    if line_count > 0 {
+        fp.avg_line_length = total_line_length.to_f64() / line_count.to_f64()
+    }
+    fp
+}
+
+priv fn abs_diff_u64(a: u64, b: u64) -> u64 {
+    if a > b { a - b } else { b - a }
+}
+
+priv fn cosine_similarity(a: [f64], b: [f64]) -> f64 {
+    let dot: f64 = 0.0
+    let mag_a: f64 = 0.0
+    let mag_b: f64 = 0.0
+
+    let n = if a.len() < b.len() { a.len() } else { b.len() }
+    for i in 0..n {
+        let va = a[i]
+        let vb = b[i]
+        dot += va * vb
+        mag_a += va * va
+        mag_b += vb * vb
+    }
+
+    let mag = std.f64.sqrt(mag_a) * std.f64.sqrt(mag_b)
+    if mag == 0.0 { return 1.0 }
+    dot / mag
+}
+
+/// Compare two structural fingerprints using cosine similarity (70%) and complexity similarity (30%).
+pub fn compare_fingerprints(a: StructuralFingerprint, b: StructuralFingerprint) -> StructuralSimilarity {
+    let features_a: Vec<f64> = [
+        a.function_count.to_f64(),
+        a.control_flow_count.to_f64(),
+        a.export_count.to_f64(),
+        a.import_count.to_f64(),
+        a.class_count.to_f64(),
+        a.arrow_function_count.to_f64(),
+        a.return_count.to_f64(),
+    ]
+    let features_b: Vec<f64> = [
+        b.function_count.to_f64(),
+        b.control_flow_count.to_f64(),
+        b.export_count.to_f64(),
+        b.import_count.to_f64(),
+        b.class_count.to_f64(),
+        b.arrow_function_count.to_f64(),
+        b.return_count.to_f64(),
+    ]
+
+    let feature_sim = cosine_similarity(features_a, features_b)
+
+    let depth_diff = abs_diff_u64(a.max_brace_depth, b.max_brace_depth)
+    let line_diff = abs_diff_u64(a.line_count, b.line_count)
+    let max_lines = if a.line_count > b.line_count { a.line_count } else { b.line_count }
+
+    let complexity_sim: f64 = 1.0
+    if max_lines > 0 {
+        let depth_penalty = depth_diff.to_f64() / 10.0
+        let line_penalty = line_diff.to_f64() / max_lines.to_f64()
+        let raw = 1.0 - depth_penalty - line_penalty
+        complexity_sim = if raw > 0.0 { raw } else { 0.0 }
+    }
+
+    let sim = feature_sim * 0.7 + complexity_sim * 0.3
+    StructuralSimilarity {
+        similarity: sim,
+        feature_similarity: feature_sim,
+        complexity_similarity: complexity_sim,
+    }
+}
+
+test "extract fingerprint detects functions, control flow, and returns" {
+    let code = "function validateEmail(email: string): boolean {\n    const regex = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/;\n    if (!email) {\n        return false;\n    }\n    return regex.test(email);\n}"
+    let fp = extract_fingerprint(code)
+    assert fp.function_count == 1
+    assert fp.control_flow_count == 1
+    assert fp.return_count == 2
+}
+
+test "extract fingerprint detects arrow functions" {
+    let code = "const validate = (x: string) => {\n    return x.length > 0;\n};\nconst transform = (y: number) => y * 2;"
+    let fp = extract_fingerprint(code)
+    assert fp.arrow_function_count == 2
+}
+
+test "extract fingerprint counts nested control flow" {
+    let code = "function process(items: any[]) {\n    for (const item of items) {\n        if (item.valid) {\n            while (item.processing) {\n                // wait\n            }\n        }\n    }\n}"
+    let fp = extract_fingerprint(code)
+    assert fp.control_flow_count == 3
+}
+
+test "compare fingerprints identical and similar vs different" {
+    let code_a = "function validateA(input: string): boolean {\n    if (!input) {\n        return false;\n    }\n    return true;\n}"
+    let code_b = "function validateB(data: string): boolean {\n    if (!data) {\n        return false;\n    }\n    return true;\n}"
+    let code_c = "const config = {\n    name: \"app\",\n    version: \"1.0.0\"\n};\nexport default config;"
+
+    let fp_a = extract_fingerprint(code_a)
+    let fp_b = extract_fingerprint(code_b)
+    let fp_c = extract_fingerprint(code_c)
+
+    let same = compare_fingerprints(fp_a, fp_a)
+    assert std.f64.abs(same.similarity - 1.0) < 0.01
+
+    let similar = compare_fingerprints(fp_a, fp_b)
+    assert similar.similarity > 0.9
+
+    let diff = compare_fingerprints(fp_a, fp_c)
+    assert diff.similarity < 0.5
+}
+
+test "structural similarity is symmetric and bounded" (seed: u64, mut random: std.Tape) {
+    let _ = seed
+    let a = random.ascii(120)
+    let b = random.ascii(120)
+    let fp_a = extract_fingerprint(a)
+    let fp_b = extract_fingerprint(b)
+    let ab = compare_fingerprints(fp_a, fp_b)
+    let ba = compare_fingerprints(fp_b, fp_a)
+    assert std.f64.abs(ab.similarity - ba.similarity) < 0.0001
+    assert ab.similarity >= 0.0 && ab.similarity <= 1.0001
+}

@@ -1,0 +1,311 @@
+namespace verified_triad
+
+/// Evidence types that can ground Subtractive Triad claims.
+@derive(std.Copy, std.Eq, std.Show)
+pub enum EvidenceType {
+    Similarity,
+    Usage,
+    Connectivity,
+}
+
+/// Usage evidence for a symbol (Rams: "Does this earn its existence?").
+@derive(std.Show)
+pub struct UsageEvidence {
+    pub id: str,
+    pub symbol: str,
+    pub search_path: str,
+    pub usage_count: u64,
+    pub computed_at_ns: u64,
+}
+
+pub fn UsageEvidence.meets_minimum(e: UsageEvidence, min: u64) -> bool {
+    e.usage_count >= min
+}
+
+/// Connectivity evidence for a module (Heidegger: "Does this serve the whole?").
+@derive(std.Show)
+pub struct ConnectivityEvidence {
+    pub id: str,
+    pub module_path: str,
+    pub incoming_count: u64,
+    pub outgoing_count: u64,
+    pub is_connected: bool,
+    pub computed_at_ns: u64,
+}
+
+pub fn ConnectivityEvidence.meets_minimum(e: ConnectivityEvidence, min: u64) -> bool {
+    (e.incoming_count + e.outgoing_count) >= min
+}
+
+/// Subtractive Triad claim types.
+@derive(std.Copy, std.Eq, std.Show)
+pub enum ClaimType {
+    DryViolation,
+    NoExistence,
+    Disconnected,
+}
+
+/// Result of attempting an evidence-gated claim.
+@derive(std.Show)
+pub enum ClaimResult {
+    Allowed {
+        claim_id: str,
+        evidence_id: str,
+        claim_type: ClaimType,
+        reason: str,
+    },
+    Blocked {
+        reason: str,
+    },
+}
+
+/// Thresholds for the Subtractive Triad (parity with lib.zig).
+@derive(std.Copy, std.Show)
+pub struct TriadThresholds {
+    pub dry_similarity: f64 = 0.80,
+    pub min_usages: u64 = 1,
+    pub min_connections: u64 = 1,
+}
+
+/// Evidence Registry persisted as pipe-delimited text (parity with registry.zig).
+pub struct Registry {
+    pub db_path: str,
+    pub similarity_cache: Map<str, SimilarityEvidence>,
+    pub usage_cache: Map<str, UsageEvidence>,
+}
+
+/// Order-independent canonical key for a file pair.
+pub fn canonical_pair_key(a: str, b: str) -> str {
+    if a <= b { "$a:$b" } else { "$b:$a" }
+}
+
+/// Format an f64 in [0.0, 1.0] to 4 decimal places (e.g. 0.8500).
+pub fn format_ratio_4(v: f64) -> str {
+    let clamped = std.f64.clamp(v, 0.0, 1.0)
+    let scaled = std.f64.round(clamped * 10000.0).to_u64()
+    let whole = scaled / 10000
+    let frac = scaled % 10000
+    let d1 = (frac / 1000) % 10
+    let d2 = (frac / 100) % 10
+    let d3 = (frac / 10) % 10
+    let d4 = frac % 10
+    "${whole}.${d1}${d2}${d3}${d4}"
+}
+
+/// Format an f64 in [0.0, 1.0] as a percentage with 2 decimals (e.g. 85.25%).
+pub fn format_pct_2(v: f64) -> str {
+    let clamped = std.f64.clamp(v, 0.0, 1.0)
+    let scaled = std.f64.round(clamped * 10000.0).to_u64()
+    let whole = scaled / 100
+    let frac = scaled % 100
+    let d1 = (frac / 10) % 10
+    let d2 = frac % 10
+    "${whole}.${d1}${d2}%"
+}
+
+pub fn Registry.open(db_path: str) -> Registry
+    needs { std.sys.Fs, std.sys.Clock }
+    fails { std.sys.IoError, std.Malformed } {
+    let reg = Registry {
+        db_path: db_path.clone(),
+        similarity_cache: Map.new(),
+        usage_cache: Map.new(),
+    }
+    let exists = std.sys.Fs.exists(db_path) catch { std.sys.IoError { .. } => false }
+    if exists {
+        let text = std.sys.Fs.read_text(db_path)?
+        let now = std.sys.Clock.now()
+        for raw_line in text.split("\n") {
+            let line = raw_line.trim()
+            if line.is_empty() || line.starts_with("#") { continue }
+            let parts = line.split("|")
+            if parts.len() >= 5 && parts[0] == "similarity" {
+                let key = parts[1]
+                let sim = std.num.parse_f64(parts[2]) catch { std.Malformed { .. } => continue }
+                let file_a = parts[3]
+                let file_b = parts[4]
+                let id = if parts.len() >= 6 { parts[5].clone() } else { make_evidence_id("sim", file_a, file_b, now) }
+                let ev = SimilarityEvidence {
+                    id: move id,
+                    file_a: file_a.clone(),
+                    file_b: file_b.clone(),
+                    similarity: sim,
+                    token_overlap: sim,
+                    line_similarity: sim,
+                    structural_similarity: sim,
+                    digest_a: "",
+                    digest_b: "",
+                    computed_at_ns: now,
+                }
+                reg.similarity_cache.insert(key.clone(), move ev)
+            } else if parts.len() >= 3 && parts[0] == "usage" {
+                let sym = parts[1]
+                let cnt = std.num.parse_u64(parts[2]) catch {
+                    std.Malformed { .. } => continue
+                    std.Overflow { .. } => continue
+                }
+                let ev = UsageEvidence {
+                    id: make_evidence_id("use", sym, ".", now),
+                    symbol: sym.clone(),
+                    search_path: ".",
+                    usage_count: cnt,
+                    computed_at_ns: now,
+                }
+                reg.usage_cache.insert(sym.clone(), move ev)
+            }
+        }
+    }
+    reg
+}
+
+pub fn Registry.save(reg: Registry)
+    needs { std.sys.Fs }
+    fails { std.sys.IoError } {
+    let dir = std.path.parent_in(std.path.host_flavor(), reg.db_path) catch { std.NotFound { .. } => "." }
+    if !dir.is_empty() && dir != "." {
+        std.sys.Fs.make_dir_all(dir)?
+    }
+
+    let out = "# Verified Triad Registry\n# Format: type|key|data\n\n"
+    for key in reg.similarity_cache.keys_view() {
+        let .Some(ev) = reg.similarity_cache.get_view(key) else { continue }
+        let sim_s = format_ratio_4(ev.similarity)
+        out.push("similarity|$key|$sim_s|${ev.file_a}|${ev.file_b}|${ev.id}\n")
+    }
+    for key in reg.usage_cache.keys_view() {
+        let .Some(ev) = reg.usage_cache.get_view(key) else { continue }
+        out.push("usage|$key|${ev.usage_count}\n")
+    }
+    std.sys.write_text(reg.db_path, out)?
+}
+
+pub fn Registry.store_similarity(mut reg: Registry, move ev: SimilarityEvidence)
+    needs { std.sys.Fs }
+    fails { std.sys.IoError } {
+    let key = canonical_pair_key(ev.file_a, ev.file_b)
+    reg.similarity_cache.insert(move key, move ev)
+    reg.save()?
+}
+
+pub fn Registry.store_usage(mut reg: Registry, move ev: UsageEvidence)
+    needs { std.sys.Fs }
+    fails { std.sys.IoError } {
+    let key = ev.symbol.clone()
+    reg.usage_cache.insert(move key, move ev)
+    reg.save()?
+}
+
+pub fn Registry.get_similarity(reg: Registry, file_a: str, file_b: str) -> Option<SimilarityEvidence> {
+    let key = canonical_pair_key(file_a, file_b)
+    reg.similarity_cache.lookup(key)
+}
+
+pub fn Registry.get_usage(reg: Registry, symbol: str) -> Option<UsageEvidence> {
+    reg.usage_cache.lookup(symbol)
+}
+
+pub fn Registry.count(reg: Registry) -> u64 {
+    reg.similarity_cache.len() + reg.usage_cache.len()
+}
+
+/// Core Guarantee: DRY violation claims require computed evidence meeting the threshold.
+pub fn claim_dry(
+    reg: Registry,
+    thresholds: TriadThresholds,
+    file_a: str,
+    file_b: str,
+    reason: str,
+) -> ClaimResult needs { std.sys.Clock } {
+    let .Some(ev) = reg.get_similarity(file_a, file_b) else {
+        return .Blocked { reason: "No evidence found. Run: vt compute similarity" }
+    }
+
+    if !ev.meets_threshold(thresholds.dry_similarity) {
+        return .Blocked { reason: "Evidence below threshold" }
+    }
+
+    let claim_id = make_evidence_id("claim", file_a, file_b, std.sys.Clock.now())
+    .Allowed {
+        claim_id: move claim_id,
+        evidence_id: ev.id,
+        claim_type: .DryViolation,
+        reason: reason.clone(),
+    }
+}
+
+/// Core Guarantee: No-existence (Rams) claims require usage evidence showing ZERO usages.
+pub fn claim_existence(
+    reg: Registry,
+    thresholds: TriadThresholds,
+    symbol: str,
+    reason: str,
+) -> ClaimResult needs { std.sys.Clock } {
+    let .Some(ev) = reg.get_usage(symbol) else {
+        return .Blocked { reason: "No evidence found. Run: vt compute usages" }
+    }
+
+    if ev.meets_minimum(thresholds.min_usages) {
+        return .Blocked { reason: "Evidence contradicts claim: symbol has usages" }
+    }
+
+    let claim_id = make_evidence_id("claim", symbol, reason, std.sys.Clock.now())
+    .Allowed {
+        claim_id: move claim_id,
+        evidence_id: ev.id,
+        claim_type: .NoExistence,
+        reason: reason.clone(),
+    }
+}
+
+test "canonical pair key is order-independent" {
+    assert canonical_pair_key("b.ts", "a.ts") == canonical_pair_key("a.ts", "b.ts")
+    assert canonical_pair_key("a.ts", "b.ts") == "a.ts:b.ts"
+}
+
+test "registry persists and reloads on MemFs and enforces claim gating" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        let reg = Registry.open(".vt/registry.txt")?
+        let thresholds = TriadThresholds {}
+
+        // Without evidence -> BLOCKED
+        let blocked = claim_dry(reg, thresholds, "a.ts", "b.ts", "duplicate")
+        assert blocked is .Blocked { .. }
+
+        // Compute and store evidence
+        std.sys.write_text("a.ts", "function validate(x) {\n  if (!x) { return false; }\n  return true;\n}")?
+        std.sys.write_text("b.ts", "function validate(x) {\n  if (!x) { return false; }\n  return true;\n}")?
+        let ev = compute_files("a.ts", "b.ts")?
+        reg.store_similarity(move ev)?
+
+        // Reload fresh registry from MemFs and verify claim ALLOWED in either file order
+        let reloaded = Registry.open(".vt/registry.txt")?
+        assert reloaded.count() == 1
+        let allowed = claim_dry(reloaded, thresholds, "b.ts", "a.ts", "duplicate")
+        assert allowed is .Allowed { .. }
+    }
+}
+
+test "existence claim blocks when usages exist and allows when zero" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        let reg = Registry.open(".vt/registry.txt")?
+        let thresholds = TriadThresholds {}
+
+        reg.store_usage(UsageEvidence {
+            id: "ev-used",
+            symbol: "activeFn",
+            search_path: ".",
+            usage_count: 3,
+            computed_at_ns: 0,
+        })?
+        reg.store_usage(UsageEvidence {
+            id: "ev-unused",
+            symbol: "deadFn",
+            search_path: ".",
+            usage_count: 0,
+            computed_at_ns: 0,
+        })?
+
+        assert claim_existence(reg, thresholds, "activeFn", "unused") is .Blocked { .. }
+        assert claim_existence(reg, thresholds, "deadFn", "unused") is .Allowed { .. }
+    }
+}

@@ -1,0 +1,244 @@
+namespace verified_triad
+
+/// Similarity evidence computed between two files.
+/// Uses deterministic non-cryptographic FNV-1a content digests (avoiding unaudited Blood crypto).
+@derive(std.Show)
+pub struct SimilarityEvidence {
+    pub id: str,
+    pub file_a: str,
+    pub file_b: str,
+    pub similarity: f64,
+    pub token_overlap: f64,
+    pub line_similarity: f64,
+    pub structural_similarity: f64,
+    pub digest_a: str,
+    pub digest_b: str,
+    pub computed_at_ns: u64,
+}
+
+pub fn SimilarityEvidence.meets_threshold(e: SimilarityEvidence, threshold: f64) -> bool {
+    e.similarity >= threshold
+}
+
+priv fn hex_nibble(v: u8) -> u8 {
+    if v < 10 { '0' + v } else { 'a' + (v - 10) }
+}
+
+/// Format a u64 as 16 lowercase hex digits.
+pub fn u64_to_hex(val: u64) -> str {
+    let b = std.bytes.Bytes.with_capacity(16)
+    let shift: u64 = 60
+    for _ in 0..16 {
+        let nib = ((val >> shift) & 15).to_u8()
+        b.push_byte(hex_nibble(nib))
+        if shift >= 4 { shift -= 4 }
+    }
+    b.to_str() ?? "0000000000000000"
+}
+
+/// Deterministic 64-bit FNV-1a non-cryptographic content digest (compliant with ADR zero-unaudited-crypto rule).
+@overflow(wrap)
+pub fn fnv1a_64(content: str) -> u64 {
+    let hash: u64 = 14695981039346656037
+    let prime: u64 = 1099511628211
+    for i in 0..content.len() {
+        hash = hash ^ content.byte(i).to_u64()
+        hash = hash * prime
+    }
+    hash
+}
+
+/// Generate a deterministic evidence ID from pair paths, digests, and monotonic timestamp.
+pub fn make_evidence_id(tag: str, a: str, b: str, ts_ns: u64) -> str {
+    let h1 = fnv1a_64("$tag|$a|$b")
+    let h2 = fnv1a_64("$b|$a|${ts_ns}")
+    let p1 = u64_to_hex(h1)
+    let p2 = u64_to_hex(h2)
+    "ev-${p1[0..8]}-${p1[8..16]}-${p2[0..8]}"
+}
+
+priv fn is_word_byte(c: u8) -> bool {
+    (c >= 'a' && c <= 'z')
+        || (c >= 'A' && c <= 'Z')
+        || (c >= '0' && c <= '9')
+        || c == '_'
+}
+
+/// Extract unique word tokens (length >= 2) into a Set.
+pub fn tokenize(content: str) -> Set<str> {
+    let tokens: Set<str> = Set.new()
+    let start: u64 = 0
+    let in_token = false
+
+    for i in 0..content.len() {
+        let word = is_word_byte(content.byte(i))
+        if word && !in_token {
+            start = i
+            in_token = true
+        } else if !word && in_token {
+            if i - start >= 2 {
+                let _ = tokens.insert(content[start..i].clone())
+            }
+            in_token = false
+        }
+    }
+
+    if in_token && content.len() - start >= 2 {
+        let _ = tokens.insert(content[start..content.len()].clone())
+    }
+    tokens
+}
+
+/// Token-based similarity using Jaccard index (|A ∩ B| / |A ∪ B|).
+pub fn compute_token_similarity(a: str, b: str) -> f64 {
+    let tokens_a = tokenize(a)
+    let tokens_b = tokenize(b)
+
+    if tokens_a.len() == 0 && tokens_b.len() == 0 {
+        return 1.0
+    }
+
+    let intersection: u64 = 0
+    for tok in tokens_a.items_view() {
+        if tokens_b.contains(tok) {
+            intersection += 1
+        }
+    }
+
+    let union_size = tokens_a.len() + tokens_b.len() - intersection
+    if union_size == 0 { return 1.0 }
+    intersection.to_f64() / union_size.to_f64()
+}
+
+/// Line-based similarity matching trimmed non-empty lines (parity with similarity.zig).
+pub fn compute_line_similarity(a: str, b: str) -> f64 {
+    let lines_a: Vec<str> = []
+    for line in a.split("\n") {
+        let t = line.trim()
+        if !t.is_empty() { lines_a.push(move t) }
+    }
+
+    let lines_b: Vec<str> = []
+    let set_b: Set<str> = Set.new()
+    for line in b.split("\n") {
+        let t = line.trim()
+        if !t.is_empty() {
+            let _ = set_b.insert(t.clone())
+            lines_b.push(move t)
+        }
+    }
+
+    if lines_a.len() == 0 && lines_b.len() == 0 {
+        return 1.0
+    }
+
+    let matches: u64 = 0
+    for line_a in lines_a {
+        if set_b.contains(line_a) {
+            matches += 1
+        }
+    }
+
+    let total = if lines_a.len() > lines_b.len() { lines_a.len() } else { lines_b.len() }
+    if total == 0 { return 1.0 }
+    matches.to_f64() / total.to_f64()
+}
+
+/// Compute similarity evidence from already-loaded SourceDocs.
+/// Weights match verified-triad-zig: Structural 40%, Line 35%, Token 25%.
+pub fn compute_from_docs(
+    doc_a: SourceDoc,
+    doc_b: SourceDoc,
+    computed_at_ns: u64,
+) -> SimilarityEvidence {
+    let digest_a = u64_to_hex(fnv1a_64(doc_a.content))
+    let digest_b = u64_to_hex(fnv1a_64(doc_b.content))
+    let id = make_evidence_id("sim", doc_a.path, doc_b.path, computed_at_ns)
+
+    if digest_a == digest_b && doc_a.content == doc_b.content {
+        return SimilarityEvidence {
+            id: move id,
+            file_a: doc_a.path.clone(),
+            file_b: doc_b.path.clone(),
+            similarity: 1.0,
+            token_overlap: 1.0,
+            line_similarity: 1.0,
+            structural_similarity: 1.0,
+            digest_a: move digest_a,
+            digest_b: move digest_b,
+            computed_at_ns: computed_at_ns,
+        }
+    }
+
+    let token_sim = compute_token_similarity(doc_a.content, doc_b.content)
+    let line_sim = compute_line_similarity(doc_a.content, doc_b.content)
+    let fp_a = extract_fingerprint(doc_a.content)
+    let fp_b = extract_fingerprint(doc_b.content)
+    let struct_sim = compare_fingerprints(fp_a, fp_b).similarity
+
+    let overall = (struct_sim * 0.40) + (line_sim * 0.35) + (token_sim * 0.25)
+
+    SimilarityEvidence {
+        id: move id,
+        file_a: doc_a.path.clone(),
+        file_b: doc_b.path.clone(),
+        similarity: overall,
+        token_overlap: token_sim,
+        line_similarity: line_sim,
+        structural_similarity: struct_sim,
+        digest_a: move digest_a,
+        digest_b: move digest_b,
+        computed_at_ns: computed_at_ns,
+    }
+}
+
+/// Compute similarity between two files via typed Fs & Clock effects.
+pub fn compute_files(path_a: str, path_b: str) -> SimilarityEvidence
+    needs { std.sys.Fs, std.sys.Clock }
+    fails { std.sys.IoError, std.Malformed } {
+    let content_a = std.sys.Fs.read_text(path_a)?
+    let content_b = std.sys.Fs.read_text(path_b)?
+    let now = std.sys.Clock.now()
+    compute_from_docs(
+        SourceDoc { path: path_a.clone(), content: move content_a },
+        SourceDoc { path: path_b.clone(), content: move content_b },
+        now,
+    )
+}
+
+test "tokenize extracts identifiers of length >= 2" {
+    let tokens = tokenize("function validateEmail(email) { return true; }")
+    assert tokens.contains("function")
+    assert tokens.contains("validateEmail")
+    assert tokens.contains("email")
+    assert tokens.contains("return")
+    assert tokens.contains("true")
+}
+
+test "token and line similarity match Zig parity expectations" {
+    assert std.f64.abs(compute_token_similarity("hello world", "hello world") - 1.0) < 0.01
+    assert compute_token_similarity("hello world", "goodbye universe") < 0.5
+    let lines = "line one\nline two\nline three"
+    assert std.f64.abs(compute_line_similarity(lines, lines) - 1.0) < 0.01
+}
+
+test "compute_files runs deterministically on MemFs and Fixed Clock" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        std.sys.write_text("a.ts", "function validate(x) {\n  if (!x) { return false; }\n  return true;\n}")?
+        std.sys.write_text("b.ts", "function validate(x) {\n  if (!x) { return false; }\n  return true;\n}")?
+        let ev = compute_files("a.ts", "b.ts")?
+        assert std.f64.abs(ev.similarity - 1.0) < 0.001
+        assert ev.meets_threshold(0.80)
+        assert ev.computed_at_ns == 0
+    }
+}
+
+test "token similarity is symmetric and in [0, 1]" (seed: u64, mut random: std.Tape) {
+    let _ = seed
+    let a = random.ascii(80)
+    let b = random.ascii(80)
+    let ab = compute_token_similarity(a, b)
+    let ba = compute_token_similarity(b, a)
+    assert std.f64.abs(ab - ba) < 0.0001
+    assert ab >= 0.0 && ab <= 1.0001
+}
