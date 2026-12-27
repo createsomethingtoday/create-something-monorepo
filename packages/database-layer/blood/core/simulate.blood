@@ -111,18 +111,30 @@ fn json_str_list(v: std.json.Value, key: str) -> Vec<str> {
 fn find_transition_target(def: std.json.Value, initial_state: str, action_id: str) -> Option<str> {
     let .Some(arr) = def.get_view("transitions") else { return .None }
     if !arr.is_array() { return .None }
+    let enters = false
+    let best_edge_id: Option<str> = .None
+    let best_to: Option<str> = .None
     for i in 0u64..arr.len() {
         if arr.at_view(i) is .Some(item) {
             let from_s = if item.get_view("from") is .Some(fv) { fv.as_str() ?? "" } else { "" }
             let act_s = if item.get_view("actionId") is .Some(av) { av.as_str() ?? "" } else { "" }
-            if from_s == initial_state && act_s == action_id {
-                if item.get_view("to") is .Some(tv) {
-                    if tv.as_str() is .Some(to_s) { return .Some(move to_s) }
+            if act_s != action_id { continue }
+            if from_s == initial_state { enters = true }
+            let tid = if item.get_view("id") is .Some(iv) { iv.as_str() ?? "" } else { "" }
+            if item.get_view("to") is .Some(tv) {
+                if tv.as_str() is .Some(to_s) {
+                    let edge_id = "transition:${tid}:state"
+                    let take = if best_edge_id is .Some(cur) { edge_id < cur } else { true }
+                    if take {
+                        best_edge_id = .Some(move edge_id)
+                        best_to = .Some(move to_s)
+                    }
                 }
             }
         }
     }
-    .None
+    if !enters { return .None }
+    best_to
 }
 
 fn req_wf_str(v: std.json.Value, key: str) -> Option<str> {

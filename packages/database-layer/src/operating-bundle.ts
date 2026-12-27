@@ -2171,18 +2171,32 @@ export function simulateOperatingBundleWorkflowsBrowser(
           observedOutcome = 'approval_required';
           reasonCode = 'APPROVAL_REQUIRED';
         } else {
-          const transition = transitionsRaw.find((entry) => {
-            if (!entry || typeof entry !== 'object') return false;
+          // Match @createsomething/workflow-compiler/src/replay.ts#transitionTarget:
+          // verify an entering transition exists for (initialState, actionId), then select the
+          // first exiting transition edge for actionId in ID-sorted order.
+          let entersAction = false;
+          let bestEdgeId: string | undefined;
+          let bestTarget: string | undefined;
+          for (const entry of transitionsRaw) {
+            if (!entry || typeof entry !== 'object') continue;
             const t = entry as Record<string, unknown>;
-            return t.from === initialState && t.actionId === actionId && typeof t.to === 'string';
-          }) as { to?: string } | undefined;
-          if (!transition?.to) {
+            if (t.actionId !== actionId) continue;
+            if (t.from === initialState) entersAction = true;
+            if (typeof t.to === 'string') {
+              const edgeId = `transition:${typeof t.id === 'string' ? t.id : ''}:state`;
+              if (bestEdgeId === undefined || edgeId.localeCompare(bestEdgeId) < 0) {
+                bestEdgeId = edgeId;
+                bestTarget = t.to;
+              }
+            }
+          }
+          if (!entersAction || !bestTarget) {
             observedOutcome = 'blocked';
             reasonCode = 'INVALID_TRANSITION';
           } else {
             observedOutcome = 'pass';
             reasonCode = 'ACTION_ALLOWED';
-            stateAfter = transition.to;
+            stateAfter = bestTarget;
           }
         }
 

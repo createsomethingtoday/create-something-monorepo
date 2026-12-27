@@ -10,7 +10,8 @@ import {
   operatingBundleToOntologyModules,
   parseOperatingBundle,
   planOperatingBundleChangeBrowser,
-  resolveOperatingBundleZoom
+  resolveOperatingBundleZoom,
+  simulateOperatingBundleWorkflowsBrowser
 } from '../dist/operating-bundle.js';
 import {
   initOperatingBundleBloodWasmSync,
@@ -538,6 +539,29 @@ test('Blood Wasm fail-closed error codes, zoom, and Atlas/Draw projections match
   assert.equal(prefTsZoom.level, 'workflow');
   assert.equal(prefTsZoom.refId, 'wf:release-promotion');
   assert.equal(prefTsZoom.verification, 'simulated');
+
+  // Shared action across multiple transitions matches workflow-compiler ID-sorted transitionTarget.
+  const reusedActionBundle = loadExample();
+  const reusedWf = reusedActionBundle.workflows['wf:release-promotion'];
+  reusedWf.definition.transitions.push({
+    id: 'aaa-second-verify',
+    from: 'production',
+    to: 'candidate',
+    actionId: 'verify_release'
+  });
+  reusedWf.cases.cases[0].expectedState = 'candidate';
+  const reusedCompiled = compileWorkflowDefinition(reusedWf.definition);
+  const reusedCompilerReplay = replayWorkflow(reusedCompiled, reusedWf.cases);
+  assert.equal(reusedCompilerReplay.report.allExpectationsMatched, true);
+  const reusedWasmEval = bloodEvaluateOperatingBundle(reusedActionBundle);
+  assert.equal(reusedWasmEval.verification, 'simulated');
+  assert.equal(reusedWasmEval.simulation.allPassed, true);
+  assert.equal(reusedWasmEval.simulation.passedCount, 3);
+  const reusedTsSim = simulateOperatingBundleWorkflowsBrowser(
+    parseOperatingBundle(reusedActionBundle)
+  );
+  assert.equal(reusedTsSim.allPassed, true);
+  assert.equal(reusedTsSim.passedCount, 3);
 
   // Blood Wasm propagates bound inner output changes back to owning wrapper and external protected consumer.
   const withConsumer = loadExample();
