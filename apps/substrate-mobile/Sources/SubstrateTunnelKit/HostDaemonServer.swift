@@ -147,7 +147,49 @@ public actor HostRpcDispatcher {
     private var approvals: [ApprovalTicket]
     private var cancelledChats: Set<String> = []
 
+    private let history: (any LiveHistoryStore)?
+    private let archiveCounts: [String: Int]
+
     public init(seed: HostBackendSeed = .sample(), initialLeaseEpoch: Int = 1, executor: (any LiveBotExecutor)? = nil) {
+        self.init(seed: seed, initialLeaseEpoch: initialLeaseEpoch, executor: executor, store: nil, restored: [])
+    }
+
+    public init(seed: HostBackendSeed, initialLeaseEpoch: Int = 1, executor: any LiveBotExecutor,
+                history: any LiveHistoryStore) throws {
+        let restored = try history.load()
+        let byID = Dictionary(grouping: seed.chats, by: \.chatId)
+        // Never merge or overwrite a record if a roster now assigns its ID elsewhere.
+        for record in restored {
+            let chat = record.chat
+            if let matches = byID[chat.chatId] {
+                guard matches.count == 1, matches[0].botId == chat.botId,
+                      matches[0].spaceId == chat.spaceId else { throw LiveHistoryError.conflictingChat }
+            }
+        }
+        self.init(seed: seed, initialLeaseEpoch: initialLeaseEpoch, executor: executor,
+                  store: history, restored: restored)
+    }
+
+    private init(seed: HostBackendSeed, initialLeaseEpoch: Int, executor: (any LiveBotExecutor)?,
+                 store: (any LiveHistoryStore)?, restored: [LiveConversation]) {
+        self.history = store
+        self.archiveCounts = seed.transcripts.mapValues(\.count)
+        var summaries = seed.chats
+        var merged = seed.transcripts
+        for record in restored.sorted(by: { $0.chat.updatedAt > $1.chat.updatedAt }) {
+            let chat = record.chat
+            guard chat.spaceId == "create-something",
+                  seed.bots.contains(where: { $0.botId == chat.botId && $0.spaceId == chat.spaceId }),
+                  let last = record.turns.last else { continue }
+            let index = summaries.firstIndex { $0.chatId == chat.chatId }
+            merged[chat.chatId, default: []].append(contentsOf: record.turns)
+            // An interrupted prompt remains visible but has no executor after restart.
+            let summary = ChatSummary(chatId: chat.chatId, spaceId: chat.spaceId, botId: chat.botId,
+                title: index.map { summaries[$0].title } ?? chat.title,
+                turnCount: merged[chat.chatId]?.count ?? 0, updatedAt: chat.updatedAt,
+                contextUsageRatio: chat.contextUsageRatio, status: last.role == .assistant ? .replied : .idle)
+            if let index { summaries[index] = summary } else { summaries.append(summary) }
+        }
         self.executor = executor
         self.hostId = seed.hostId
         self.hostLabel = seed.hostLabel
@@ -155,8 +197,8 @@ public actor HostRpcDispatcher {
         self.leaseEpoch = initialLeaseEpoch
         self.spaces = seed.spaces
         self.bots = seed.bots
-        self.chats = seed.chats
-        self.transcripts = seed.transcripts
+        self.chats = summaries
+        self.transcripts = merged
         self.inbox = seed.inbox
         self.approvals = seed.approvals
     }
@@ -242,7 +284,28 @@ public actor HostRpcDispatcher {
                     return RPCResponse(id: request.id, error: RPCError(code: -32003, message: "space_denied:\(chat.spaceId)"))
                 }
                 let turns = transcripts[chatId] ?? []
-                if !context.isLocalTrusted {
+                if history != nil && !context.isLocalTrusted {
+                    // Reserve room for the JSON-RPC envelope and base64 expansion. The
+                    // notice is presentation-only and never enters the bot's context.
+                    var remaining = 180 * 1024
+                    var start = turns.endIndex
+                    let encoder = JSONEncoder()
+                    for turn in turns.reversed() {
+                        guard turn.markdown.utf8.count <= remaining else { break }
+                        remaining -= try encoder.encode(turn).count + 1
+                        guard remaining >= 0 else { break }
+                        start -= 1
+                    }
+                    if start > 0 {
+                        guard start < turns.endIndex else {
+                            return RPCResponse(id: request.id, error: RPCError(code: -32013, message: "response_too_large"))
+                        }
+                        let notice = ChatTurn(id: "history-window-\(start)", role: .system,
+                            markdown: "Showing recent messages. Earlier messages are stored on the Mac.",
+                            createdAt: turns[start].createdAt)
+                        return RPCResponse(id: request.id, result: try JSONValue.fromEncodable([notice] + turns[start...]))
+                    }
+                } else if !context.isLocalTrusted {
                     // Bound work before converting a large archive to a JSON value.
                     var remaining = 192 * 1024
                     for turn in turns {
@@ -454,6 +517,12 @@ public actor HostRpcDispatcher {
             contextUsageRatio: old.contextUsageRatio, status: status)
     }
 
+    private func persist(_ chatId: String) throws {
+        guard let history, let chat = chats.first(where: { $0.chatId == chatId }) else { return }
+        let liveTurns = (transcripts[chatId] ?? []).dropFirst(archiveCounts[chatId] ?? 0)
+        try history.save(LiveConversation(chat: chat, turns: Array(liveTurns)))
+    }
+
     private func sendLive(_ request: RPCRequest, context: PeerAccessContext,
                           executor: any LiveBotExecutor, spaceId: String, botId: String,
                           chatId: String, text: String) async -> RPCResponse {
@@ -477,13 +546,26 @@ public actor HostRpcDispatcher {
             return RPCResponse(id: request.id, error: RPCError(code: -32010, message: "chat_busy"))
         }
         let now = Int64(Date().timeIntervalSince1970 * 1000)
-        if !chats.contains(where: { $0.chatId == chatId }) {
+        let prior = chats.first { $0.chatId == chatId }
+        if prior == nil {
             chats.append(ChatSummary(chatId: chatId, spaceId: spaceId, botId: botId,
                 title: String(text.prefix(64)), turnCount: 0, updatedAt: now,
                 contextUsageRatio: 0, status: .working))
         }
         transcripts[chatId, default: []].append(ChatTurn(role: .user, markdown: text, createdAt: now))
         updateChat(chatId, status: .working)
+        do {
+            try persist(chatId)
+        } catch {
+            transcripts[chatId]?.removeLast()
+            if let prior, let index = chats.firstIndex(where: { $0.chatId == chatId }) {
+                chats[index] = prior
+            } else {
+                chats.removeAll { $0.chatId == chatId }
+                transcripts.removeValue(forKey: chatId)
+            }
+            return RPCResponse(id: request.id, error: RPCError(code: -32014, message: "history_write_failed"))
+        }
         let turns = transcripts[chatId] ?? []
         let token = UUID()
         let task = Task { try await executor.reply(botId: botId, turns: turns) }
@@ -503,6 +585,13 @@ public actor HostRpcDispatcher {
             transcripts[chatId, default: []].append(turn)
             activeReplies.removeValue(forKey: chatId)
             updateChat(chatId, status: .replied)
+            do {
+                try persist(chatId)
+            } catch {
+                transcripts[chatId]?.removeLast()
+                updateChat(chatId, status: .idle)
+                return RPCResponse(id: request.id, error: RPCError(code: -32014, message: "reply_not_saved"))
+            }
             return RPCResponse(id: request.id, result: try JSONValue.fromEncodable(turn))
         } catch {
             if activeReplies[chatId]?.token == token {

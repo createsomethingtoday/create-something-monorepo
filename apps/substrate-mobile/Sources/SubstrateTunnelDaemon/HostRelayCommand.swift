@@ -7,6 +7,7 @@ enum HostRelayCommandError: Error, CustomStringConvertible {
     case invalidArguments
     case unverifiedRoster
     case invalidIdentityInput
+    case historyUnavailable
     case connectionEnded
 
     var description: String {
@@ -14,6 +15,7 @@ enum HostRelayCommandError: Error, CustomStringConvertible {
         case .invalidArguments: "invalid_arguments: require --host-id, --roster-dir, and exactly one of --device-id or --pair-stdin"
         case .unverifiedRoster: "roster_requires_matching_nonempty_library_sha256"
         case .invalidIdentityInput: "expected_one_identity_jwt_line_on_stdin"
+        case .historyUnavailable: "history_unavailable: check permissions, host key, existing writer and encrypted records"
         case .connectionEnded: "relay_disconnected; restart explicitly to reconnect"
         }
     }
@@ -171,7 +173,24 @@ func serveRelay(arguments: [String]) async throws {
         guard let registeredId = options.deviceId else { throw HostRelayCommandError.invalidArguments }
         deviceId = registeredId
     }
+    // Load before advancing the lease. A locked or unreadable store must not
+    // replace the active host or silently start a new, empty conversation.
+    let dispatcher: HostRpcDispatcher
+    if let executor {
+        do {
+            let support = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                                      appropriateFor: nil, create: true)
+            let history = try EncryptedHistory(directory: support.appending(path: "Substrate Mobile/History"),
+                                               hostId: options.hostId, deviceId: deviceId, keys: keys)
+            dispatcher = try HostRpcDispatcher(seed: seed, executor: executor, history: history)
+        } catch {
+            throw HostRelayCommandError.historyUnavailable
+        }
+    } else {
+        dispatcher = HostRpcDispatcher(seed: seed)
+    }
     let epoch = try await keyStore.incrementLeaseEpoch(hostId: options.hostId)
+    await dispatcher.updateLeaseEpoch(epoch)
     var url = URLComponents(url: RelayConstants.defaultRelayURL, resolvingAgainstBaseURL: false)!
     url.path = "/v1/hosts/\(options.hostId)/ws"
     url.queryItems = [URLQueryItem(name: "role", value: "host")]
@@ -179,11 +198,11 @@ func serveRelay(arguments: [String]) async throws {
     let connection = ScopedHostConnection(upstream: URLSessionWebSocketConnection(url: endpoint), liveBots: options.liveBots)
     let bridge = RelayHostBridge(
         connection: connection, hostId: options.hostId, deviceId: deviceId, keys: keys,
-        leaseEpoch: epoch, dispatcher: HostRpcDispatcher(seed: seed, initialLeaseEpoch: epoch, executor: executor)
+        leaseEpoch: epoch, dispatcher: dispatcher
     )
     do {
         try await bridge.authenticate()
-        let mode = options.liveBots ? "live Codex chat for operators, in-memory history" : "read-only snapshot"
+        let mode = options.liveBots ? "live Codex chat for operators, encrypted local history" : "read-only snapshot"
         FileHandle.standardError.write(Data("Relay authenticated: \(mode). Approvals and handoff disabled.\n".utf8))
         let heartbeat = Task {
             while !Task.isCancelled {
