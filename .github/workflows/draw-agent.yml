@@ -4,6 +4,7 @@ on:
     paths:
       [
         'packages/mapping-canvas/**',
+        'packages/database-layer/**',
         'packages/canon/**',
         'packages/agency/canon-overlay/**',
         'apps/draw-native/scripts/**',
@@ -16,6 +17,7 @@ on:
     paths:
       [
         'packages/mapping-canvas/**',
+        'packages/database-layer/**',
         'packages/canon/**',
         'packages/agency/canon-overlay/**',
         'apps/draw-native/scripts/**',
@@ -49,6 +51,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @create-something/canon package
+      - run: pnpm --filter @create-something/database-layer build
       - run: pnpm --filter @create-something/mapping-canvas check
       - run: pnpm --filter @create-something/mapping-canvas test
       - run: pnpm --filter @create-something/mapping-canvas build

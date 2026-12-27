@@ -1,0 +1,6 @@
+Package {
+    name: "operating_bundle_cli"
+    version: "0.1.0"
+    entry: "operating_bundle_cli.main"
+    deps: [Dep { name: "operating_bundle_core", source: .Path { path: "../core" } }]
+}

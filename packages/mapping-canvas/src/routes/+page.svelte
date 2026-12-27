@@ -13,6 +13,17 @@
   import { createConnectorResolver, connectorHeadPoints, connectorHeadScale } from '$lib/connector-geometry';
   import { arrowHeadPoints } from '$lib/arrow-geometry';
   import WorkbenchPanel from '$lib/WorkbenchPanel.svelte';
+  import OperatingBundlePanel from '$lib/OperatingBundlePanel.svelte';
+  import {
+    RELEASE_PROMOTION_EXAMPLE_BUNDLE,
+    evaluateDrawOperatingBundle,
+    isOperatingBundleJson,
+    operatingBundleDrawNodeId,
+    projectBundleToDrawDocument,
+    warmDrawOperatingBundleBloodWasm,
+    type DrawOperatingBundleEvaluation
+  } from '$lib/operating-bundle';
+  import type { OperatingBundleV1 } from '@create-something/database-layer/operating-bundle';
   import { compileEdits, clipboardObjects, transformRoots, editBounds, visualBounds, assertLockedLayersPreserved, descendants, visibleObjects, isLayerLocked, type EditCommand } from '$lib/editing';
   import { onMount } from 'svelte';
   import { loadDocument, saveDocument } from '$lib/persistence';
@@ -84,6 +95,15 @@
   let nativeSession = $state<NativeSessionStatus>({});
   const hostBatches = new NativeHostBatches();
   let sidebarCollapsed = $state(false);
+  let bundlePanelOpen = $state(false);
+  let bundleJson = $state('');
+  let bundleError = $state<string | null>(null);
+  let activeOperatingBundle = $state<OperatingBundleV1 | null>(null);
+  let operatingBundleBaseline = $state<OperatingBundleV1 | null>(null);
+  let operatingBundleZoomPath = $state<string[]>([]);
+  let operatingBundleResult = $state<DrawOperatingBundleEvaluation | null>(null);
+  let appliedOperatingBundle = $state<OperatingBundleV1 | null>(null);
+  let appliedOperatingBundleDocId = $state<string | null>(null);
   let shortcutsDialog: HTMLDialogElement;
   let importErrorDialog: HTMLDialogElement;
   let drawingColor = $state<DrawingColor>(DEFAULT_DRAWING_COLOR);
@@ -167,6 +187,7 @@
     try { const savedColor = localStorage.getItem(DRAWING_COLOR_PREFERENCE); if (isDrawingColor(savedColor)) drawingColor = savedColor; } catch { /* Preference persistence is optional. */ }
     try { sidebarCollapsed = localStorage.getItem(TOOL_SIDEBAR_PREFERENCE) === 'true'; } catch { /* Preference persistence is optional. */ }
     restoreManagedShare(history.present.id);
+    void warmDrawOperatingBundleBloodWasm();
     void initializeSession().then(async()=>{projects=await loadProjects();});
     connectionTools = createDrawWebMcpTools({
       getState: agentState,
@@ -187,7 +208,35 @@
       shareStatus: () => { const managed = currentManagedShare(); return managed ? { shareId: managed.shareId, url: new URL(managed.url, location.origin).href, revision: managed.revision, expiresAt: managed.expiresAt } : null; },
       publishSnapshot: publishSnapshotForAgent,
       updateSnapshot: updateSnapshotForAgent,
-      revokeSnapshot: revokeSnapshotForAgent
+      revokeSnapshot: revokeSnapshotForAgent,
+      getOperatingBundleState: () => ({
+        bundle: activeOperatingBundle,
+        baseline: operatingBundleBaseline,
+        zoomPath: operatingBundleZoomPath,
+        appliedDocumentId:
+          appliedOperatingBundle !== null && appliedOperatingBundle === activeOperatingBundle
+            ? appliedOperatingBundleDocId
+            : null
+      }),
+      setOperatingBundleState: (next) => {
+        const bundleChanged =
+          next.bundle !== activeOperatingBundle ||
+          next.baseline !== operatingBundleBaseline ||
+          JSON.stringify(next.zoomPath) !== JSON.stringify(operatingBundleZoomPath);
+        activeOperatingBundle = next.bundle;
+        operatingBundleBaseline = next.baseline;
+        operatingBundleZoomPath = next.zoomPath;
+        appliedOperatingBundleDocId = next.appliedDocumentId ?? null;
+        appliedOperatingBundle = next.appliedDocumentId ? next.bundle : null;
+        if (!next.bundle) {
+          operatingBundleResult = null;
+          bundleError = null;
+        } else if (bundleChanged || !operatingBundleResult) {
+          bundleJson = JSON.stringify(next.bundle, null, 2);
+          operatingBundleResult = evaluateDrawOperatingBundle(next.bundle, { baseline: next.baseline, zoomPath: next.zoomPath });
+          bundleError = null;
+        }
+      }
     });
     if (!nativeShell && new URLSearchParams(window.location.search).get('registryPilot') === '1') {
       connectionTools = [...connectionTools, ...createRegistryPilotTools(connectionTools, () => document, persistCurrentDocument)];
@@ -629,6 +678,7 @@
       selectedIds = [];
       await writeCanvasDocument(next);
       restoreManagedShareAfterReplacement(managed, previous, next);
+      clearOperatingBundleState();
     });
   }
 
@@ -1344,14 +1394,116 @@
     context.restore(); const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png')); if (!blob) throw new Error('PNG export failed'); download(blob, 'image/png', 'png'); status = 'Viewport PNG exported';
   }
   function canImportCanvas() { return ready && nativeRole !== 'companion' && !sharing && !replacingDocument && !agentMutationActive && !hostBatches.isRecovering && !drawing && !transformGesture && !pinch && !pendingTouchAction && !resizingGroupId && !resizeOrigin && !movingObjectId && !dragOrigin && !wheelTimer && !noteInput.hasPending(); }
+  function clearOperatingBundleState() {
+    activeOperatingBundle = null;
+    operatingBundleBaseline = null;
+    operatingBundleZoomPath = [];
+    operatingBundleResult = null;
+    appliedOperatingBundle = null;
+    appliedOperatingBundleDocId = null;
+    bundleError = null;
+  }
+  async function commitProjectedBundle(
+    projected: CanvasDocument,
+    options: { preserveDocumentId?: boolean; bundle?: OperatingBundleV1 | null } = {}
+  ) {
+    await coordinateDocumentReplacement(async () => {
+      const previous = history.present, managed = currentManagedShare();
+      const keepId = (Boolean(options.preserveDocumentId) && appliedOperatingBundleDocId === previous.id) || projected.id === previous.id;
+      const next = keepId ? { ...projected, id: previous.id, updatedAt: mintReplacementTimestamp(previous.updatedAt) } : { ...projected, id: crypto.randomUUID(), updatedAt: new Date().toISOString() };
+      const committed = await commitHostReplacement(() => next, (value) => value, (value) => history = { past: [], present: value, future: [] }, 'import');
+      appliedOperatingBundleDocId = committed.id;
+      appliedOperatingBundle = options.bundle ?? activeOperatingBundle;
+      selectedIds = [];
+      if (nativeRole === 'web') await writeCanvasDocument(committed); else queueSave(committed);
+      restoreManagedShareAfterReplacement(managed, previous, committed);
+      status = 'Operating bundle projected · review_only';
+    });
+  }
+  async function loadOperatingBundleText(rawText: string, options: { apply?: boolean; setBaseline?: boolean; zoomPath?: string[] } = {}) {
+    bundleJson = rawText;
+    bundleError = null;
+    try {
+      const raw = JSON.parse(rawText) as unknown;
+      const setBaseline = options.setBaseline ?? !operatingBundleBaseline;
+      const baseline = setBaseline ? null : operatingBundleBaseline;
+      const zoomPath = options.zoomPath ?? operatingBundleZoomPath;
+      const evaluated = evaluateDrawOperatingBundle(raw, { baseline, zoomPath });
+      activeOperatingBundle = evaluated.bundle;
+      if (setBaseline) operatingBundleBaseline = evaluated.bundle;
+      operatingBundleZoomPath = evaluated.zoom.path;
+      operatingBundleResult = evaluated;
+      bundlePanelOpen = true;
+      if (options.apply) {
+        const preserveDocumentId = appliedOperatingBundleDocId !== null && appliedOperatingBundleDocId === history.present.id;
+        const projected = projectBundleToDrawDocument(evaluated.bundle, {
+          zoomPath: evaluated.zoom.path,
+          evaluation: evaluated.evaluation,
+          plan: evaluated.plan,
+          baseline,
+          ...(preserveDocumentId ? { documentId: history.present.id } : {})
+        });
+        await commitProjectedBundle(projected, { preserveDocumentId, bundle: evaluated.bundle });
+      } else {
+        status = `Operating bundle evaluated · ${evaluated.evaluation.verification} · review_only`;
+      }
+    } catch (error) {
+      bundleError = error instanceof Error ? error.message : 'Operating bundle validation failed';
+      status = bundleError;
+    }
+  }
+  async function zoomOperatingBundle(zoomPath: string[]) {
+    if (!activeOperatingBundle) return;
+    try {
+      const evaluated = evaluateDrawOperatingBundle(activeOperatingBundle, { baseline: operatingBundleBaseline, zoomPath });
+      operatingBundleZoomPath = evaluated.zoom.path;
+      operatingBundleResult = evaluated;
+      bundleError = null;
+      const isAppliedToCurrentDoc =
+        appliedOperatingBundle !== null &&
+        appliedOperatingBundle === activeOperatingBundle &&
+        appliedOperatingBundleDocId !== null &&
+        appliedOperatingBundleDocId === history.present.id;
+      if (isAppliedToCurrentDoc) {
+        const projected = projectBundleToDrawDocument(evaluated.bundle, {
+          zoomPath: evaluated.zoom.path,
+          evaluation: evaluated.evaluation,
+          plan: evaluated.plan,
+          baseline: operatingBundleBaseline,
+          documentId: history.present.id
+        });
+        await commitProjectedBundle(projected, { preserveDocumentId: true, bundle: activeOperatingBundle });
+      } else {
+        status = `Previewing ${evaluated.zoom.title} (${evaluated.zoom.level}) · click Apply to canvas to project`;
+      }
+    } catch (error) {
+      bundleError = error instanceof Error ? error.message : 'Zoom failed';
+    }
+  }
+  function selectOperatingBundleNode(nodeId: string) {
+    const targetId = operatingBundleDrawNodeId(nodeId);
+    if (document.objects.some((object) => object.id === targetId)) {
+      selectedIds = [targetId];
+      tool = 'select';
+    }
+  }
   async function importJson(event: Event) {
     const file = (event.currentTarget as HTMLInputElement).files?.[0];
     if (!file || !canImportCanvas()) return;
     importErrorDialog?.close();
     const importTarget = history.present;
-    try { const parsed = await readCanvasImport(() => file.text(), () => history.present, () => !canImportCanvas());
+    try {
+      const rawText = await file.text();
+      let maybeBundle = false;
+      try { maybeBundle = isOperatingBundleJson(JSON.parse(rawText)); } catch { maybeBundle = false; }
+      if (maybeBundle) {
+        if (!canImportCanvas() || history.present !== importTarget) { status = 'Canvas changed while reading the file · choose Import again'; return; }
+        await loadOperatingBundleText(rawText, { apply: true, setBaseline: !operatingBundleBaseline, zoomPath: [] });
+        return;
+      }
+      const parsed = await readCanvasImport(() => Promise.resolve(rawText), () => history.present, () => !canImportCanvas());
       if (!parsed || !canImportCanvas() || history.present !== importTarget) { status = 'Canvas changed while reading the file · choose Import again'; return; }
-      await coordinateDocumentReplacement(async () => { const previous = history.present, managed = currentManagedShare(); const next = parsed.id === previous.id ? { ...parsed, updatedAt: mintReplacementTimestamp(previous.updatedAt) } : { ...parsed, id: crypto.randomUUID(), updatedAt: new Date().toISOString() }; const committed = await commitHostReplacement(() => next, (value) => value, (value) => history = { past: [], present: value, future: [] }, 'import'); selectedIds = []; if (nativeRole === 'web') await writeCanvasDocument(committed); else queueSave(committed); restoreManagedShareAfterReplacement(managed, previous, committed); status = 'Canvas imported'; }); }
+      await coordinateDocumentReplacement(async () => { const previous = history.present, managed = currentManagedShare(); const next = parsed.id === previous.id ? { ...parsed, updatedAt: mintReplacementTimestamp(previous.updatedAt) } : { ...parsed, id: crypto.randomUUID(), updatedAt: new Date().toISOString() }; const committed = await commitHostReplacement(() => next, (value) => value, (value) => history = { past: [], present: value, future: [] }, 'import'); selectedIds = []; if (nativeRole === 'web') await writeCanvasDocument(committed); else queueSave(committed); restoreManagedShareAfterReplacement(managed, previous, committed); clearOperatingBundleState(); status = 'Canvas imported'; }); }
     catch (error) {
       if (error instanceof SyntaxError || (error instanceof Error && error.message === 'This file is not a supported mapping canvas document.')) {
         status = 'Import failed · choose a Draw JSON file';
@@ -1362,10 +1514,10 @@
   }
   async function resetCanvas() {
     if (sharing || replacingDocument) return;
-    if (nativeRole === 'companion') { if (!companionResetArmed) { companionResetArmed = true; clearTimeout(companionResetTimer); companionResetTimer = setTimeout(() => companionResetArmed = false, 5000); status = 'Tap Confirm reset to clear the Mac canvas'; return; } companionResetArmed = false; clearTimeout(companionResetTimer); const current = document; const next = { ...document, title: 'Untitled mapping session', objects: [], viewport: { x: 0, y: 0, zoom: 1 }, updatedAt: new Date().toISOString() }; history = commit(history, next); selectedIds = []; const operations: CanvasOperation[] = [{ type: 'replace_objects', objects: [] }]; if (current.title !== next.title) operations.push({ type: 'set_title', title: next.title }); if (JSON.stringify(current.viewport) !== JSON.stringify(next.viewport)) operations.push({ type: 'set_viewport', viewport: next.viewport }); sendNative(operations, true); status = 'Clear requested from iPhone'; return; }
+    if (nativeRole === 'companion') { if (!companionResetArmed) { companionResetArmed = true; clearTimeout(companionResetTimer); companionResetTimer = setTimeout(() => companionResetArmed = false, 5000); status = 'Tap Confirm reset to clear the Mac canvas'; return; } companionResetArmed = false; clearTimeout(companionResetTimer); const current = document; const next = { ...document, title: 'Untitled mapping session', objects: [], viewport: { x: 0, y: 0, zoom: 1 }, updatedAt: new Date().toISOString() }; history = commit(history, next); selectedIds = []; clearOperatingBundleState(); const operations: CanvasOperation[] = [{ type: 'replace_objects', objects: [] }]; if (current.title !== next.title) operations.push({ type: 'set_title', title: next.title }); if (JSON.stringify(current.viewport) !== JSON.stringify(next.viewport)) operations.push({ type: 'set_viewport', viewport: next.viewport }); sendNative(operations, true); status = 'Clear requested from iPhone'; return; }
     if (!confirm(nativeRole === 'host' ? 'Reset the Mac-authoritative canvas? Export first if you need a copy.' : share ? 'Start a new local canvas? The published link stays with this retained project, which you can reopen through Motion.' : 'Reset this local canvas? Export first if you need a copy.')) return;
     clearTimeout(saveTimer); saveTimer = undefined; status = 'Resetting canvas…';
-    try { await coordinateDocumentReplacement(async () => { const previous = history.present, managed = currentManagedShare(), next = createDocument(); await commitHostReplacement(() => next, (value) => value, (value) => history = { past: [], present: value, future: [] }, 'reset'); selectedIds = []; if (nativeRole === 'web') await writeCanvasDocument(next); else queueSave(next); restoreManagedShareAfterReplacement(managed, previous, next); status = nativeRole === 'host' ? 'New Mac session document' : 'New local session'; }); }
+    try { await coordinateDocumentReplacement(async () => { const previous = history.present, managed = currentManagedShare(), next = createDocument(); await commitHostReplacement(() => next, (value) => value, (value) => history = { past: [], present: value, future: [] }, 'reset'); selectedIds = []; if (nativeRole === 'web') await writeCanvasDocument(next); else queueSave(next); restoreManagedShareAfterReplacement(managed, previous, next); clearOperatingBundleState(); status = nativeRole === 'host' ? 'New Mac session document' : 'New local session'; }); }
     catch (error) { status = error instanceof Error ? error.message : 'Reset conflicted with an iPhone change'; }
   }
 
@@ -1425,7 +1577,7 @@
   <header class="topbar">
     <div class="identity"><img src="/brand/draw-mono.svg" alt="" /><strong class="cs-product-name">Draw</strong><a class="source-link" href="/download" target="_blank" rel="noreferrer">Mac</a><a class="source-link" href="https://github.com/createsomethingtoday/create-something-monorepo/tree/main/packages/mapping-canvas" target="_blank" rel="noreferrer">Source</a>{#if nativeRole !== 'web'}<button class="native-link" aria-label="Open device pairing" onclick={openPairing}>{nativeRole === 'host' ? 'Pair' : nativeSession.sessionId ? 'Linked' : 'Link'}</button>{/if}</div>
     <div class="title-area"><label class="project-title"><span class="cs-label">Project</span><input class="title" aria-label="Canvas title" maxlength="240" value={document.title} oninput={(event) => updateTitle(event.currentTarget)} /></label>{#if nativeRole === 'web'}<ProjectModes id={document.id} mode="canvas" navigate={(event,mode)=>{if(mode==='canvas')event.preventDefault();else void openMotion(event,mode==='preview');}} />{/if}{#if nativeRole === 'host'}<ChatGPTConnection /><NativeAgentPanel {selectedIds} revision={nativeSession.revision || 0} busy={Boolean(drawing || transformGesture || pinch || pendingTouchAction || wheelTimer || replacingDocument || hostBatches.isRecovering)} action={nativeAgentAction} />{/if}{#if nativeRole === 'web'}<AgentConnection projectId={document.id} {ready} tools={connectionTools} />{/if}</div>
-    {#if inspectorAvailable}<div class="file-actions">{#if projects.length>1}<select aria-label="Open Draw project" value={document.id} onchange={async event=>{const id=event.currentTarget.value;noteInput.flushAll();if(await persistCurrentDocument(document))location.href=`/?project=${encodeURIComponent(id)}`;}}>{#each projects as entry}<option value={entry.id}>{entry.title}</option>{/each}</select>{/if}<a class="compose-link" href={`/compose?project=${encodeURIComponent(document.id)}`} onclick={openCompose}>Compose</a><button id="draw-layers-toggle" aria-expanded={inspectorOpen} aria-controls="draw-inspector" onclick={()=>panelOpen=!panelOpen}>Layers</button><details class="file-menu"><summary>File <span aria-hidden="true">⌄</span></summary><div><button onclick={() => fileInput?.click()} disabled={sharing || replacingDocument}>Import</button><button onclick={exportJson}>JSON</button><button onclick={exportSvg}>Export viewport SVG</button><button onclick={exportPng}>Export viewport PNG</button><button onclick={resetCanvas} disabled={sharing || replacingDocument}>New canvas</button></div></details>{#if nativeRole === 'web'}{#if share}<button onclick={copyShareLink}>Copy link</button><button onclick={updateSnapshot} disabled={sharing || replacingDocument}>Update link</button><button onclick={revokeSnapshot} disabled={sharing || replacingDocument}>Revoke</button>{:else}<button class="share-action" onclick={publishSnapshot} disabled={sharing || replacingDocument}>Publish view-only</button>{/if}{/if}<input bind:this={fileInput} class="visually-hidden" type="file" accept="application/json,.json" disabled={sharing || replacingDocument} onchange={importJson} /></div>{/if}
+    {#if inspectorAvailable}<div class="file-actions">{#if projects.length>1}<select aria-label="Open Draw project" value={document.id} onchange={async event=>{const id=event.currentTarget.value;noteInput.flushAll();if(await persistCurrentDocument(document))location.href=`/?project=${encodeURIComponent(id)}`;}}>{#each projects as entry}<option value={entry.id}>{entry.title}</option>{/each}</select>{/if}<a class="compose-link" href={`/compose?project=${encodeURIComponent(document.id)}`} onclick={openCompose}>Compose</a><button id="draw-bundle-toggle" aria-expanded={bundlePanelOpen} aria-controls="draw-bundle-panel" onclick={()=>bundlePanelOpen=!bundlePanelOpen}>Bundle</button><button id="draw-layers-toggle" aria-expanded={inspectorOpen} aria-controls="draw-inspector" onclick={()=>panelOpen=!panelOpen}>Layers</button><details class="file-menu"><summary>File <span aria-hidden="true">⌄</span></summary><div><button onclick={() => fileInput?.click()} disabled={sharing || replacingDocument}>Import</button><button onclick={exportJson}>JSON</button><button onclick={exportSvg}>Export viewport SVG</button><button onclick={exportPng}>Export viewport PNG</button><button onclick={resetCanvas} disabled={sharing || replacingDocument}>New canvas</button></div></details>{#if nativeRole === 'web'}{#if share}<button onclick={copyShareLink}>Copy link</button><button onclick={updateSnapshot} disabled={sharing || replacingDocument}>Update link</button><button onclick={revokeSnapshot} disabled={sharing || replacingDocument}>Revoke</button>{:else}<button class="share-action" onclick={publishSnapshot} disabled={sharing || replacingDocument}>Publish view-only</button>{/if}{/if}<input bind:this={fileInput} class="visually-hidden" type="file" accept="application/json,.json" disabled={sharing || replacingDocument} onchange={importJson} /></div>{/if}
   </header>
   <section id="draw-workbench" tabindex="-1" class="workbench" class:tool-sidebar-collapsed={sidebarCollapsed} class:panel-open={inspectorOpen} aria-label="Mapping canvas workbench">
     <nav class="toolbar" aria-label="Canvas tools"><button class="sidebar-toggle" aria-expanded={!sidebarCollapsed} aria-label={sidebarCollapsed ? 'Expand tool sidebar' : 'Collapse tool sidebar'} title={sidebarCollapsed ? 'Expand tools' : 'Collapse tools'} onclick={toggleSidebar}><i aria-hidden="true">{sidebarCollapsed ? '›' : '‹'}</i><span>{sidebarCollapsed ? 'Expand' : 'Collapse'}</span></button>{#each tools as entry}<button class:active={tool === entry.id} aria-pressed={tool === entry.id} aria-label={`${entry.label} tool (${entry.key})`} aria-keyshortcuts={entry.key} title={`${entry.label} · ${entry.key}`} onclick={() => tool = entry.id}><ToolIcon tool={entry.id} /><span class="tool-label">{entry.label}</span><kbd class="tool-key" aria-hidden="true">{entry.key}</kbd></button>{/each}</nav>
@@ -1489,6 +1641,7 @@
       {#if pairingOpen}<section class="pairing-panel" data-ui="true" aria-label="Device pairing"><header><strong>{nativeRole === 'host' ? 'Pair iPhone' : 'Connect to Mac'}</strong><button aria-label="Close pairing" onclick={() => pairingOpen = false}>×</button></header>{#if pairingBusy}<p>Looking for the secure session…</p>{:else if nativeRole === 'host'}<p>Enter this one-time code on the iPhone. Both devices must be on the same local network.</p><output class="pairing-code">{pairingOffer?.code || '—'}</output><small>Mac fingerprint {nativeSession.transport?.certificateFingerprint?.slice(0, 16) || 'unavailable'} · expires {pairingOffer ? new Date(pairingOffer.expiresAt).toLocaleTimeString() : 'soon'}</small>{#if nativeSession.pairedClients?.length}<div class="paired-list">{#each nativeSession.pairedClients as client}<span>{client.clientId}<button disabled={Boolean(client.revokedAt)} onclick={async () => { await revokeCompanion(client.clientId); nativeSession = await hostStatus(); }}>Revoke</button></span>{/each}</div>{/if}{:else if nativeSession.sessionId}<p>{nativeSession.requiresRepair ? 'This Mac rejected the pairing credentials. Export if needed, then forget and re-pair.' : 'Securely linked to the Mac session.'}</p><small>{nativeSession.certificateFingerprint?.slice(0, 16)} · revision {nativeSession.revision} · {nativeSession.queueDepth || 0} queued</small><button disabled={nativeSession.requiresRepair} onclick={async () => { const result = await setCompanionOnline(nativeSession.online === false); nativeSession = { ...nativeSession, ...result }; if (result.document) history = { past: [], present: result.document, future: [] }; }}> {nativeSession.online === false ? 'Reconnect' : 'Test offline'} </button><button onclick={async () => { nativeSession = await forgetCompanion(); discoveredHosts = []; selectedHost = null; pairingCode = ''; status = 'Pairing removed · choose Link to pair again'; pairingOpen = false; }}>Forget and re-pair</button>{:else}<p>{discoveredHosts.length ? 'Confirm the Mac fingerprint, then enter its six-digit code.' : 'No Mac session found. Open Draw on Mac and choose Pair.'}</p>{#if selectedHost}<label>Mac session<select bind:value={selectedHost}>{#each discoveredHosts as host}<option value={host}>{host.endpoint}</option>{/each}</select></label><small>Fingerprint {selectedHost.certificateFingerprint.slice(0, 16)}</small><label>Pairing code<input inputmode="numeric" maxlength="6" bind:value={pairingCode} placeholder="000000" /></label><button class="convert" disabled={!/^\d{6}$/.test(pairingCode)} onclick={confirmCompanionPairing}>Pair securely</button>{/if}{/if}</section>{/if}
     </div>
     {#if inspectorOpen}<WorkbenchPanel {document} {selectedIds} select={(ids)=>{if(!drawing && !agentMutationActive){selectedIds=ids;tool='select';}}} edit={editSelection} disabled={drawing || agentMutationActive || replacingDocument || sharing} />{/if}
+    {#if bundlePanelOpen}<OperatingBundlePanel {bundleJson} result={operatingBundleResult} error={bundleError} disabled={drawing || agentMutationActive || replacingDocument || sharing} onChangeJson={(text) => { bundleJson = text; }} onLoadExample={() => void loadOperatingBundleText(JSON.stringify(RELEASE_PROMOTION_EXAMPLE_BUNDLE, null, 2), { apply: false, setBaseline: true, zoomPath: [] })} onUploadFile={(file) => void file.text().then((text) => loadOperatingBundleText(text, { apply: false, setBaseline: !operatingBundleBaseline, zoomPath: [] }))} onEvaluate={() => void loadOperatingBundleText(bundleJson, { apply: false })} onApply={() => void loadOperatingBundleText(bundleJson, { apply: true })} onResetBaseline={() => { if (activeOperatingBundle) { operatingBundleBaseline = activeOperatingBundle; operatingBundleResult = evaluateDrawOperatingBundle(activeOperatingBundle, { baseline: activeOperatingBundle, zoomPath: operatingBundleZoomPath }); status = 'Baseline reset to current bundle'; } }} onZoom={(path) => void zoomOperatingBundle(path)} onSelectNode={selectOperatingBundleNode} onClose={() => { bundlePanelOpen = false; }} />{/if}
   </section>
   <footer class="statusbar"><span role="status" aria-live="polite">{status}</span><span class="object-count">{document.objects.length} {document.objects.length === 1 ? 'object' : 'objects'}</span><button class="shortcuts-trigger" aria-haspopup="dialog" title="Keyboard shortcuts (?)" onclick={() => shortcutsDialog.showModal()}>Shortcuts <b aria-hidden="true">?</b></button><span>{nativeRole === 'host' ? 'MAC AUTHORITY' : nativeRole === 'companion' ? 'IPHONE COMPANION' : 'LOCAL CANVAS'}</span></footer>
   <dialog bind:this={importErrorDialog} class="shortcuts-dialog import-error-dialog" aria-labelledby="import-error-title" aria-describedby="import-error-description">

@@ -93,6 +93,14 @@ import { tidyNodeUpdates } from './client/layout.js';
 import { readSharedCanvasState, updateSharedCanvasState } from './canvas-state.js';
 import { buildAtlasDatabaseHealth } from './database-health.js';
 import { inspectAtlasGovernedInteraction } from './governed-interaction.js';
+import {
+  evaluateSessionOperatingBundle,
+  exportSessionOperatingBundleDrawJson,
+  getSessionOperatingBundle,
+  importSessionOperatingBundle,
+  loadExampleOperatingBundle,
+  zoomSessionOperatingBundle
+} from './operating-bundle.js';
 import type { AtlasWritebackActionStatus } from './types.js';
 
 export type StudioServerOptions = {
@@ -449,6 +457,11 @@ export async function startStudioServer(options: StudioServerOptions): Promise<h
           await readFile(options.governedInteractionPath, 'utf8'),
         ) as unknown;
         sendJson(response, 200, inspectAtlasGovernedInteraction(interaction));
+        return;
+      }
+
+      if (method === 'GET' && url.pathname === '/api/operating-bundle/example') {
+        sendJson(response, 200, await loadExampleOperatingBundle());
         return;
       }
 
@@ -960,6 +973,141 @@ export async function startStudioServer(options: StudioServerOptions): Promise<h
           response,
           200,
           buildAtlasDatabaseHealth(await readSession(decodeURIComponent(databaseHealthMatch[1] ?? ''), cwd))
+        );
+        return;
+      }
+
+      const operatingBundleMatch = url.pathname.match(/^\/api\/sessions\/([^/]+)\/operating-bundle$/);
+      if (method === 'GET' && operatingBundleMatch) {
+        sendJson(
+          response,
+          200,
+          await getSessionOperatingBundle(decodeURIComponent(operatingBundleMatch[1] ?? ''), cwd)
+        );
+        return;
+      }
+
+      const operatingBundleImportMatch = url.pathname.match(
+        /^\/api\/sessions\/([^/]+)\/operating-bundle\/import$/
+      );
+      if (method === 'POST' && operatingBundleImportMatch) {
+        const body = await readJson<{ bundle?: unknown; setBaseline?: boolean }>(request);
+        const payload = body && typeof body === 'object' && 'bundle' in body ? body.bundle : body;
+        const setBaseline =
+          body && typeof body === 'object' && 'setBaseline' in body
+            ? Boolean(body.setBaseline)
+            : true;
+        sendJson(
+          response,
+          200,
+          await importSessionOperatingBundle(
+            decodeURIComponent(operatingBundleImportMatch[1] ?? ''),
+            payload,
+            { cwd, setBaseline }
+          )
+        );
+        return;
+      }
+
+      const operatingBundleEvaluateMatch = url.pathname.match(
+        /^\/api\/sessions\/([^/]+)\/operating-bundle\/evaluate$/
+      );
+      if (method === 'POST' && operatingBundleEvaluateMatch) {
+        const body = await readJson<{
+          bundle?: unknown;
+          baseline?: unknown;
+          protectedNodeIds?: string[];
+          zoomPath?: string[];
+          apply?: boolean;
+          setBaseline?: boolean;
+        }>(request);
+        sendJson(
+          response,
+          200,
+          await evaluateSessionOperatingBundle(
+            decodeURIComponent(operatingBundleEvaluateMatch[1] ?? ''),
+            body,
+            { cwd }
+          )
+        );
+        return;
+      }
+
+      const parseZoomPathQuery = (): string[] => {
+        const pathJson = url.searchParams.get('pathJson');
+        if (pathJson !== null) {
+          let parsed: unknown;
+          try {
+            parsed = JSON.parse(pathJson);
+          } catch {
+            throw new Error('Invalid pathJson query parameter: expected a JSON array of strings.');
+          }
+          if (!Array.isArray(parsed) || !parsed.every((item) => typeof item === 'string')) {
+            throw new Error('Invalid pathJson query parameter: expected a JSON array of strings.');
+          }
+          return parsed.filter((item) => item.length > 0);
+        }
+        const segments = url.searchParams.getAll('segment').filter((item) => item.length > 0);
+        if (segments.length > 0) {
+          return segments;
+        }
+        return (url.searchParams.get('path') ?? '').split(',').filter(Boolean);
+      };
+
+      const operatingBundleZoomMatch = url.pathname.match(
+        /^\/api\/sessions\/([^/]+)\/operating-bundle\/zoom$/
+      );
+      if (method === 'GET' && operatingBundleZoomMatch) {
+        const zoomPath = parseZoomPathQuery();
+        sendJson(
+          response,
+          200,
+          await zoomSessionOperatingBundle(
+            decodeURIComponent(operatingBundleZoomMatch[1] ?? ''),
+            zoomPath,
+            { cwd }
+          )
+        );
+        return;
+      }
+
+      const operatingBundleDrawMatch = url.pathname.match(
+        /^\/api\/sessions\/([^/]+)\/operating-bundle\/draw\.json$/
+      );
+      if (method === 'GET' && operatingBundleDrawMatch) {
+        const zoomPath = parseZoomPathQuery();
+        sendJson(
+          response,
+          200,
+          await exportSessionOperatingBundleDrawJson(
+            decodeURIComponent(operatingBundleDrawMatch[1] ?? ''),
+            zoomPath,
+            { cwd }
+          )
+        );
+        return;
+      }
+      if (method === 'POST' && operatingBundleDrawMatch) {
+        const body = await readJson<{
+          bundle?: unknown;
+          baseline?: unknown;
+          zoomPath?: string[];
+        }>(request);
+        const zoomPath = Array.isArray(body?.zoomPath)
+          ? body.zoomPath.map(String)
+          : parseZoomPathQuery();
+        sendJson(
+          response,
+          200,
+          await exportSessionOperatingBundleDrawJson(
+            decodeURIComponent(operatingBundleDrawMatch[1] ?? ''),
+            zoomPath,
+            {
+              cwd,
+              bundle: body?.bundle,
+              baseline: body?.baseline
+            }
+          )
         );
         return;
       }

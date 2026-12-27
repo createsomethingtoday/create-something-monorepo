@@ -1,0 +1,799 @@
+namespace operating_bundle_core
+
+pub struct ZoomTarget {
+    pub kind: str,
+    pub ref_id: str,
+    pub token: str,
+    pub label: str,
+}
+
+pub struct ZoomBreadcrumb {
+    pub label: str,
+    pub path: Vec<str>,
+    pub level: str,
+}
+
+pub struct ZoomNode {
+    pub id: str,
+    pub label: str,
+    pub kind: str,
+    pub tier: str,
+    pub surface: str,
+    pub status: str,
+    pub owner: str,
+    pub path: str,
+    pub gate: str,
+    pub verification: str,
+    pub inputs: Vec<Port>,
+    pub outputs: Vec<Port>,
+    pub zoom_target: Option<ZoomTarget>,
+    pub evidence: str,
+    pub notes: str,
+    pub is_protected: bool,
+    pub affected: bool,
+    pub protected_violation: bool,
+}
+
+pub struct ZoomEdge {
+    pub id: str,
+    pub source: str,
+    pub target: str,
+    pub relation: str,
+    pub label: str,
+    pub source_port: Option<str>,
+    pub target_port: Option<str>,
+    pub has_evidence: bool,
+    pub evidence: str,
+}
+
+pub struct ZoomFrame {
+    pub verification: str,
+    pub level: str,
+    pub ref_id: str,
+    pub path: Vec<str>,
+    pub breadcrumbs: Vec<ZoomBreadcrumb>,
+    pub title: str,
+    pub summary: str,
+    pub inputs: Vec<Port>,
+    pub outputs: Vec<Port>,
+    pub policy_gate: Option<PolicyGate>,
+    pub alignment_issues: Vec<str>,
+    pub nodes: Vec<ZoomNode>,
+    pub edges: Vec<ZoomEdge>,
+    pub unresolved: Vec<str>,
+}
+
+fn graph_node_kind(n: BundleNode) -> str {
+    if n.kind is .Some(k) { return k.clone() }
+    if n.tier == "Database" { return "data" }
+    if n.tier == "Judgment" { return "constraint" }
+    if n.surface == "agent" { return "ai" }
+    if n.surface == "client" { return "actor" }
+    "system"
+}
+
+fn node_zoom_target(n: BundleNode) -> Option<ZoomTarget> {
+    if n.subgraph_ref is .Some(sref) {
+        return .Some(ZoomTarget { kind: "subgraph", ref_id: sref.clone(), token: n.id.clone(), label: "${n.title} slice" })
+    }
+    if n.workflow_ref is .Some(wref) {
+        return .Some(ZoomTarget { kind: "workflow", ref_id: wref.clone(), token: n.id.clone(), label: "${wref} workflow" })
+    }
+    if n.evidence_graph_ref is .Some(eref) {
+        return .Some(ZoomTarget { kind: "evidence", ref_id: eref.clone(), token: n.id.clone(), label: "${eref} evidence" })
+    }
+    .None
+}
+
+fn clone_ports(ports: [Port]) -> Vec<Port> {
+    let out = Vec.new<Port>()
+    for p in ports { out.push(p.clone()) }
+    out
+}
+
+fn clone_strs(items: [str]) -> Vec<str> {
+    let out = Vec.new<str>()
+    for s in items { out.push(s.clone()) }
+    out
+}
+
+fn find_wf_verification(ev: EvaluationSummary, wref: str) -> str {
+    for item in ev.workflows {
+        if item.workflow_ref == wref {
+            return if item.compiled && item.all_passed && item.passed_count > 0u64 {
+                "simulated"
+            } else {
+                "unverified"
+            }
+        }
+    }
+    "unverified"
+}
+
+fn find_ev_verification(ev: EvaluationSummary, eref: str) -> str {
+    for item in ev.evidence {
+        if item.evidence_graph_ref == eref { return item.verification.clone() }
+    }
+    "unverified"
+}
+
+fn build_workflow_frame(
+    bundle: OperatingBundle,
+    wref: str,
+    path: Vec<str>,
+    breadcrumbs: Vec<ZoomBreadcrumb>,
+    verification: str,
+    parent_inputs: [Port],
+    parent_outputs: [Port],
+) -> ZoomFrame fails { BundleError } {
+    let .Some(entry) = bundle.workflows.lookup(wref) else {
+        fail make_err("UNKNOWN_REF", "zoomPath", "Unknown workflow \"${wref}\".")
+    }
+    let def = entry.definition
+    let wf_owner = if def.get_view("owners") is .Some(ow) {
+        if ow.get_view("workflow") is .Some(wv) { wv.as_str() ?? bundle.owner.clone() } else { bundle.owner.clone() }
+    } else { bundle.owner.clone() }
+
+    let nodes = Vec.new<ZoomNode>()
+    if def.get_view("states") is .Some(sarr) && sarr.is_array() {
+        for i in 0u64..sarr.len() {
+            if sarr.at_view(i) is .Some(s) {
+                let sid = if s.get_view("id") is .Some(x) { x.as_str() ?? "" } else { "" }
+                if sid.len() == 0u64 { continue }
+                let stitle = if s.get_view("title") is .Some(x) { x.as_str() ?? sid.clone() } else { sid.clone() }
+                let terminal = if s.get_view("terminal") is .Some(x) { x.as_bool() ?? false } else { false }
+                nodes.push(ZoomNode {
+                    id: "state:${sid}",
+                    label: move stitle,
+                    kind: if terminal { "touchpoint" } else { "data" },
+                    tier: "Database",
+                    surface: "doc",
+                    status: "mapped",
+                    owner: wf_owner.clone(),
+                    path: "workflow:${wref}#states/${sid}",
+                    gate: "run",
+                    verification: verification.clone(),
+                    inputs: Vec.new<Port>(),
+                    outputs: Vec.new<Port>(),
+                    zoom_target: .None,
+                    evidence: "",
+                    notes: "",
+                    is_protected: false,
+                    affected: false,
+                    protected_violation: false,
+                })
+            }
+        }
+    }
+    if def.get_view("actions") is .Some(aarr) && aarr.is_array() {
+        for i in 0u64..aarr.len() {
+            if aarr.at_view(i) is .Some(a) {
+                let aid = if a.get_view("id") is .Some(x) { x.as_str() ?? "" } else { "" }
+                if aid.len() == 0u64 { continue }
+                let atitle = if a.get_view("title") is .Some(x) { x.as_str() ?? aid.clone() } else { aid.clone() }
+                let autonomy = if a.get_view("autonomy") is .Some(x) { x.as_str() ?? "unknown" } else { "unknown" }
+                let auth = if a.get_view("authority") is .Some(x) { x.as_str() ?? bundle.owner.clone() } else { bundle.owner.clone() }
+                let req_ev = json_str_list(a.to_owned(), "requiredEvidence")
+                nodes.push(ZoomNode {
+                    id: "action:${aid}",
+                    label: move atitle,
+                    kind: if autonomy == "blocked" { "constraint" } else if autonomy == "approval_required" { "human" } else { "ai" },
+                    tier: if autonomy == "blocked" { "Judgment" } else { "Automation" },
+                    surface: if autonomy == "blocked" { "policy" } else { "agent" },
+                    status: "mapped",
+                    owner: move auth,
+                    path: "workflow:${wref}#actions/${aid}",
+                    gate: autonomy_to_gate(autonomy),
+                    verification: verification.clone(),
+                    inputs: Vec.new<Port>(),
+                    outputs: Vec.new<Port>(),
+                    zoom_target: .None,
+                    evidence: std.text.join(req_ev, ", "),
+                    notes: "",
+                    is_protected: false,
+                    affected: false,
+                    protected_violation: false,
+                })
+            }
+        }
+    }
+
+    let edges = Vec.new<ZoomEdge>()
+    if def.get_view("transitions") is .Some(tarr) && tarr.is_array() {
+        for i in 0u64..tarr.len() {
+            if tarr.at_view(i) is .Some(t) {
+                let tid = if t.get_view("id") is .Some(x) { x.as_str() ?? "" } else { "" }
+                let fr = if t.get_view("from") is .Some(x) { x.as_str() ?? "" } else { "" }
+                let to_s = if t.get_view("to") is .Some(x) { x.as_str() ?? "" } else { "" }
+                let act = if t.get_view("actionId") is .Some(x) { x.as_str() ?? "" } else { "" }
+                if tid.len() == 0u64 || fr.len() == 0u64 || to_s.len() == 0u64 || act.len() == 0u64 { continue }
+                edges.push(ZoomEdge {
+                    id: "transition:${tid}:in",
+                    source: "state:${fr}",
+                    target: "action:${act}",
+                    relation: "runs",
+                    label: tid.clone(),
+                    source_port: .None,
+                    target_port: .None,
+                    has_evidence: false,
+                    evidence: "",
+                })
+                edges.push(ZoomEdge {
+                    id: "transition:${tid}:out",
+                    source: "action:${act}",
+                    target: "state:${to_s}",
+                    relation: "runs",
+                    label: "next",
+                    source_port: .None,
+                    target_port: .None,
+                    has_evidence: false,
+                    evidence: "",
+                })
+            }
+        }
+    }
+
+    let bound_in = Set.new<str>()
+    for b in entry.input_bindings { bound_in.insert(b.port_id.clone()) }
+    let bound_out = Set.new<str>()
+    for b in entry.output_bindings { bound_out.insert(b.port_id.clone()) }
+    let alignment = Vec.new<str>()
+    let unresolved = Vec.new<str>()
+    for p in parent_inputs {
+        if p.required && !bound_in.contains(p.id) {
+            let msg = "Unbound workflow input port: ${p.id}"
+            unresolved.push("workflow_port:${msg}")
+            alignment.push(move msg)
+        }
+    }
+    for p in parent_outputs {
+        if p.required && !bound_out.contains(p.id) {
+            let msg = "Unbound workflow output port: ${p.id}"
+            unresolved.push("workflow_port:${msg}")
+            alignment.push(move msg)
+        }
+    }
+
+    ZoomFrame {
+        verification: verification.clone(),
+        level: "workflow",
+        ref_id: wref.clone(),
+        path: path.clone(),
+        breadcrumbs: breadcrumbs.clone(),
+        title: if def.get_view("title") is .Some(x) { x.as_str() ?? wref.clone() } else { wref.clone() },
+        summary: if def.get_view("businessObjective") is .Some(x) { x.as_str() ?? "Workflow definition ${wref}." } else { "Workflow definition ${wref}." },
+        inputs: clone_ports(parent_inputs),
+        outputs: clone_ports(parent_outputs),
+        policy_gate: .None,
+        alignment_issues: move alignment,
+        nodes: move nodes,
+        edges: move edges,
+        unresolved: move unresolved,
+    }
+}
+
+fn map_evidence_tag(tag: str) -> str {
+    if tag == "signed_artifacts_and_runtime_chain" { return "verified" }
+    if tag == "schema_validated" { return "observed" }
+    "unverified"
+}
+
+fn min_verification(a: str, b: str) -> str {
+    if verification_rank(a) <= verification_rank(b) { a.clone() } else { b.clone() }
+}
+
+fn build_evidence_frame(
+    bundle: OperatingBundle,
+    eref: str,
+    path: Vec<str>,
+    breadcrumbs: Vec<ZoomBreadcrumb>,
+    verification: str,
+) -> ZoomFrame fails { BundleError } {
+    let .Some(entry) = bundle.evidence_graphs.lookup(eref) else {
+        fail make_err("UNKNOWN_REF", "zoomPath", "Unknown evidence graph \"${eref}\".")
+    }
+    let .Some(graph) = entry.graph else {
+        let nodes = Vec.new<ZoomNode>()
+        let ptr = entry.evidence_ref.clone() ?? eref.clone()
+        nodes.push(ZoomNode {
+            id: "evidence-missing:${eref}",
+            label: "Unattached: ${ptr}",
+            kind: "constraint",
+            tier: "Database",
+            surface: "doc",
+            status: "needs_substrate",
+            owner: bundle.owner.clone(),
+            path: move ptr,
+            gate: "unknown",
+            verification: "unverified",
+            inputs: Vec.new<Port>(),
+            outputs: Vec.new<Port>(),
+            zoom_target: .None,
+            evidence: "",
+            notes: "Attach a verified execution_evidence_graph.v0.1 snapshot to advance beyond simulated.",
+            is_protected: false,
+            affected: false,
+            protected_violation: false,
+        })
+        let unres = Vec.new<str>()
+        unres.push("evidence_graph_not_attached:${eref}")
+        return ZoomFrame {
+            verification: "unverified",
+            level: "evidence",
+            ref_id: eref.clone(),
+            path: path.clone(),
+            breadcrumbs: breadcrumbs.clone(),
+            title: "Evidence: ${eref}",
+            summary: if entry.evidence_ref is .Some(er) {
+                "Declared evidence pointer (${er}). No execution_evidence_graph.v0.1 snapshot attached."
+            } else { "No execution_evidence_graph.v0.1 snapshot attached." },
+            inputs: Vec.new<Port>(),
+            outputs: Vec.new<Port>(),
+            policy_gate: .None,
+            alignment_issues: Vec.new<str>(),
+            nodes: move nodes,
+            edges: Vec.new<ZoomEdge>(),
+            unresolved: move unres,
+        }
+    }
+
+    let source_ver = Map.new<str, str>()
+    if graph.get_view("sources") is .Some(sarr) && sarr.is_array() {
+        for i in 0u64..sarr.len() {
+            if sarr.at_view(i) is .Some(s) {
+                let sid = if s.get_view("id") is .Some(x) { x.as_str() ?? "" } else { "" }
+                let sv = if s.get_view("verification") is .Some(x) { x.as_str() ?? "" } else { "" }
+                if sid.len() > 0u64 && sv.len() > 0u64 {
+                    source_ver.insert(move sid, move sv)
+                }
+            }
+        }
+    }
+
+    let nodes = Vec.new<ZoomNode>()
+    let node_ids = Set.new<str>()
+    if graph.get_view("nodes") is .Some(narr) && narr.is_array() {
+        for i in 0u64..narr.len() {
+            if narr.at_view(i) is .Some(item) {
+                let id = if item.get_view("id") is .Some(x) { x.as_str() ?? "unknown" } else { "unknown" }
+                let kind_l = if item.get_view("kind") is .Some(x) { x.as_str() ?? "record" } else { "record" }
+                let status_l = if item.get_view("status") is .Some(x) { x.as_str() ?? "unknown" } else { "unknown" }
+                let canon = if item.get_view("canonicalId") is .Some(x) { x.as_str() ?? id.clone() } else { id.clone() }
+                let src_id = if item.get_view("sourceId") is .Some(x) { x.as_str() ?? "" } else { "" }
+                let raw_tag: Option<str> = if item.get_view("verification") is .Some(x) { x.as_str() } else { .None }
+                let src_tag: Option<str> = if src_id.len() > 0u64 { source_ver.lookup(src_id) } else { .None }
+                let rec_stage = if raw_tag is .Some(rt) {
+                    map_evidence_tag(rt)
+                } else if src_tag is .Some(st) {
+                    map_evidence_tag(st)
+                } else { "unverified" }
+                let bounded_src = if src_tag is .Some(st) {
+                    min_verification(rec_stage, map_evidence_tag(st))
+                } else { move rec_stage }
+                let node_ver = min_verification(bounded_src, verification)
+                let ngate = if status_l == "waiting_approval" || status_l == "pending" { "wait" }
+                    else if status_l == "failed" || status_l == "blocked" { "stop" }
+                    else if status_l == "unknown" { "unknown" } else { "run" }
+                let nkind = if kind_l == "receipt" { "data" }
+                    else if kind_l == "assignment" { "human" }
+                    else if kind_l == "linear_issue_reference" { "constraint" } else { "system" }
+                node_ids.insert(id.clone())
+                nodes.push(ZoomNode {
+                    id: move id,
+                    label: "${kind_l}: ${canon}",
+                    kind: move nkind,
+                    tier: if kind_l == "receipt" { "Database" } else if kind_l == "linear_issue_reference" { "Judgment" } else { "Automation" },
+                    surface: if kind_l == "receipt" { "doc" } else { "worker" },
+                    status: if status_l == "unknown" { "needs_substrate" } else { "mapped" },
+                    owner: if item.get_view("owner") is .Some(x) { x.as_str() ?? bundle.owner.clone() } else { bundle.owner.clone() },
+                    path: if src_id.len() > 0u64 { move src_id } else { eref.clone() },
+                    gate: move ngate,
+                    verification: move node_ver,
+                    inputs: Vec.new<Port>(),
+                    outputs: Vec.new<Port>(),
+                    zoom_target: .None,
+                    evidence: raw_tag ?? "",
+                    notes: "",
+                    is_protected: false,
+                    affected: false,
+                    protected_violation: false,
+                })
+            }
+        }
+    }
+    let edges = Vec.new<ZoomEdge>()
+    if graph.get_view("edges") is .Some(earr) && earr.is_array() {
+        for i in 0u64..earr.len() {
+            if earr.at_view(i) is .Some(item) {
+                let eid = if item.get_view("id") is .Some(x) { x.as_str() ?? "" } else { "" }
+                let src = if item.get_view("source") is .Some(x) { x.as_str() ?? "" } else { "" }
+                let tgt = if item.get_view("target") is .Some(x) { x.as_str() ?? "" } else { "" }
+                let rel = if item.get_view("relation") is .Some(x) { x.as_str() ?? "depends_on" } else { "depends_on" }
+                if eid.len() > 0u64 && node_ids.contains(src) && node_ids.contains(tgt) {
+                    edges.push(ZoomEdge {
+                        id: move eid,
+                        source: move src,
+                        target: move tgt,
+                        relation: rel.clone(),
+                        label: move rel,
+                        source_port: .None,
+                        target_port: .None,
+                        has_evidence: false,
+                        evidence: "",
+                    })
+                }
+            }
+        }
+    }
+    let unres = json_str_list(graph, "unresolved")
+
+    ZoomFrame {
+        verification: verification.clone(),
+        level: "evidence",
+        ref_id: eref.clone(),
+        path: path.clone(),
+        breadcrumbs: breadcrumbs.clone(),
+        title: "Evidence Graph: ${eref}",
+        summary: "Read-only execution_evidence_graph.v0.1 snapshot (${std.text.show(nodes.len())} records, ${std.text.show(edges.len())} links).",
+        inputs: Vec.new<Port>(),
+        outputs: Vec.new<Port>(),
+        policy_gate: .None,
+        alignment_issues: Vec.new<str>(),
+        nodes: move nodes,
+        edges: move edges,
+        unresolved: move unres,
+    }
+}
+
+pub fn resolve_zoom(
+    bundle: OperatingBundle,
+    zoom_path: [str],
+    eval: EvaluationSummary,
+    has_plan: bool,
+    plan_affected: [str],
+    plan_violations: [ProtectedViolation],
+) -> ZoomFrame fails { BundleError } {
+    let affected_set = Set.new<str>()
+    let violation_set = Set.new<str>()
+    if has_plan {
+        for a in plan_affected { affected_set.insert(a.clone()) }
+        for v in plan_violations { violation_set.insert(v.id.clone()) }
+    }
+
+    let breadcrumbs = Vec.new<ZoomBreadcrumb>()
+    breadcrumbs.push(ZoomBreadcrumb { label: bundle.root.title.clone(), path: Vec.new<str>(), level: "topology" })
+
+    let current_graph = bundle.root.clone()
+    let current_level = "topology"
+    let current_ref_id = bundle.root.id.clone()
+    let current_path = Vec.new<str>()
+    let has_parent = false
+    let parent_id = ""
+    let parent_inputs = Vec.new<Port>()
+    let parent_outputs = Vec.new<Port>()
+
+    for token in zoom_path {
+        let found_idx: Option<u64> = .None
+        for i in 0u64..current_graph.nodes.len() {
+            if current_graph.nodes[i].id == token { found_idx = .Some(i); break }
+        }
+        if found_idx is .Some(nidx) {
+            let node = current_graph.nodes[nidx].clone()
+            current_path.push(token.clone())
+
+            if node.subgraph_ref is .Some(sref) {
+                if bundle.subgraphs.lookup(sref) is .Some(sg) {
+                    has_parent = true
+                    parent_id = node.id.clone()
+                    parent_inputs = clone_ports(node.inputs.view_of())
+                    parent_outputs = clone_ports(node.outputs.view_of())
+                    current_graph = move sg
+                    current_level = "subgraph"
+                    current_ref_id = move sref
+                    breadcrumbs.push(ZoomBreadcrumb { label: current_graph.title.clone(), path: clone_strs(current_path.view_of()), level: "subgraph" })
+                    continue
+                }
+            }
+            if node.workflow_ref is .Some(wref) {
+                if bundle.workflows.contains(wref) {
+                    breadcrumbs.push(ZoomBreadcrumb { label: "${node.title} workflow", path: clone_strs(current_path.view_of()), level: "workflow" })
+                    return build_workflow_frame(bundle, wref, current_path, breadcrumbs, find_wf_verification(eval, wref), node.inputs.view_of(), node.outputs.view_of())?
+                }
+            }
+            if node.evidence_graph_ref is .Some(eref) {
+                if bundle.evidence_graphs.contains(eref) {
+                    breadcrumbs.push(ZoomBreadcrumb { label: "${node.title} evidence", path: clone_strs(current_path.view_of()), level: "evidence" })
+                    return build_evidence_frame(bundle, eref, current_path, breadcrumbs, find_ev_verification(eval, eref))?
+                }
+            }
+            fail make_err("UNKNOWN_REF", "zoomPath", "Node \"${token}\" has no zoom target (subgraphRef, workflowRef, or evidenceGraphRef).")
+        }
+
+        if token.starts_with("workflow:") {
+            let wf_ref: str = token[9u64..token.len()].clone()
+            current_path.push(token.clone())
+            breadcrumbs.push(ZoomBreadcrumb { label: wf_ref.clone(), path: clone_strs(current_path.view_of()), level: "workflow" })
+            let pin = if has_parent { parent_inputs.view_of() } else { current_graph.inputs.view_of() }
+            let pout = if has_parent { parent_outputs.view_of() } else { current_graph.outputs.view_of() }
+            return build_workflow_frame(bundle, wf_ref, current_path, breadcrumbs, find_wf_verification(eval, wf_ref), pin, pout)?
+        }
+        if token.starts_with("evidence:") {
+            let ev_ref: str = token[9u64..token.len()].clone()
+            current_path.push(token.clone())
+            breadcrumbs.push(ZoomBreadcrumb { label: ev_ref.clone(), path: clone_strs(current_path.view_of()), level: "evidence" })
+            return build_evidence_frame(bundle, ev_ref, current_path, breadcrumbs, find_ev_verification(eval, ev_ref))?
+        }
+
+        fail make_err("UNKNOWN_REF", "zoomPath", "Node \"${token}\" does not exist in \"${current_graph.id}\".")
+    }
+
+    let alignment = Vec.new<str>()
+    if has_parent && current_level == "subgraph" {
+        for p in parent_inputs {
+            if find_port(current_graph.inputs.view_of(), p.id) is .Some(sp) {
+                if sp.schema != p.schema {
+                    alignment.push("Input port \"${p.id}\" schema \"${p.schema}\" on ${parent_id} does not match \"${sp.schema}\" on ${current_ref_id}")
+                }
+            } else {
+                alignment.push("Input port \"${p.id}\" on ${parent_id} is not exposed on ${current_ref_id}")
+            }
+        }
+        for p in parent_outputs {
+            if find_port(current_graph.outputs.view_of(), p.id) is .Some(sp) {
+                if sp.schema != p.schema {
+                    alignment.push("Output port \"${p.id}\" schema \"${p.schema}\" on ${parent_id} does not match \"${sp.schema}\" on ${current_ref_id}")
+                }
+            } else {
+                alignment.push("Output port \"${p.id}\" on ${parent_id} is not exposed on ${current_ref_id}")
+            }
+        }
+    }
+
+    let bound_in = Set.new<str>()
+    for b in current_graph.input_bindings { bound_in.insert(b.port_id.clone()) }
+    let bound_out = Set.new<str>()
+    for b in current_graph.output_bindings { bound_out.insert(b.port_id.clone()) }
+    let unres = Vec.new<str>()
+    for p in current_graph.inputs {
+        if !bound_in.contains(p.id) { push_unique_str(mut unres, "unbound_boundary_input:${current_ref_id}:${p.id}") }
+    }
+    for p in current_graph.outputs {
+        if !bound_out.contains(p.id) { push_unique_str(mut unres, "unbound_boundary_output:${current_ref_id}:${p.id}") }
+    }
+    for n in current_graph.nodes {
+        if n.evidence_graph_ref is .Some(eref) {
+            if bundle.evidence_graphs.lookup(eref) is .Some(er) {
+                if er.graph.is_none() { push_unique_str(mut unres, "unattached_evidence:${eref}") }
+            }
+        }
+    }
+    sort_strs(mut unres)
+
+    let nodes = Vec.new<ZoomNode>()
+    for n in current_graph.nodes {
+        let nv = eval.node_verification.lookup(n.id) ?? eval.verification.clone()
+        nodes.push(ZoomNode {
+            id: n.id.clone(),
+            label: n.title.clone(),
+            kind: graph_node_kind(n),
+            tier: n.tier.clone(),
+            surface: n.surface.clone(),
+            status: n.status.clone(),
+            owner: n.owner.clone(),
+            path: n.path.clone(),
+            gate: n.gate.clone(),
+            verification: move nv,
+            inputs: clone_ports(n.inputs.view_of()),
+            outputs: clone_ports(n.outputs.view_of()),
+            zoom_target: node_zoom_target(n),
+            evidence: "",
+            notes: n.summary.clone() ?? "",
+            is_protected: n.is_protected,
+            affected: affected_set.contains(n.id),
+            protected_violation: violation_set.contains(n.id),
+        })
+    }
+    let edges = Vec.new<ZoomEdge>()
+    for e in current_graph.edges {
+        let label = if e.source_port.is_some() || e.target_port.is_some() {
+            let sp = e.source_port ?? ""
+            let tp = e.target_port ?? ""
+            "${e.relation} (${sp}→${tp})"
+        } else { e.relation.clone() }
+        edges.push(ZoomEdge {
+            id: e.id.clone(),
+            source: e.source.clone(),
+            target: e.target.clone(),
+            relation: e.relation.clone(),
+            label: move label,
+            source_port: e.source_port.clone(),
+            target_port: e.target_port.clone(),
+            has_evidence: e.has_evidence,
+            evidence: e.evidence.clone(),
+        })
+    }
+
+    ZoomFrame {
+        verification: eval.verification.clone(),
+        level: move current_level,
+        ref_id: move current_ref_id,
+        path: move current_path,
+        breadcrumbs: move breadcrumbs,
+        title: current_graph.title.clone(),
+        summary: current_graph.summary.clone(),
+        inputs: clone_ports(current_graph.inputs.view_of()),
+        outputs: clone_ports(current_graph.outputs.view_of()),
+        policy_gate: current_graph.policy_gate.clone(),
+        alignment_issues: move alignment,
+        nodes: move nodes,
+        edges: move edges,
+        unresolved: move unres,
+    }
+}
+
+pub fn push_port_json(mut b: std.bytes.Bytes, p: Port) {
+    b.push_str("{\"id\":")
+    push_json_str(mut b, p.id)
+    b.push_str(",\"label\":")
+    push_json_str(mut b, p.label)
+    b.push_str(",\"schema\":")
+    push_json_str(mut b, p.schema)
+    b.push_str(",\"required\":")
+    if p.required { b.push_str("true") } else { b.push_str("false") }
+    if p.evidence_key is .Some(ek) {
+        b.push_str(",\"evidenceKey\":")
+        push_json_str(mut b, ek)
+    }
+    b.push_byte(125u8)
+}
+
+pub fn push_ports_json(mut b: std.bytes.Bytes, ports: [Port]) {
+    b.push_byte(91u8)
+    for i in 0u64..ports.len() {
+        if i > 0u64 { b.push_byte(44u8) }
+        push_port_json(mut b, ports[i])
+    }
+    b.push_byte(93u8)
+}
+
+pub fn push_zoom_target_json(mut b: std.bytes.Bytes, zt: ZoomTarget) {
+    b.push_str("{\"kind\":")
+    push_json_str(mut b, zt.kind)
+    b.push_str(",\"ref\":")
+    push_json_str(mut b, zt.ref_id)
+    b.push_str(",\"token\":")
+    push_json_str(mut b, zt.token)
+    b.push_str(",\"label\":")
+    push_json_str(mut b, zt.label)
+    b.push_byte(125u8)
+}
+
+pub fn zoom_frame_json(frame: ZoomFrame) -> str {
+    let b = std.bytes.Bytes.new()
+    b.push_str("{\"authority\":\"read_only\",\"provenance\":\"declared\",\"verification\":")
+    push_json_str(mut b, frame.verification)
+    b.push_str(",\"level\":")
+    push_json_str(mut b, frame.level)
+    b.push_str(",\"refId\":")
+    push_json_str(mut b, frame.ref_id)
+    b.push_str(",\"path\":")
+    push_json_str_array(mut b, frame.path.view_of())
+    b.push_str(",\"breadcrumbs\":[")
+    for i in 0u64..frame.breadcrumbs.len() {
+        if i > 0u64 { b.push_byte(44u8) }
+        let c = frame.breadcrumbs[i]
+        b.push_str("{\"label\":")
+        push_json_str(mut b, c.label)
+        b.push_str(",\"path\":")
+        push_json_str_array(mut b, c.path.view_of())
+        b.push_str(",\"level\":")
+        push_json_str(mut b, c.level)
+        b.push_byte(125u8)
+    }
+    b.push_str("],\"title\":")
+    push_json_str(mut b, frame.title)
+    b.push_str(",\"summary\":")
+    push_json_str(mut b, frame.summary)
+    b.push_str(",\"boundary\":{\"inputs\":")
+    push_ports_json(mut b, frame.inputs.view_of())
+    b.push_str(",\"outputs\":")
+    push_ports_json(mut b, frame.outputs.view_of())
+    if frame.policy_gate is .Some(pg) {
+        b.push_str(",\"policyGate\":{\"state\":")
+        push_json_str(mut b, pg.state)
+        b.push_str(",\"owner\":")
+        push_json_str(mut b, pg.owner)
+        if pg.policy_ref is .Some(pr) {
+            b.push_str(",\"policyRef\":")
+            push_json_str(mut b, pr)
+        }
+        b.push_str(",\"requiredReceipts\":")
+        push_json_str_array(mut b, pg.required_receipts.view_of())
+        if pg.recovery_path is .Some(rp) {
+            b.push_str(",\"recoveryPath\":")
+            push_json_str(mut b, rp)
+        }
+        b.push_byte(125u8)
+    }
+    b.push_str(",\"alignmentIssues\":")
+    push_json_str_array(mut b, frame.alignment_issues.view_of())
+    b.push_str("},\"nodes\":[")
+    for i in 0u64..frame.nodes.len() {
+        if i > 0u64 { b.push_byte(44u8) }
+        let n = frame.nodes[i]
+        b.push_str("{\"id\":")
+        push_json_str(mut b, n.id)
+        b.push_str(",\"label\":")
+        push_json_str(mut b, n.label)
+        b.push_str(",\"kind\":")
+        push_json_str(mut b, n.kind)
+        b.push_str(",\"tier\":")
+        push_json_str(mut b, n.tier)
+        b.push_str(",\"surface\":")
+        push_json_str(mut b, n.surface)
+        b.push_str(",\"status\":")
+        push_json_str(mut b, n.status)
+        b.push_str(",\"owner\":")
+        push_json_str(mut b, n.owner)
+        b.push_str(",\"path\":")
+        push_json_str(mut b, n.path)
+        b.push_str(",\"gate\":")
+        push_json_str(mut b, n.gate)
+        b.push_str(",\"provenance\":\"declared\",\"verification\":")
+        push_json_str(mut b, n.verification)
+        b.push_str(",\"inputs\":")
+        push_ports_json(mut b, n.inputs.view_of())
+        b.push_str(",\"outputs\":")
+        push_ports_json(mut b, n.outputs.view_of())
+        if n.zoom_target is .Some(zt) {
+            b.push_str(",\"zoomTarget\":")
+            push_zoom_target_json(mut b, zt)
+        }
+        if n.evidence.len() > 0u64 {
+            b.push_str(",\"evidence\":")
+            push_json_str(mut b, n.evidence)
+        }
+        if n.notes.len() > 0u64 {
+            b.push_str(",\"notes\":")
+            push_json_str(mut b, n.notes)
+        }
+        if n.is_protected { b.push_str(",\"protected\":true") }
+        b.push_str(",\"affected\":")
+        if n.affected { b.push_str("true") } else { b.push_str("false") }
+        b.push_str(",\"protectedViolation\":")
+        if n.protected_violation { b.push_str("true") } else { b.push_str("false") }
+        b.push_byte(125u8)
+    }
+    b.push_str("],\"edges\":[")
+    for i in 0u64..frame.edges.len() {
+        if i > 0u64 { b.push_byte(44u8) }
+        let e = frame.edges[i]
+        b.push_str("{\"id\":")
+        push_json_str(mut b, e.id)
+        b.push_str(",\"source\":")
+        push_json_str(mut b, e.source)
+        b.push_str(",\"target\":")
+        push_json_str(mut b, e.target)
+        b.push_str(",\"relation\":")
+        push_json_str(mut b, e.relation)
+        b.push_str(",\"label\":")
+        push_json_str(mut b, e.label)
+        if e.source_port is .Some(sp) {
+            b.push_str(",\"sourcePort\":")
+            push_json_str(mut b, sp)
+        }
+        if e.target_port is .Some(tp) {
+            b.push_str(",\"targetPort\":")
+            push_json_str(mut b, tp)
+        }
+        if e.has_evidence {
+            b.push_str(",\"evidence\":")
+            push_json_str(mut b, e.evidence)
+        }
+        b.push_byte(125u8)
+    }
+    b.push_str("],\"unresolved\":")
+    push_json_str_array(mut b, frame.unresolved.view_of())
+    b.push_byte(125u8)
+    std.bytes.Bytes.into_str_lossy(move b)
+}

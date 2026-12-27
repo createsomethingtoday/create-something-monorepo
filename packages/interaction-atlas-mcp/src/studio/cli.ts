@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 
+import { readFile } from 'node:fs/promises';
+
 import {
   acceptSuggestion,
   addEdge,
@@ -14,6 +16,10 @@ import {
   readSession
 } from './store.js';
 import { healSessionProductionBindings } from './production-bindings.js';
+import {
+  evaluateOperatingBundleInput,
+  importSessionOperatingBundle
+} from './operating-bundle.js';
 import { startStudioServer } from './server.js';
 import type {
   AtlasCanvasNodeKind,
@@ -81,6 +87,8 @@ Usage:
   pnpm atlas:studio proposal-action --session SESSION_ID --proposal PROPOSAL_ID --action ACTION_ID --status approved|rejected|proposed [--note "..."]
   pnpm atlas:studio proposal-handoff --session SESSION_ID [--proposal PROPOSAL_ID]
   pnpm atlas:studio client-handoff --session SESSION_ID
+  pnpm atlas:studio bundle-check --file PATH [--baseline PATH]
+  pnpm atlas:studio bundle-import --session SESSION_ID --file PATH
   pnpm atlas:studio export --session SESSION_ID
   pnpm atlas:studio list
 `);
@@ -309,6 +317,57 @@ async function main(): Promise<void> {
     case 'client-handoff': {
       const session = await readSession(required(parsed.flags, 'session'));
       process.stdout.write(exportClientHandoffMarkdown(session));
+      return;
+    }
+
+    case 'bundle-check': {
+      const file = required(parsed.flags, 'file');
+      const baselineFile = str(parsed.flags, 'baseline');
+      const bundle = JSON.parse(await readFile(file, 'utf8')) as unknown;
+      const baseline = baselineFile
+        ? (JSON.parse(await readFile(baselineFile, 'utf8')) as unknown)
+        : undefined;
+      const result = evaluateOperatingBundleInput(bundle, { baseline });
+      console.log(
+        JSON.stringify(
+          {
+            evaluation: result.evaluation,
+            plan: result.plan,
+            zoom: result.zoom
+          },
+          null,
+          2
+        )
+      );
+      if (
+        (result.plan && !result.plan.protectedContractsSatisfied) ||
+        !result.evaluation.simulation.allPassed ||
+        result.evaluation.simulation.failedCount > 0
+      ) {
+        process.exitCode = 1;
+      }
+      return;
+    }
+
+    case 'bundle-import': {
+      const sessionId = required(parsed.flags, 'session');
+      const file = required(parsed.flags, 'file');
+      const bundle = JSON.parse(await readFile(file, 'utf8')) as unknown;
+      const result = await importSessionOperatingBundle(sessionId, bundle, {
+        setBaseline: !bool(parsed.flags, 'keep-baseline')
+      });
+      console.log(
+        JSON.stringify(
+          {
+            session: result.session.id,
+            nodes: result.session.canvas.nodes.length,
+            evaluation: result.evaluation,
+            zoom: result.zoom
+          },
+          null,
+          2
+        )
+      );
       return;
     }
 

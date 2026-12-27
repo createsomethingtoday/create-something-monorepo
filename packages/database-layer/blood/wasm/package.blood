@@ -1,0 +1,6 @@
+Package {
+    name: "operating_bundle_wasm"
+    version: "0.1.0"
+    ffi: Ffi { symbols: ["ob_evaluate", "ob_plan", "ob_zoom", "ob_project_atlas", "ob_project_draw"] }
+    deps: [Dep { name: "operating_bundle_core", source: .Path { path: "../core" } }]
+}

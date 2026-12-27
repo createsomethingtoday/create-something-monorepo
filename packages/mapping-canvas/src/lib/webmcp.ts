@@ -1,4 +1,9 @@
 import { fastExecutionTool } from './fast-execution';
+import {
+  evaluateDrawOperatingBundle,
+  projectBundleToDrawDocument
+} from './operating-bundle';
+import type { OperatingBundleV1 } from '@create-something/database-layer/operating-bundle';
 import { createConnectorResolver } from './connector-geometry';
 import { createAgentActivity, type AgentActivity } from './agent-activity';
 import { compileEdits, editCommandSchema, assertLockedLayersPreserved, visibleObjects, isLayerLocked } from './editing';
@@ -51,6 +56,18 @@ export type DrawController = {
   publishSnapshot?: (input: { expiresAt?: string }) => Promise<{ shareId: string; url: string; revision: number; expiresAt?: string | null }>;
   updateSnapshot?: (input: { expectedShareRevision: number }) => Promise<{ shareId: string; url: string; revision: number }>;
   revokeSnapshot?: () => Promise<void>;
+  getOperatingBundleState?: () => {
+    bundle: OperatingBundleV1 | null;
+    baseline: OperatingBundleV1 | null;
+    zoomPath: string[];
+    appliedDocumentId?: string | null;
+  };
+  setOperatingBundleState?: (next: {
+    bundle: OperatingBundleV1 | null;
+    baseline: OperatingBundleV1 | null;
+    zoomPath: string[];
+    appliedDocumentId: string | null;
+  }) => void;
 };
 
 export type DrawWebMcpTool = {
@@ -854,6 +871,40 @@ export function createDrawWebMcpTools(controller: DrawController): DrawWebMcpToo
     return receipt(controller, kind, ids, preserveViewport);
   };
   const activity = createAgentActivity(() => controller.getState().document.id, value => controller.activity?.(value));
+  let fallbackBundleState: {
+    bundle: OperatingBundleV1 | null;
+    baseline: OperatingBundleV1 | null;
+    zoomPath: string[];
+    appliedDocumentId: string | null;
+  } = {
+    bundle: null,
+    baseline: null,
+    zoomPath: [],
+    appliedDocumentId: null
+  };
+  const readBundleState = () => (controller.getOperatingBundleState ? controller.getOperatingBundleState() : fallbackBundleState);
+  const writeBundleState = (next: {
+    bundle: OperatingBundleV1 | null;
+    baseline: OperatingBundleV1 | null;
+    zoomPath: string[];
+    appliedDocumentId: string | null;
+  }) => {
+    fallbackBundleState = next;
+    controller.setOperatingBundleState?.(next);
+  };
+  const revokeBundleAuthorization = () => {
+    const current = readBundleState();
+    if (current.appliedDocumentId !== null && current.appliedDocumentId !== undefined) {
+      writeBundleState({
+        bundle: current.bundle,
+        baseline: current.baseline,
+        zoomPath: current.zoomPath,
+        appliedDocumentId: null
+      });
+    } else {
+      fallbackBundleState = { ...fallbackBundleState, appliedDocumentId: null };
+    }
+  };
   const tools: DrawWebMcpTool[] = [
     {
       name: 'draw_get_state', title: 'Inspect Draw canvas',
@@ -1494,6 +1545,7 @@ export function createDrawWebMcpTools(controller: DrawController): DrawWebMcpToo
         if (typeof input.title === 'string') operations.push({ type: 'set_title', title: input.title });
         const before = controller.getState().document;
         const result = await controller.applyOperations(operations, drawRevision(before));
+        revokeBundleAuthorization();
         const changed = changedObjectIds(result.before, result.after);
         const beforeOrder = result.before.objects.map(({ id }) => id), afterOrder = result.after.objects.map(({ id }) => id);
         const ids = JSON.stringify(beforeOrder) === JSON.stringify(afterOrder) ? changed : [...new Set([...changed, ...beforeOrder, ...afterOrder])];
@@ -1513,6 +1565,7 @@ export function createDrawWebMcpTools(controller: DrawController): DrawWebMcpToo
         if (operations.some((operation) => operation && typeof operation === 'object' && (operation as { type?: unknown }).type === 'replace_objects') && input.confirmation !== REPLACE_CONFIRMATION) throw new Error(`Whole-canvas replacement requires confirmation exactly "${REPLACE_CONFIRMATION}".`);
         const typed = operations as CanvasOperation[];
         const { before, after } = await controller.applyOperations(typed, currentRevision);
+        if (typed.some((op) => op.type === 'replace_objects')) revokeBundleAuthorization();
         const ids = [...new Set([...affectedIds(typed), ...changedObjectIds(before, after)])];
         return finish(transitionKind(before, typed), ids, before, after, typed.some(({ type }) => type === 'set_viewport'));
       }
@@ -1548,7 +1601,7 @@ export function createDrawWebMcpTools(controller: DrawController): DrawWebMcpToo
       name: 'draw_reset', title: 'Reset Draw canvas', description: `Clear the canvas and begin a new local document. Requires confirmation exactly "${RESET_CONFIRMATION}".`,
       inputSchema: { type: 'object', required: ['confirmation'], additionalProperties: false, properties: { confirmation: { type: 'string', const: RESET_CONFIRMATION } } },
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
-      execute: async (input) => { if (input.confirmation !== RESET_CONFIRMATION) throw new Error(`Reset requires confirmation exactly "${RESET_CONFIRMATION}".`); await controller.reset(); return receipt(controller, 'reset', []); }
+      execute: async (input) => { if (input.confirmation !== RESET_CONFIRMATION) throw new Error(`Reset requires confirmation exactly "${RESET_CONFIRMATION}".`); await controller.reset(); writeBundleState({ bundle: null, baseline: null, zoomPath: [], appliedDocumentId: null }); return receipt(controller, 'reset', []); }
     }
   ];
   const wrapped = tools.map(tool => ({ ...tool, execute: async (input: Record<string, unknown>) => {
@@ -1576,6 +1629,160 @@ export function createDrawWebMcpTools(controller: DrawController): DrawWebMcpToo
     execute: async input => activity.task(input, new Set(controller.getState().document.objects.map(object => object.id)))
   });
   wrapped.push(fastExecutionTool(wrapped, controller, tools.find(tool => tool.name === 'draw_inspect')!.execute));
+  wrapped.push(
+    {
+      name: 'draw_load_operating_bundle',
+      title: 'Load operating bundle',
+      description: 'Validate a create-something/operating-bundle.v1 JSON document fail-closed (declared/unverified only), run modeled ontology impact and workflow replay preview, and project the requested zoom level onto the Draw canvas.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['bundle'],
+        properties: {
+          bundle: { type: 'object' },
+          zoomPath: { type: 'array', items: { type: 'string' } },
+          setBaseline: { type: 'boolean' },
+          confirmation: { type: 'string' }
+        }
+      },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+      execute: async (input) => {
+        const currentDoc = controller.getState().document;
+        if (currentDoc.objects.length > 0 && input.confirmation !== REPLACE_CONFIRMATION) {
+          throw new Error(`Replacing a non-empty canvas requires confirmation exactly "${REPLACE_CONFIRMATION}".`);
+        }
+        const zoomPath = Array.isArray(input.zoomPath) ? input.zoomPath.map(String) : [];
+        const previous = readBundleState();
+        const setBaseline = input.setBaseline !== false;
+        const baseline = setBaseline ? null : previous.baseline;
+        const evaluated = evaluateDrawOperatingBundle(input.bundle, { baseline, zoomPath });
+        const projected = projectBundleToDrawDocument(evaluated.bundle, {
+          zoomPath: evaluated.zoom.path,
+          evaluation: evaluated.evaluation,
+          plan: evaluated.plan,
+          baseline
+        });
+        const currentRevision = drawRevision(currentDoc);
+        const { before, after } = await controller.applyOperations(
+          [
+            { type: 'set_title', title: projected.title },
+            { type: 'replace_objects', objects: projected.objects }
+          ],
+          currentRevision
+        );
+        writeBundleState({
+          bundle: evaluated.bundle,
+          baseline: setBaseline ? evaluated.bundle : (previous.baseline ?? evaluated.bundle),
+          zoomPath: evaluated.zoom.path,
+          appliedDocumentId: after.id
+        });
+        const receiptResult = finish('update', projected.objects.map((o) => o.id), before, after, false);
+        return {
+          ok: true,
+          evaluation: evaluated.evaluation,
+          plan: evaluated.plan,
+          zoom: evaluated.zoom,
+          receipt: receiptResult
+        };
+      }
+    },
+    {
+      name: 'draw_zoom_operating_bundle',
+      title: 'Zoom operating bundle',
+      description: 'Zoom into a subgraph, workflow, or evidence frame of the active (or supplied) operating bundle and re-project that level onto the Draw canvas.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['zoomPath'],
+        properties: {
+          zoomPath: { type: 'array', items: { type: 'string' } },
+          bundle: { type: 'object' }
+        }
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      execute: async (input) => {
+        const state = readBundleState();
+        const currentDoc = controller.getState().document;
+        const bundleAppliedToCurrentDoc =
+          Boolean(state.bundle) &&
+          typeof state.appliedDocumentId === 'string' &&
+          state.appliedDocumentId.length > 0 &&
+          state.appliedDocumentId === currentDoc.id;
+        if (!bundleAppliedToCurrentDoc && currentDoc.objects.length > 0) {
+          throw new Error(
+            `Replacing a non-empty canvas without a bundle applied to the current document requires calling draw_load_operating_bundle with confirmation "${REPLACE_CONFIRMATION}".`
+          );
+        }
+        const sourceBundle = input.bundle ?? state.bundle;
+        if (!sourceBundle) throw new Error('No active operating bundle. Call draw_load_operating_bundle first or pass bundle.');
+        const zoomPath = Array.isArray(input.zoomPath) ? input.zoomPath.map(String) : [];
+        const evaluated = evaluateDrawOperatingBundle(sourceBundle, {
+          baseline: state.baseline,
+          zoomPath
+        });
+        const projected = projectBundleToDrawDocument(evaluated.bundle, {
+          zoomPath: evaluated.zoom.path,
+          evaluation: evaluated.evaluation,
+          plan: evaluated.plan,
+          baseline: state.baseline
+        });
+        const { before, after } = await controller.applyOperations(
+          [
+            { type: 'set_title', title: projected.title },
+            { type: 'replace_objects', objects: projected.objects }
+          ],
+          drawRevision(currentDoc)
+        );
+        writeBundleState({
+          bundle: evaluated.bundle,
+          baseline: state.baseline,
+          zoomPath: evaluated.zoom.path,
+          appliedDocumentId: after.id
+        });
+        finish('update', projected.objects.map((o) => o.id), before, after, false);
+        return {
+          ok: true,
+          zoom: evaluated.zoom,
+          affectedNodeIds: evaluated.plan?.affectedNodeIds ?? [],
+          boundaryAlignmentIssues: evaluated.zoom.boundary.alignmentIssues
+        };
+      }
+    },
+    {
+      name: 'draw_evaluate_operating_bundle',
+      title: 'Evaluate operating bundle',
+      description: 'Read-only validation of an operating bundle: checks provenance/verification invariants, ontology impact closure vs baseline, workflow replay expectations, and recursive zoom boundary alignment without modifying the canvas.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['bundle'],
+        properties: {
+          bundle: { type: 'object' },
+          baseline: { type: 'object' },
+          protectedNodeIds: { type: 'array', items: { type: 'string' } },
+          zoomPath: { type: 'array', items: { type: 'string' } }
+        }
+      },
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      execute: async (input) => {
+        const baseline = input.baseline ?? readBundleState().baseline ?? null;
+        const zoomPath = Array.isArray(input.zoomPath) ? input.zoomPath.map(String) : [];
+        const protectedNodeIds = Array.isArray(input.protectedNodeIds) ? input.protectedNodeIds.map(String) : undefined;
+        const evaluated = evaluateDrawOperatingBundle(input.bundle, {
+          baseline: baseline as OperatingBundleV1 | null,
+          zoomPath,
+          protectedNodeIds
+        });
+        return {
+          ok: true,
+          authority: 'read_only',
+          evaluation: evaluated.evaluation,
+          plan: evaluated.plan,
+          zoom: evaluated.zoom
+        };
+      }
+    }
+  );
   return wrapped;
 }
 

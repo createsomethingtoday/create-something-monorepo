@@ -43,6 +43,21 @@
     "./topology-diagnostics.json": "./data/create-something-topology-diagnostics.json",
     "./ontology": "./scripts/lib/ontology.mjs",
     "./ontology/v1/contract.json": "./ontology/v1/contract.json",
+    "./operating-bundle": {
+      "types": "./dist/operating-bundle.d.ts",
+      "default": "./dist/operating-bundle.js"
+    },
+    "./operating-bundle/blood": {
+      "types": "./dist/operating-bundle-blood.d.ts",
+      "default": "./dist/operating-bundle-blood.js"
+    },
+    "./wasm/operating-bundle.wasm": "./dist/wasm/operating-bundle.wasm",
+    "./operating-bundle/runtime": {
+      "types": "./scripts/lib/operating-bundle-runtime.d.ts",
+      "default": "./scripts/lib/operating-bundle-runtime.mjs"
+    },
+    "./operating-bundle/v1/schema.json": "./contracts/operating-bundle/v1/schema.json",
+    "./operating-bundle/v1/examples/release-promotion.json": "./contracts/operating-bundle/v1/examples/release-promotion.operating-bundle.json",
     "./judgment-data": {
       "types": "./dist/judgment-data.d.ts",
       "default": "./dist/judgment-data.js"
@@ -53,8 +68,9 @@
     }
   },
   "scripts": {
-    "prebuild": "pnpm --filter @create-something/canvas-kernel build",
+    "prebuild": "pnpm --filter @create-something/canvas-kernel build && pnpm --filter @createsomething/workflow-compiler build",
     "build": "tsc",
+    "postbuild": "node blood/wasm/build.mjs",
     "typecheck": "tsc --noEmit",
     "refresh": "node scripts/refresh-operating-topology.mjs",
     "refresh:install": "node scripts/refresh-operating-topology.mjs --install-atlas-session",
@@ -96,11 +112,20 @@
     "ontology:export": "node scripts/ontology.mjs export",
     "ontology:plan": "node scripts/ontology.mjs plan",
     "ontology:verify:engine": "node scripts/verify-ontology-engine.mjs",
+    "operating-bundle:check": "node scripts/operating-bundle.mjs check",
+    "operating-bundle:simulate": "node scripts/operating-bundle.mjs simulate",
+    "operating-bundle:plan": "node scripts/operating-bundle.mjs plan",
+    "operating-bundle:zoom": "node scripts/operating-bundle.mjs zoom",
+    "operating-bundle:project": "node scripts/operating-bundle.mjs project",
+    "operating-bundle:blood:check": "cd blood && blood check",
+    "operating-bundle:blood:test": "cd blood && blood test",
+    "operating-bundle:blood:build": "node blood/wasm/build.mjs --compile",
     "judgment:test": "pnpm build && node --test test/judgment-*.test.mjs",
     "execution:inventory": "node scripts/execution-inventory.mjs"
   },
   "dependencies": {
-    "@create-something/canvas-kernel": "workspace:*"
+    "@create-something/canvas-kernel": "workspace:*",
+    "@createsomething/workflow-compiler": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "24.10.9",

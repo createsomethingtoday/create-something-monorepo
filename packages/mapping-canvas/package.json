@@ -37,6 +37,7 @@
   },
   "dependencies": {
     "@create-something/canon": "workspace:*",
+    "@create-something/database-layer": "workspace:*",
     "fflate": "0.8.2"
   },
   "devDependencies": {

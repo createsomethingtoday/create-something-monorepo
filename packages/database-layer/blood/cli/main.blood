@@ -1,0 +1,133 @@
+namespace operating_bundle_cli
+
+fn write_line(text: str) needs { std.sys.Stdio } fails { operating_bundle_core.BundleError } {
+    let bytes = std.bytes.of_str("${text}\n")
+    try { std.sys.Stdio.write_out(bytes.view_of())? } catch {
+        std.sys.IoError { .. } => fail operating_bundle_core.make_err("IO_ERROR", "<stdout>", "Unable to write output."),
+    }
+}
+
+fn err_line(text: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln(text)
+}
+
+fn read_file_checked(path: str) -> str needs { std.sys.Fs } fails { operating_bundle_core.BundleError } {
+    try { std.sys.Fs.read_text(path)? } catch {
+        std.sys.IoError { .. } => fail operating_bundle_core.make_err("INVALID_VALUE", path, "Unable to read file."),
+        std.Malformed { .. } => fail operating_bundle_core.make_err("INVALID_JSON", path, "File is not valid UTF-8."),
+    }
+}
+
+fn run_cli(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { operating_bundle_core.BundleError } {
+    let cmd = if args.len() > 0u64 { args[0u64] } else { "check" }
+    if cmd == "check" {
+        if args.len() < 2u64 {
+            fail operating_bundle_core.make_err("MISSING_FIELD", "argv", "Usage: operating-bundle-cli check <bundle.json>")
+        }
+        let text = read_file_checked(args[1u64])?
+        let bundle = operating_bundle_core.parse_bundle(text)?
+        let ev = operating_bundle_core.evaluate_bundle(bundle, "blood_native")?
+        write_line(operating_bundle_core.evaluation_summary_json(ev))?
+        if ev.failed_count > 0u64 { return 1u8 }
+        return 0u8
+    }
+    if cmd == "simulate" {
+        if args.len() < 2u64 {
+            fail operating_bundle_core.make_err("MISSING_FIELD", "argv", "Usage: operating-bundle-cli simulate <bundle.json>")
+        }
+        let text = read_file_checked(args[1u64])?
+        let bundle = operating_bundle_core.parse_bundle(text)?
+        let ev = operating_bundle_core.evaluate_bundle(bundle, "blood_native")?
+        write_line(operating_bundle_core.evaluation_summary_json(ev))?
+        if !ev.all_passed { return 1u8 }
+        return 0u8
+    }
+    if cmd == "plan" {
+        if args.len() < 3u64 {
+            fail operating_bundle_core.make_err("MISSING_FIELD", "argv", "Usage: operating-bundle-cli plan <baseline.json> <proposed.json> [protected-node-id ...]")
+        }
+        let base = operating_bundle_core.parse_bundle(read_file_checked(args[1u64])?)?
+        let prop = operating_bundle_core.parse_bundle(read_file_checked(args[2u64])?)?
+        let extra = Vec.new<str>()
+        for i in 3u64..args.len() { extra.push(args[i].clone()) }
+        let plan = operating_bundle_core.plan_bundle_change(base, prop, extra.view_of(), true)?
+        write_line(operating_bundle_core.plan_result_json(plan))?
+        if !plan.protected_contracts_satisfied { return 1u8 }
+        return 0u8
+    }
+    if cmd == "zoom" {
+        if args.len() < 2u64 {
+            fail operating_bundle_core.make_err("MISSING_FIELD", "argv", "Usage: operating-bundle-cli zoom <bundle.json> [step ...]")
+        }
+        let bundle = operating_bundle_core.parse_bundle(read_file_checked(args[1u64])?)?
+        let ev = operating_bundle_core.evaluate_bundle(bundle, "blood_native")?
+        let zp = Vec.new<str>()
+        for i in 2u64..args.len() { zp.push(args[i].clone()) }
+        let empty_s = Vec.new<str>()
+        let empty_v = Vec.new<operating_bundle_core.ProtectedViolation>()
+        let frame = operating_bundle_core.resolve_zoom(bundle, zp.view_of(), ev, false, empty_s.view_of(), empty_v.view_of())?
+        write_line(operating_bundle_core.zoom_frame_json(frame))?
+        return 0u8
+    }
+    if cmd == "project" {
+        if args.len() < 2u64 {
+            fail operating_bundle_core.make_err("MISSING_FIELD", "argv", "Usage: operating-bundle-cli project <bundle.json> --format atlas|draw [--zoom step1,step2]")
+        }
+        let file = args[1u64]
+        let fmt = "draw"
+        let zp = Vec.new<str>()
+        loop (i: u64 = 2u64) {
+            if i >= args.len() { break }
+            let a = args[i]
+            if a == "--format" && i + 1u64 < args.len() {
+                fmt = args[i + 1u64]
+                continue(i + 2u64)
+            }
+            if a == "--zoom" && i + 1u64 < args.len() {
+                for part in args[i + 1u64].split(",") {
+                    if part.len() > 0u64 { zp.push(part.clone()) }
+                }
+                continue(i + 2u64)
+            }
+            continue(i + 1u64)
+        }
+        let bundle = operating_bundle_core.parse_bundle(read_file_checked(file)?)?
+        let ev = operating_bundle_core.evaluate_bundle(bundle, "blood_native")?
+        let empty_s = Vec.new<str>()
+        let empty_v = Vec.new<operating_bundle_core.ProtectedViolation>()
+        let frame = operating_bundle_core.resolve_zoom(bundle, zp.view_of(), ev, false, empty_s.view_of(), empty_v.view_of())?
+        if fmt == "atlas" {
+            write_line(operating_bundle_core.project_atlas_canvas_json(frame, "2026-12-26T00:00:00.000Z"))?
+        } else {
+            write_line(operating_bundle_core.project_draw_document_json(bundle, frame, "", "2026-12-26T00:00:00.000Z"))?
+        }
+        return 0u8
+    }
+    fail operating_bundle_core.make_err("INVALID_VALUE", "argv", "Unknown command \"${cmd}\". Expected check, simulate, plan, zoom, or project.")
+}
+
+fn err_json(code: str, path: str, message: str) -> str {
+    let b = std.bytes.Bytes.new()
+    b.push_str("{\"ok\":false,\"code\":")
+    operating_bundle_core.push_json_str(mut b, code)
+    b.push_str(",\"path\":")
+    operating_bundle_core.push_json_str(mut b, path)
+    b.push_str(",\"error\":")
+    operating_bundle_core.push_json_str(mut b, message)
+    b.push_byte(125u8)
+    std.bytes.Bytes.into_str_lossy(move b)
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        try {
+            run_cli(args.view_of())?
+        } catch {
+            err => {
+                err_line(err_json(err.code, err.path, err.message))
+                1u8
+            },
+        }
+    }
+}

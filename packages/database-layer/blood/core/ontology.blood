@@ -1,0 +1,617 @@
+namespace operating_bundle_core
+
+// Shared error type returned by every fail-closed validator and evaluator in core/.
+pub struct BundleError {
+    pub code: str,
+    pub path: str,
+    pub message: str,
+}
+
+pub fn make_err(code: str, path: str, message: str) -> BundleError {
+    BundleError { code: code.clone(), path: path.clone(), message: message.clone() }
+}
+
+// Lowercase 64-character hex SHA-256 digest using pure Blood std.crypto.sha256 (Wasm-safe).
+pub fn sha256_hex(data: [u8]) -> str {
+    let raw: [u8; 32] = std.crypto.sha256(data)
+    let digits = "0123456789abcdef"
+    let b = std.bytes.Bytes.with_capacity(64u64)
+    for i in 0u64..32u64 {
+        let byte = raw[i].to_u64()
+        b.push_byte(digits.byte(byte / 16u64))
+        b.push_byte(digits.byte(byte % 16u64))
+    }
+    std.bytes.Bytes.into_str_lossy(move b)
+}
+
+pub fn sha256_str_hex(text: str) -> str {
+    let bytes = std.bytes.of_str(text)
+    sha256_hex(bytes.view_of())
+}
+
+// Exact lexicographic byte comparison matching JS `<` for ASCII / BMP keys.
+pub fn str_lt(a: str, b: str) -> bool {
+    let alen = a.len()
+    let blen = b.len()
+    let n = if alen < blen { alen } else { blen }
+    for i in 0u64..n {
+        let ab = a.byte(i)
+        let bb = b.byte(i)
+        if ab < bb { return true }
+        if ab > bb { return false }
+    }
+    alen < blen
+}
+
+pub fn sort_strs(mut items: Vec<str>) {
+    let n = items.len()
+    if n <= 1u64 { return }
+    for i in 1u64..n {
+        let j = i
+        loop (k: u64 = j) {
+            if k == 0u64 { break }
+            if !str_lt(items[k], items[k - 1u64]) { break }
+            let tmp = items[k - 1u64].clone()
+            let cur = items[k].clone()
+            items[k - 1u64] = move cur
+            items[k] = move tmp
+            continue(k - 1u64)
+        }
+    }
+}
+
+pub fn sort_indices_by_key(keys: [str]) -> Vec<u64> {
+    let out = Vec.with_capacity<u64>(keys.len())
+    for i in 0u64..keys.len() { out.push(i) }
+    let n = out.len()
+    if n <= 1u64 { return out }
+    for i in 1u64..n {
+        loop (k: u64 = i) {
+            if k == 0u64 { break }
+            if !str_lt(keys[out[k]], keys[out[k - 1u64]]) { break }
+            let tmp = out[k - 1u64]
+            out[k - 1u64] = out[k]
+            out[k] = tmp
+            continue(k - 1u64)
+        }
+    }
+    out
+}
+
+pub fn push_unique_str(mut out: Vec<str>, item: str) {
+    if !out.contains(item) { out.push(item.clone()) }
+}
+
+pub fn push_json_str(mut b: std.bytes.Bytes, s: str) {
+    let v = std.json.Value.Str { value: s.clone() }
+    let enc = std.json.Value.encode(v)
+    b.push_str(enc)
+}
+
+pub fn push_json_str_array(mut b: std.bytes.Bytes, items: [str]) {
+    b.push_byte(91u8) // [
+    for i in 0u64..items.len() {
+        if i > 0u64 { b.push_byte(44u8) } // ,
+        push_json_str(mut b, items[i])
+    }
+    b.push_byte(93u8) // ]
+}
+
+pub fn push_canonical_value(mut b: std.bytes.Bytes, v: std.json.Value) {
+    match v {
+        .Null => b.push_str("null"),
+        .Bool { value } => if value { b.push_str("true") } else { b.push_str("false") },
+        .Number { value } => b.push_str(value.text),
+        .Str { value } => push_json_str(mut b, value),
+        .List { items } => {
+            let n = std.buf.len(items)
+            b.push_byte(91u8)
+            for i in 0u64..n {
+                if i > 0u64 { b.push_byte(44u8) }
+                push_canonical_value(mut b, std.buf.get(items, i))
+            }
+            b.push_byte(93u8)
+        },
+        .Object { keys, values } => {
+            let n = std.buf.len(keys)
+            let order = sort_indices_by_key(std.buf.view_of(keys))
+            b.push_byte(123u8) // {
+            for pos in 0u64..n {
+                let idx = order[pos]
+                if pos > 0u64 { b.push_byte(44u8) }
+                push_json_str(mut b, std.buf.get(keys, idx))
+                b.push_byte(58u8) // :
+                push_canonical_value(mut b, std.buf.get(values, idx))
+            }
+            b.push_byte(125u8) // }
+        },
+    }
+}
+
+pub fn canonical_json(v: std.json.Value) -> str {
+    let b = std.bytes.Bytes.new()
+    push_canonical_value(mut b, v)
+    std.bytes.Bytes.into_str_lossy(move b)
+}
+
+// Exact mirror of packages/database-layer/ontology/v1/contract.json.
+pub const ONTOLOGY_VERSION: str = "substrate-ontology/v1"
+
+pub fn is_valid_tier(t: str) -> bool {
+    t == "Database" || t == "Automation" || t == "Judgment" || t == "Mixed"
+}
+
+pub fn is_valid_surface(s: str) -> bool {
+    s == "repo" || s == "client" || s == "app" || s == "package" || s == "worker" ||
+    s == "mcp" || s == "agent" || s == "config" || s == "policy" || s == "guide" || s == "doc"
+}
+
+pub fn is_valid_status(s: str) -> bool {
+    s == "mapped" || s == "needs_atlas" || s == "needs_substrate"
+}
+
+// Returns "source", "target", "both", or "" when unknown.
+pub fn relation_direction(rel: str) -> str {
+    if rel == "contains" { return "target" }
+    if rel == "depends_on" { return "source" }
+    if rel == "runs" { return "target" }
+    if rel == "client_overlay" { return "both" }
+    if rel == "governs" { return "target" }
+    if rel == "documents" { return "source" }
+    if rel == "renders" { return "source" }
+    if rel == "configures" { return "target" }
+    ""
+}
+
+pub struct OntologyNode {
+    pub id: str,
+    pub title: str,
+    pub owner: str,
+    pub path: str,
+    pub tier: str,
+    pub surface: str,
+    pub status: str,
+}
+
+pub fn OntologyNode.canonical_json(n: OntologyNode) -> str {
+    let b = std.bytes.Bytes.new()
+    b.push_str("{\"id\":")
+    push_json_str(mut b, n.id)
+    b.push_str(",\"owner\":")
+    push_json_str(mut b, n.owner)
+    b.push_str(",\"path\":")
+    push_json_str(mut b, n.path)
+    b.push_str(",\"status\":")
+    push_json_str(mut b, n.status)
+    b.push_str(",\"surface\":")
+    push_json_str(mut b, n.surface)
+    b.push_str(",\"tier\":")
+    push_json_str(mut b, n.tier)
+    b.push_str(",\"title\":")
+    push_json_str(mut b, n.title)
+    b.push_byte(125u8)
+    std.bytes.Bytes.into_str_lossy(move b)
+}
+
+pub struct OntologyEdge {
+    pub id: str,
+    pub source: str,
+    pub target: str,
+    pub relation: str,
+    pub has_evidence: bool,
+    pub evidence: str,
+}
+
+pub fn OntologyEdge.canonical_json(e: OntologyEdge) -> str {
+    let b = std.bytes.Bytes.new()
+    b.push_str("{")
+    if e.has_evidence {
+        b.push_str("\"evidence\":")
+        push_json_str(mut b, e.evidence)
+        b.push_byte(44u8)
+    }
+    b.push_str("\"id\":")
+    push_json_str(mut b, e.id)
+    b.push_str(",\"relation\":")
+    push_json_str(mut b, e.relation)
+    b.push_str(",\"source\":")
+    push_json_str(mut b, e.source)
+    b.push_str(",\"target\":")
+    push_json_str(mut b, e.target)
+    b.push_byte(125u8)
+    std.bytes.Bytes.into_str_lossy(move b)
+}
+
+pub struct OntologyModule {
+    pub id: str,
+    pub root_node_ids: Vec<str>,
+    pub nodes: Vec<OntologyNode>,
+    pub edges: Vec<OntologyEdge>,
+}
+
+pub fn sort_ontology_nodes(mut nodes: Vec<OntologyNode>) {
+    let n = nodes.len()
+    if n <= 1u64 { return }
+    for i in 1u64..n {
+        loop (k: u64 = i) {
+            if k == 0u64 { break }
+            if !str_lt(nodes[k].id, nodes[k - 1u64].id) { break }
+            let left = nodes[k - 1u64].clone()
+            let right = nodes[k].clone()
+            nodes[k - 1u64] = move right
+            nodes[k] = move left
+            continue(k - 1u64)
+        }
+    }
+}
+
+pub fn sort_ontology_edges(mut edges: Vec<OntologyEdge>) {
+    let n = edges.len()
+    if n <= 1u64 { return }
+    for i in 1u64..n {
+        loop (k: u64 = i) {
+            if k == 0u64 { break }
+            if !str_lt(edges[k].id, edges[k - 1u64].id) { break }
+            let left = edges[k - 1u64].clone()
+            let right = edges[k].clone()
+            edges[k - 1u64] = move right
+            edges[k] = move left
+            continue(k - 1u64)
+        }
+    }
+}
+
+pub fn compose_topology(modules: [OntologyModule]) -> OntologyModule fails { BundleError } {
+    if modules.len() == 0u64 {
+        fail make_err("INVALID_VALUE", "$.modules", "at least one module is required")
+    }
+    let node_map = Map.new<str, OntologyNode>()
+    let node_json = Map.new<str, str>()
+    let edge_map = Map.new<str, OntologyEdge>()
+    let edge_json = Map.new<str, str>()
+    let roots = Set.new<str>()
+
+    for mod_item in modules {
+        if mod_item.id.trim().len() == 0u64 {
+            fail make_err("INVALID_VALUE", "$.modules", "module id must be a nonempty string")
+        }
+        let seen_nodes = Set.new<str>()
+        for node in mod_item.nodes {
+            if node.id.trim().len() == 0u64 {
+                fail make_err("INVALID_VALUE", mod_item.id, "node id must be a nonempty string")
+            }
+            if seen_nodes.contains(node.id) {
+                fail make_err("DUPLICATE_ID", mod_item.id, "duplicate node ${node.id} in ${mod_item.id}")
+            }
+            seen_nodes.insert(node.id.clone())
+            let nj = node.canonical_json()
+            if node_json.get_view(node.id) is .Some(prev) {
+                if prev != nj {
+                    fail make_err("DUPLICATE_ID", mod_item.id, "conflicting node ${node.id}")
+                }
+            } else {
+                node_json.insert(node.id.clone(), move nj)
+                node_map.insert(node.id.clone(), node.clone())
+            }
+        }
+        let seen_edges = Set.new<str>()
+        for edge in mod_item.edges {
+            if edge.id.trim().len() == 0u64 {
+                fail make_err("INVALID_VALUE", mod_item.id, "edge id must be a nonempty string")
+            }
+            if seen_edges.contains(edge.id) {
+                fail make_err("DUPLICATE_ID", mod_item.id, "duplicate edge ${edge.id} in ${mod_item.id}")
+            }
+            seen_edges.insert(edge.id.clone())
+            let ej = edge.canonical_json()
+            if edge_json.get_view(edge.id) is .Some(prev) {
+                if prev != ej {
+                    fail make_err("DUPLICATE_ID", mod_item.id, "conflicting edge ${edge.id}")
+                }
+            } else {
+                edge_json.insert(edge.id.clone(), move ej)
+                edge_map.insert(edge.id.clone(), edge.clone())
+            }
+        }
+        for r in mod_item.root_node_ids {
+            roots.insert(r.clone())
+        }
+    }
+
+    let root_list = Vec.new<str>()
+    for r in roots.items_view() {
+        if !node_map.contains(r) {
+            fail make_err("UNKNOWN_REF", "$.rootNodeIds", "unknown root ${r}")
+        }
+        root_list.push(r.clone())
+    }
+    sort_strs(mut root_list)
+
+    let nodes = Vec.new<OntologyNode>()
+    for key in node_map.keys_view() {
+        let node = node_map.get(key) ?? fail make_err("UNKNOWN_REF", key, "missing node")
+        if node.title.trim().len() == 0u64 || node.owner.trim().len() == 0u64 {
+            fail make_err("INVALID_VALUE", node.id, "title and owner must be nonempty")
+        }
+        if !is_valid_tier(node.tier) {
+            fail make_err("INVALID_ONTOLOGY_TERM", node.id, "unknown tier ${node.tier}")
+        }
+        if !is_valid_surface(node.surface) {
+            fail make_err("INVALID_ONTOLOGY_TERM", node.id, "unknown surface ${node.surface}")
+        }
+        if !is_valid_status(node.status) {
+            fail make_err("INVALID_ONTOLOGY_TERM", node.id, "unknown status ${node.status}")
+        }
+        nodes.push(move node)
+    }
+    sort_ontology_nodes(mut nodes)
+
+    let edges = Vec.new<OntologyEdge>()
+    for key in edge_map.keys_view() {
+        let edge = edge_map.get(key) ?? fail make_err("UNKNOWN_REF", key, "missing edge")
+        if relation_direction(edge.relation).len() == 0u64 {
+            fail make_err("INVALID_ONTOLOGY_TERM", edge.id, "unknown relation ${edge.relation}")
+        }
+        if !node_map.contains(edge.source) || !node_map.contains(edge.target) {
+            fail make_err("UNKNOWN_REF", edge.id, "unknown edge endpoint for ${edge.id}")
+        }
+        edges.push(move edge)
+    }
+    sort_ontology_edges(mut edges)
+
+    OntologyModule {
+        id: "substrate:ontology:composed",
+        root_node_ids: move root_list,
+        nodes: move nodes,
+        edges: move edges,
+    }
+}
+
+pub fn composed_topology_canonical_json(graph: OntologyModule) -> str {
+    let b = std.bytes.Bytes.new()
+    b.push_str("{\"edges\":[")
+    for i in 0u64..graph.edges.len() {
+        if i > 0u64 { b.push_byte(44u8) }
+        b.push_str(graph.edges[i].canonical_json())
+    }
+    b.push_str("],\"id\":")
+    push_json_str(mut b, graph.id)
+    b.push_str(",\"nodes\":[")
+    for i in 0u64..graph.nodes.len() {
+        if i > 0u64 { b.push_byte(44u8) }
+        b.push_str(graph.nodes[i].canonical_json())
+    }
+    b.push_str("],\"rootNodeIds\":")
+    push_json_str_array(mut b, graph.root_node_ids.view_of())
+    b.push_byte(125u8)
+    std.bytes.Bytes.into_str_lossy(move b)
+}
+
+pub fn topology_digest(graph: OntologyModule) -> str {
+    sha256_str_hex(composed_topology_canonical_json(graph))
+}
+
+pub struct ProtectedViolation {
+    pub id: str,
+    pub reason: str,
+}
+
+pub struct PlanResult {
+    pub baseline_digest: str,
+    pub proposed_digest: str,
+    pub changed_root_node_ids: Vec<str>,
+    pub changed_node_ids: Vec<str>,
+    pub changed_edge_ids: Vec<str>,
+    pub affected_node_ids: Vec<str>,
+    pub protected_violations: Vec<ProtectedViolation>,
+    pub requires_review: bool,
+    pub protected_contracts_satisfied: bool,
+}
+
+fn add_adj(mut adj: Map<str, Vec<str>>, from: str, to: str) {
+    if adj.lookup(from) is .Some(cur) {
+        if !cur.contains(to) { cur.push(to.clone()) }
+        adj.insert(from.clone(), move cur)
+    } else {
+        let next = Vec.new<str>()
+        next.push(to.clone())
+        adj.insert(from.clone(), move next)
+    }
+}
+
+pub fn plan_topology_change(
+    base: OntologyModule,
+    next: OntologyModule,
+    protected_node_ids: [str],
+) -> PlanResult fails { BundleError } {
+    let empty_seeds = Vec.new<str>()
+    plan_topology_change_with_seeds(
+        base,
+        next,
+        protected_node_ids,
+        empty_seeds.view_of(),
+        empty_seeds.view_of(),
+    )?
+}
+
+pub fn plan_topology_change_with_seeds(
+    base: OntologyModule,
+    next: OntologyModule,
+    protected_node_ids: [str],
+    extra_changed_nodes: [str],
+    extra_changed_edges: [str],
+) -> PlanResult fails { BundleError } {
+    let base_roots = Set.new<str>()
+    for r in base.root_node_ids { base_roots.insert(r.clone()) }
+    let next_roots = Set.new<str>()
+    for r in next.root_node_ids { next_roots.insert(r.clone()) }
+
+    let changed_roots = Vec.new<str>()
+    for r in base.root_node_ids {
+        if !next_roots.contains(r) { push_unique_str(mut changed_roots, r) }
+    }
+    for r in next.root_node_ids {
+        if !base_roots.contains(r) { push_unique_str(mut changed_roots, r) }
+    }
+    sort_strs(mut changed_roots)
+
+    let changed_nodes = Set.new<str>()
+    for r in changed_roots { changed_nodes.insert(r.clone()) }
+    for seed in extra_changed_nodes { changed_nodes.insert(seed.clone()) }
+
+    let left_nodes = Map.new<str, str>()
+    for n in base.nodes { left_nodes.insert(n.id.clone(), n.canonical_json()) }
+    let right_nodes = Map.new<str, str>()
+    for n in next.nodes { right_nodes.insert(n.id.clone(), n.canonical_json()) }
+
+    for k in left_nodes.keys_view() {
+        let l = left_nodes.get(k) ?? ""
+        let r = right_nodes.lookup(k) ?? ""
+        if l != r { changed_nodes.insert(k.clone()) }
+    }
+    for k in right_nodes.keys_view() {
+        if !left_nodes.contains(k) { changed_nodes.insert(k.clone()) }
+    }
+
+    let left_edges = Map.new<str, OntologyEdge>()
+    let left_edge_json = Map.new<str, str>()
+    for e in base.edges {
+        left_edge_json.insert(e.id.clone(), e.canonical_json())
+        left_edges.insert(e.id.clone(), e.clone())
+    }
+    let right_edges = Map.new<str, OntologyEdge>()
+    let right_edge_json = Map.new<str, str>()
+    for e in next.edges {
+        right_edge_json.insert(e.id.clone(), e.canonical_json())
+        right_edges.insert(e.id.clone(), e.clone())
+    }
+
+    let changed_edges = Set.new<str>()
+    for eseed in extra_changed_edges { changed_edges.insert(eseed.clone()) }
+    for k in left_edge_json.keys_view() {
+        let l = left_edge_json.get(k) ?? ""
+        let r = right_edge_json.lookup(k) ?? ""
+        if l != r {
+            changed_edges.insert(k.clone())
+            if left_edges.lookup(k) is .Some(le) {
+                changed_nodes.insert(le.source.clone())
+                changed_nodes.insert(le.target.clone())
+            }
+            if right_edges.lookup(k) is .Some(re) {
+                changed_nodes.insert(re.source.clone())
+                changed_nodes.insert(re.target.clone())
+            }
+        }
+    }
+    for k in right_edge_json.keys_view() {
+        if !left_edge_json.contains(k) {
+            changed_edges.insert(k.clone())
+            if right_edges.lookup(k) is .Some(re) {
+                changed_nodes.insert(re.source.clone())
+                changed_nodes.insert(re.target.clone())
+            }
+        }
+    }
+
+    let adj = Map.new<str, Vec<str>>()
+    for e in base.edges {
+        let dir = relation_direction(e.relation)
+        if dir == "source" || dir == "both" { add_adj(mut adj, e.target, e.source) }
+        if dir == "target" || dir == "both" { add_adj(mut adj, e.source, e.target) }
+    }
+    for e in next.edges {
+        let dir = relation_direction(e.relation)
+        if dir == "source" || dir == "both" { add_adj(mut adj, e.target, e.source) }
+        if dir == "target" || dir == "both" { add_adj(mut adj, e.source, e.target) }
+    }
+
+    let affected_set = Set.new<str>()
+    let queue = Vec.new<str>()
+    for id in changed_nodes.items_view() {
+        affected_set.insert(id.clone())
+        queue.push(id.clone())
+    }
+    loop (qi: u64 = 0u64) {
+        if qi >= queue.len() { break }
+        let cur = queue[qi].clone()
+        if adj.lookup(cur) is .Some(neighbors) {
+            for nb in neighbors {
+                if !affected_set.contains(nb) {
+                    affected_set.insert(nb.clone())
+                    queue.push(nb.clone())
+                }
+            }
+        }
+        continue(qi + 1u64)
+    }
+
+    let base_ids = Set.new<str>()
+    for n in base.nodes { base_ids.insert(n.id.clone()) }
+    let violations = Vec.new<ProtectedViolation>()
+    let unique_protected = Vec.new<str>()
+    for pid in protected_node_ids { push_unique_str(mut unique_protected, pid) }
+    sort_strs(mut unique_protected)
+    for pid in unique_protected {
+        if !base_ids.contains(pid) {
+            fail make_err("UNKNOWN_REF", "$.protectedNodeIds", "protected node not in baseline: ${pid}")
+        }
+        if affected_set.contains(pid) {
+            violations.push(ProtectedViolation { id: pid.clone(), reason: "protected node changed or affected" })
+        }
+    }
+
+    let changed_node_list = Vec.new<str>()
+    for id in changed_nodes.items_view() { changed_node_list.push(id.clone()) }
+    sort_strs(mut changed_node_list)
+
+    let changed_edge_list = Vec.new<str>()
+    for id in changed_edges.items_view() { changed_edge_list.push(id.clone()) }
+    sort_strs(mut changed_edge_list)
+
+    let affected_list = Vec.new<str>()
+    for id in affected_set.items_view() { affected_list.push(id.clone()) }
+    sort_strs(mut affected_list)
+
+    PlanResult {
+        baseline_digest: topology_digest(base),
+        proposed_digest: topology_digest(next),
+        changed_root_node_ids: move changed_roots,
+        changed_node_ids: move changed_node_list,
+        changed_edge_ids: move changed_edge_list,
+        affected_node_ids: move affected_list,
+        requires_review: affected_set.len() > 0u64,
+        protected_contracts_satisfied: violations.len() == 0u64,
+        protected_violations: move violations,
+    }
+}
+
+pub fn plan_result_json(plan: PlanResult) -> str {
+    let b = std.bytes.Bytes.new()
+    b.push_str("{\"schema\":\"substrate-ontology-plan/v1\",\"verification\":\"local_structural_and_modeled_impact\",\"authority\":\"review_only\",\"baselineDigest\":")
+    push_json_str(mut b, plan.baseline_digest)
+    b.push_str(",\"proposedDigest\":")
+    push_json_str(mut b, plan.proposed_digest)
+    b.push_str(",\"changedRootNodeIds\":")
+    push_json_str_array(mut b, plan.changed_root_node_ids.view_of())
+    b.push_str(",\"changedNodeIds\":")
+    push_json_str_array(mut b, plan.changed_node_ids.view_of())
+    b.push_str(",\"changedEdgeIds\":")
+    push_json_str_array(mut b, plan.changed_edge_ids.view_of())
+    b.push_str(",\"affectedNodeIds\":")
+    push_json_str_array(mut b, plan.affected_node_ids.view_of())
+    b.push_str(",\"protectedViolations\":[")
+    for i in 0u64..plan.protected_violations.len() {
+        if i > 0u64 { b.push_byte(44u8) }
+        b.push_str("{\"id\":")
+        push_json_str(mut b, plan.protected_violations[i].id)
+        b.push_str(",\"reason\":")
+        push_json_str(mut b, plan.protected_violations[i].reason)
+        b.push_byte(125u8)
+    }
+    b.push_str("],\"requiresReview\":")
+    if plan.requires_review { b.push_str("true") } else { b.push_str("false") }
+    b.push_str(",\"protectedContractsSatisfied\":")
+    if plan.protected_contracts_satisfied { b.push_str("true") } else { b.push_str("false") }
+    b.push_str(",\"limits\":[\"Impact follows declared relation directions only.\",\"Computed by pure Blood ontology engine using std.crypto.sha256.\",\"No OWL entailment, SHACL engine, proof checker, live state or execution authorization verified.\"]}")
+    std.bytes.Bytes.into_str_lossy(move b)
+}

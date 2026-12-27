@@ -1,4 +1,9 @@
 import type { SharedCanvasState } from '@create-something/canvas-kernel/shared-canvas-state';
+import type {
+  OperatingBundleV1,
+  OperatingBundleVerificationStage,
+  OperatingBundleZoomTarget
+} from '@create-something/database-layer/operating-bundle';
 
 export type AtlasCanvasNodeKind =
   | 'actor'
@@ -144,6 +149,11 @@ export type AtlasCanvasNode = {
   governanceRecords?: AtlasGovernanceRecordRef[];
   bindings?: AtlasPrimitiveBinding[];
   sync?: AtlasNodeSync;
+  zoomRef?: OperatingBundleZoomTarget;
+  provenance?: {
+    kind: 'declared' | 'derived' | 'observed';
+    verification: OperatingBundleVerificationStage;
+  };
   createdBy: AtlasSessionActor;
   updatedAt: string;
 };
@@ -246,6 +256,8 @@ export type AtlasSession = {
   mediaProject?: AtlasMediaProjectRef;
   proposals?: AtlasWritebackProposal[];
   suggestions: AtlasSuggestion[];
+  operatingBundle?: OperatingBundleV1;
+  operatingBundleBaseline?: OperatingBundleV1;
 };
 
 export type AtlasPaletteItem = {

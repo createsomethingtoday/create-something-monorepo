@@ -59,6 +59,9 @@ jobs:
       - name: Build Canon package
         run: pnpm --filter @create-something/canon package
 
+      - name: Build Database Layer package
+        run: pnpm --filter @create-something/database-layer build
+
       - name: Check Draw
         run: pnpm --filter @create-something/mapping-canvas check
 

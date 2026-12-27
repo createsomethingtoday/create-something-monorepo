@@ -1,0 +1,234 @@
+namespace operating_bundle_core
+
+// Unicode-aware lowercasing aligned with ECMAScript String.prototype.toLowerCase().
+fn push_utf8(mut b: std.bytes.Bytes, cp: u32) {
+    if cp < 128u32 {
+        b.push_byte(cp.to_u8())
+    } else if cp < 2048u32 {
+        b.push_byte((192u32 | (cp >> 6u32)).to_u8())
+        b.push_byte((128u32 | (cp & 63u32)).to_u8())
+    } else if cp < 65536u32 {
+        b.push_byte((224u32 | (cp >> 12u32)).to_u8())
+        b.push_byte((128u32 | ((cp >> 6u32) & 63u32)).to_u8())
+        b.push_byte((128u32 | (cp & 63u32)).to_u8())
+    } else {
+        b.push_byte((240u32 | (cp >> 18u32)).to_u8())
+        b.push_byte((128u32 | ((cp >> 12u32) & 63u32)).to_u8())
+        b.push_byte((128u32 | ((cp >> 6u32) & 63u32)).to_u8())
+        b.push_byte((128u32 | (cp & 63u32)).to_u8())
+    }
+}
+
+fn lower_unicode_cp(cp: u32) -> u32 {
+    if cp < 65u32 { return cp }
+    if cp <= 90u32 { return cp + 32u32 }
+    if cp < 192u32 { return cp }
+    if cp >= 192u32 && cp <= 214u32 { return cp + 32u32 }
+    if cp >= 216u32 && cp <= 222u32 { return cp + 32u32 }
+    if cp >= 256u32 && cp <= 302u32 && ((cp - 256u32) & 1u32) == 0u32 { return cp + 1u32 }
+    if cp >= 306u32 && cp <= 310u32 && ((cp - 306u32) & 1u32) == 0u32 { return cp + 1u32 }
+    if cp >= 313u32 && cp <= 327u32 && ((cp - 313u32) & 1u32) == 0u32 { return cp + 1u32 }
+    if cp >= 330u32 && cp <= 374u32 && ((cp - 330u32) & 1u32) == 0u32 { return cp + 1u32 }
+    if cp == 376u32 { return cp - 121u32 }
+    if cp >= 377u32 && cp <= 381u32 && ((cp - 377u32) & 1u32) == 0u32 { return cp + 1u32 }
+    if cp == 385u32 { return cp + 210u32 }
+    if cp >= 386u32 && cp <= 388u32 && ((cp - 386u32) & 1u32) == 0u32 { return cp + 1u32 }
+    if cp == 390u32 { return cp + 206u32 }
+    if cp == 391u32 { return cp + 1u32 }
+    if cp >= 393u32 && cp <= 394u32 { return cp + 205u32 }
+    if cp == 395u32 { return cp + 1u32 }
+    if cp == 398u32 { return cp + 79u32 }
+    if cp == 399u32 { return cp + 202u32 }
+    if cp == 400u32 { return cp + 203u32 }
+    if cp == 401u32 { return cp + 1u32 }
+    if cp == 403u32 { return cp + 205u32 }
+    if cp == 404u32 { return cp + 207u32 }
+    if cp == 406u32 { return cp + 211u32 }
+    if cp == 407u32 { return cp + 209u32 }
+    if cp == 408u32 { return cp + 1u32 }
+    if cp == 412u32 { return cp + 211u32 }
+    if cp == 413u32 { return cp + 213u32 }
+    if cp == 415u32 { return cp + 214u32 }
+    if cp >= 416u32 && cp <= 420u32 && ((cp - 416u32) & 1u32) == 0u32 { return cp + 1u32 }
+    if cp == 422u32 { return cp + 218u32 }
+    if cp == 423u32 { return cp + 1u32 }
+    if cp == 425u32 { return cp + 218u32 }
+    if cp == 428u32 { return cp + 1u32 }
+    if cp == 430u32 { return cp + 218u32 }
+    if cp == 431u32 { return cp + 1u32 }
+    if cp >= 433u32 && cp <= 434u32 { return cp + 217u32 }
+    if cp >= 435u32 && cp <= 437u32 && ((cp - 435u32) & 1u32) == 0u32 { return cp + 1u32 }
+    if cp == 439u32 { return cp + 219u32 }
+    if cp == 440u32 { return cp + 1u32 }
+    if cp == 444u32 { return cp + 1u32 }
+    if cp == 452u32 { return cp + 2u32 }
+    if cp == 453u32 { return cp + 1u32 }
+    if cp == 455u32 { return cp + 2u32 }
+    if cp == 456u32 { return cp + 1u32 }
+    if cp == 458u32 { return cp + 2u32 }
+    if cp >= 459u32 && cp <= 475u32 && ((cp - 459u32) & 1u32) == 0u32 { return cp + 1u32 }
+    if cp >= 478u32 && cp <= 494u32 && ((cp - 478u32) & 1u32) == 0u32 { return cp + 1u32 }
+    if cp == 497u32 { return cp + 2u32 }
+    if cp >= 498u32 && cp <= 500u32 && ((cp - 498u32) & 1u32) == 0u32 { return cp + 1u32 }
+    if cp == 502u32 { return cp - 97u32 }
+    if cp == 503u32 { return cp - 56u32 }
+    if cp >= 504u32 && cp <= 542u32 && ((cp - 504u32) & 1u32) == 0u32 { return cp + 1u32 }
+    if cp == 544u32 { return cp - 130u32 }
+    if cp >= 546u32 && cp <= 562u32 && ((cp - 546u32) & 1u32) == 0u32 { return cp + 1u32 }
+    if cp == 570u32 { return cp + 10795u32 }
+    if cp == 571u32 { return cp + 1u32 }
+    if cp == 573u32 { return cp - 163u32 }
+    if cp == 574u32 { return cp + 10792u32 }
+    if cp == 577u32 { return cp + 1u32 }
+    if cp == 579u32 { return cp - 195u32 }
+    if cp == 580u32 { return cp + 69u32 }
+    if cp == 581u32 { return cp + 71u32 }
+    if cp >= 582u32 && cp <= 590u32 && ((cp - 582u32) & 1u32) == 0u32 { return cp + 1u32 }
+    if cp >= 880u32 && cp <= 882u32 && ((cp - 880u32) & 1u32) == 0u32 { return cp + 1u32 }
+    if cp == 886u32 { return cp + 1u32 }
+    if cp == 895u32 { return cp + 116u32 }
+    if cp == 902u32 { return cp + 38u32 }
+    if cp >= 904u32 && cp <= 906u32 { return cp + 37u32 }
+    if cp == 908u32 { return cp + 64u32 }
+    if cp >= 910u32 && cp <= 911u32 { return cp + 63u32 }
+    if cp >= 913u32 && cp <= 929u32 { return cp + 32u32 }
+    if cp >= 931u32 && cp <= 939u32 { return cp + 32u32 }
+    if cp == 975u32 { return cp + 8u32 }
+    if cp >= 984u32 && cp <= 1006u32 && ((cp - 984u32) & 1u32) == 0u32 { return cp + 1u32 }
+    if cp == 1012u32 { return cp - 60u32 }
+    if cp == 1015u32 { return cp + 1u32 }
+    if cp == 1017u32 { return cp - 7u32 }
+    if cp == 1018u32 { return cp + 1u32 }
+    if cp >= 1021u32 && cp <= 1023u32 { return cp - 130u32 }
+    if cp >= 1024u32 && cp <= 1039u32 { return cp + 80u32 }
+    if cp >= 1040u32 && cp <= 1071u32 { return cp + 32u32 }
+    if cp >= 1120u32 && cp <= 1152u32 && ((cp - 1120u32) & 1u32) == 0u32 { return cp + 1u32 }
+    if cp >= 1162u32 && cp <= 1214u32 && ((cp - 1162u32) & 1u32) == 0u32 { return cp + 1u32 }
+    if cp == 1216u32 { return cp + 15u32 }
+    if cp >= 1217u32 && cp <= 1229u32 && ((cp - 1217u32) & 1u32) == 0u32 { return cp + 1u32 }
+    if cp >= 1232u32 && cp <= 1326u32 && ((cp - 1232u32) & 1u32) == 0u32 { return cp + 1u32 }
+    if cp >= 1329u32 && cp <= 1366u32 { return cp + 48u32 }
+    if cp >= 4256u32 && cp <= 4293u32 { return cp + 7264u32 }
+    if cp == 4295u32 { return cp + 7264u32 }
+    if cp == 4301u32 { return cp + 7264u32 }
+    if cp >= 5024u32 && cp <= 5103u32 { return cp + 38864u32 }
+    if cp >= 5104u32 && cp <= 5109u32 { return cp + 8u32 }
+    if cp == 7305u32 { return cp + 1u32 }
+    if cp >= 7312u32 && cp <= 7354u32 { return cp - 3008u32 }
+    if cp >= 7357u32 && cp <= 7359u32 { return cp - 3008u32 }
+    if cp >= 7680u32 && cp <= 7828u32 && ((cp - 7680u32) & 1u32) == 0u32 { return cp + 1u32 }
+    if cp == 7838u32 { return cp - 7615u32 }
+    if cp >= 7840u32 && cp <= 7934u32 && ((cp - 7840u32) & 1u32) == 0u32 { return cp + 1u32 }
+    if cp >= 7944u32 && cp <= 7951u32 { return cp - 8u32 }
+    if cp >= 7960u32 && cp <= 7965u32 { return cp - 8u32 }
+    if cp >= 7976u32 && cp <= 7983u32 { return cp - 8u32 }
+    if cp >= 7992u32 && cp <= 7999u32 { return cp - 8u32 }
+    if cp >= 8008u32 && cp <= 8013u32 { return cp - 8u32 }
+    if cp >= 8025u32 && cp <= 8031u32 && ((cp - 8025u32) & 1u32) == 0u32 { return cp - 8u32 }
+    if cp >= 8040u32 && cp <= 8047u32 { return cp - 8u32 }
+    if cp >= 8072u32 && cp <= 8079u32 { return cp - 8u32 }
+    if cp >= 8088u32 && cp <= 8095u32 { return cp - 8u32 }
+    if cp >= 8104u32 && cp <= 8111u32 { return cp - 8u32 }
+    if cp >= 8120u32 && cp <= 8121u32 { return cp - 8u32 }
+    if cp >= 8122u32 && cp <= 8123u32 { return cp - 74u32 }
+    if cp == 8124u32 { return cp - 9u32 }
+    if cp >= 8136u32 && cp <= 8139u32 { return cp - 86u32 }
+    if cp == 8140u32 { return cp - 9u32 }
+    if cp >= 8152u32 && cp <= 8153u32 { return cp - 8u32 }
+    if cp >= 8154u32 && cp <= 8155u32 { return cp - 100u32 }
+    if cp >= 8168u32 && cp <= 8169u32 { return cp - 8u32 }
+    if cp >= 8170u32 && cp <= 8171u32 { return cp - 112u32 }
+    if cp == 8172u32 { return cp - 7u32 }
+    if cp >= 8184u32 && cp <= 8185u32 { return cp - 128u32 }
+    if cp >= 8186u32 && cp <= 8187u32 { return cp - 126u32 }
+    if cp == 8188u32 { return cp - 9u32 }
+    if cp == 8486u32 { return cp - 7517u32 }
+    if cp == 8490u32 { return cp - 8383u32 }
+    if cp == 8491u32 { return cp - 8262u32 }
+    if cp == 8498u32 { return cp + 28u32 }
+    if cp >= 8544u32 && cp <= 8559u32 { return cp + 16u32 }
+    if cp == 8579u32 { return cp + 1u32 }
+    if cp >= 9398u32 && cp <= 9423u32 { return cp + 26u32 }
+    if cp >= 11264u32 && cp <= 11311u32 { return cp + 48u32 }
+    if cp == 11360u32 { return cp + 1u32 }
+    if cp == 11362u32 { return cp - 10743u32 }
+    if cp == 11363u32 { return cp - 3814u32 }
+    if cp == 11364u32 { return cp - 10727u32 }
+    if cp >= 11367u32 && cp <= 11371u32 && ((cp - 11367u32) & 1u32) == 0u32 { return cp + 1u32 }
+    if cp == 11373u32 { return cp - 10780u32 }
+    if cp == 11374u32 { return cp - 10749u32 }
+    if cp == 11375u32 { return cp - 10783u32 }
+    if cp == 11376u32 { return cp - 10782u32 }
+    if cp == 11378u32 { return cp + 1u32 }
+    if cp == 11381u32 { return cp + 1u32 }
+    if cp >= 11390u32 && cp <= 11391u32 { return cp - 10815u32 }
+    if cp >= 11392u32 && cp <= 11490u32 && ((cp - 11392u32) & 1u32) == 0u32 { return cp + 1u32 }
+    if cp >= 11499u32 && cp <= 11501u32 && ((cp - 11499u32) & 1u32) == 0u32 { return cp + 1u32 }
+    if cp == 11506u32 { return cp + 1u32 }
+    if cp >= 42560u32 && cp <= 42604u32 && ((cp - 42560u32) & 1u32) == 0u32 { return cp + 1u32 }
+    if cp >= 42624u32 && cp <= 42650u32 && ((cp - 42624u32) & 1u32) == 0u32 { return cp + 1u32 }
+    if cp >= 42786u32 && cp <= 42798u32 && ((cp - 42786u32) & 1u32) == 0u32 { return cp + 1u32 }
+    if cp >= 42802u32 && cp <= 42862u32 && ((cp - 42802u32) & 1u32) == 0u32 { return cp + 1u32 }
+    if cp >= 42873u32 && cp <= 42875u32 && ((cp - 42873u32) & 1u32) == 0u32 { return cp + 1u32 }
+    if cp == 42877u32 { return cp - 35332u32 }
+    if cp >= 42878u32 && cp <= 42886u32 && ((cp - 42878u32) & 1u32) == 0u32 { return cp + 1u32 }
+    if cp == 42891u32 { return cp + 1u32 }
+    if cp == 42893u32 { return cp - 42280u32 }
+    if cp >= 42896u32 && cp <= 42898u32 && ((cp - 42896u32) & 1u32) == 0u32 { return cp + 1u32 }
+    if cp >= 42902u32 && cp <= 42920u32 && ((cp - 42902u32) & 1u32) == 0u32 { return cp + 1u32 }
+    if cp == 42922u32 { return cp - 42308u32 }
+    if cp == 42923u32 { return cp - 42319u32 }
+    if cp == 42924u32 { return cp - 42315u32 }
+    if cp == 42925u32 { return cp - 42305u32 }
+    if cp == 42926u32 { return cp - 42308u32 }
+    if cp == 42928u32 { return cp - 42258u32 }
+    if cp == 42929u32 { return cp - 42282u32 }
+    if cp == 42930u32 { return cp - 42261u32 }
+    if cp == 42931u32 { return cp + 928u32 }
+    if cp >= 42932u32 && cp <= 42946u32 && ((cp - 42932u32) & 1u32) == 0u32 { return cp + 1u32 }
+    if cp == 42948u32 { return cp - 48u32 }
+    if cp == 42949u32 { return cp - 42307u32 }
+    if cp == 42950u32 { return cp - 35384u32 }
+    if cp >= 42951u32 && cp <= 42953u32 && ((cp - 42951u32) & 1u32) == 0u32 { return cp + 1u32 }
+    if cp == 42955u32 { return cp - 42343u32 }
+    if cp >= 42956u32 && cp <= 42970u32 && ((cp - 42956u32) & 1u32) == 0u32 { return cp + 1u32 }
+    if cp == 42972u32 { return cp - 42561u32 }
+    if cp == 42973u32 { return cp - 42342u32 }
+    if cp == 42978u32 { return cp - 42342u32 }
+    if cp == 42997u32 { return cp + 1u32 }
+    if cp >= 43884u32 && cp <= 43885u32 { return cp - 33u32 }
+    if cp >= 65313u32 && cp <= 65338u32 { return cp + 32u32 }
+    if cp >= 66560u32 && cp <= 66599u32 { return cp + 40u32 }
+    if cp >= 66736u32 && cp <= 66771u32 { return cp + 40u32 }
+    if cp >= 66928u32 && cp <= 66938u32 { return cp + 39u32 }
+    if cp >= 66940u32 && cp <= 66954u32 { return cp + 39u32 }
+    if cp >= 66956u32 && cp <= 66962u32 { return cp + 39u32 }
+    if cp >= 66964u32 && cp <= 66965u32 { return cp + 39u32 }
+    if cp >= 68736u32 && cp <= 68786u32 { return cp + 64u32 }
+    if cp >= 68944u32 && cp <= 68965u32 { return cp + 32u32 }
+    if cp >= 71840u32 && cp <= 71871u32 { return cp + 32u32 }
+    if cp >= 93760u32 && cp <= 93791u32 { return cp + 32u32 }
+    if cp >= 93856u32 && cp <= 93880u32 { return cp + 27u32 }
+    if cp == 122688u32 { return cp + 1u32 }
+    if cp >= 122696u32 && cp <= 122698u32 && ((cp - 122696u32) & 1u32) == 0u32 { return cp + 1u32 }
+    if cp == 122701u32 { return cp + 1u32 }
+    if cp == 122705u32 { return cp + 1u32 }
+    if cp >= 122728u32 && cp <= 122734u32 && ((cp - 122728u32) & 1u32) == 0u32 { return cp + 1u32 }
+    if cp >= 122738u32 && cp <= 122750u32 && ((cp - 122738u32) & 1u32) == 0u32 { return cp + 1u32 }
+    if cp >= 125184u32 && cp <= 125217u32 { return cp + 34u32 }
+    cp
+}
+
+pub fn unicode_lower(s: str) -> str {
+    let b = std.bytes.Bytes.with_capacity(s.len())
+    for cp in s.chars() {
+        if cp == 304u32 {
+            // U+0130 LATIN CAPITAL LETTER I WITH DOT ABOVE -> i + U+0307
+            push_utf8(mut b, 105u32)
+            push_utf8(mut b, 775u32)
+        } else {
+            push_utf8(mut b, lower_unicode_cp(cp))
+        }
+    }
+    std.bytes.Bytes.into_str_lossy(move b)
+}
