@@ -1472,7 +1472,7 @@
           baseline: operatingBundleBaseline,
           documentId: history.present.id
         });
-        await commitProjectedBundle(projected, { preserveDocumentId: true, bundle: evaluated.bundle });
+        await commitProjectedBundle(projected, { preserveDocumentId: true, bundle: activeOperatingBundle });
       } else {
         status = `Previewing ${evaluated.zoom.title} (${evaluated.zoom.level}) · click Apply to canvas to project`;
       }
