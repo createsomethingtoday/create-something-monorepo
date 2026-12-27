@@ -563,6 +563,27 @@ test('Blood Wasm fail-closed error codes, zoom, and Atlas/Draw projections match
   assert.equal(reusedTsSim.allPassed, true);
   assert.equal(reusedTsSim.passedCount, 3);
 
+  // Mixed-case transition IDs (a-first vs Z-second) match workflow-compiler localeCompare collation.
+  const mixedCaseBundle = loadExample();
+  const mixedWf = mixedCaseBundle.workflows['wf:release-promotion'];
+  mixedWf.definition.transitions.find((t) => t.actionId === 'verify_release').id = 'a-first';
+  mixedWf.definition.transitions.push({
+    id: 'Z-second',
+    from: 'production',
+    to: 'candidate',
+    actionId: 'verify_release'
+  });
+  const mixedCompiled = compileWorkflowDefinition(mixedWf.definition);
+  const mixedCompilerReplay = replayWorkflow(mixedCompiled, mixedWf.cases);
+  assert.equal(mixedCompilerReplay.report.allExpectationsMatched, true);
+  const mixedWasmEval = bloodEvaluateOperatingBundle(mixedCaseBundle);
+  assert.equal(mixedWasmEval.verification, 'simulated');
+  assert.equal(mixedWasmEval.simulation.allPassed, true);
+  assert.equal(mixedWasmEval.simulation.passedCount, 3);
+  const mixedTsSim = simulateOperatingBundleWorkflowsBrowser(parseOperatingBundle(mixedCaseBundle));
+  assert.equal(mixedTsSim.allPassed, true);
+  assert.equal(mixedTsSim.passedCount, 3);
+
   // Consequential action with empty systemsTouched fails compilation in both Blood Wasm and TS.
   const noSysBundle = loadExample();
   noSysBundle.workflows['wf:release-promotion'].definition.actions.find(

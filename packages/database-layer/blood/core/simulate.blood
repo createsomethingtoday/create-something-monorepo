@@ -108,6 +108,80 @@ fn json_str_list(v: std.json.Value, key: str) -> Vec<str> {
     out
 }
 
+fn uca_primary_rank(b: u8) -> u16 {
+    if b < 32u8 { return b.to_u16() }
+    if b >= 127u8 { return b.to_u16() + 256u16 }
+    // Exact UCA / en-US localeCompare primary order over printable ASCII (0x20..0x7E)
+    // after lowercasing: " _-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~$0-9a-z"
+    if b == 32u8 { return 32u16 }   // ' '
+    if b == 95u8 { return 33u16 }   // '_'
+    if b == 45u8 { return 34u16 }   // '-'
+    if b == 44u8 { return 35u16 }   // ','
+    if b == 59u8 { return 36u16 }   // ';'
+    if b == 58u8 { return 37u16 }   // ':'
+    if b == 33u8 { return 38u16 }   // '!'
+    if b == 63u8 { return 39u16 }   // '?'
+    if b == 46u8 { return 40u16 }   // '.'
+    if b == 39u8 { return 41u16 }   // '\''
+    if b == 34u8 { return 42u16 }   // '"'
+    if b == 40u8 { return 43u16 }   // '('
+    if b == 41u8 { return 44u16 }   // ')'
+    if b == 91u8 { return 45u16 }   // '['
+    if b == 93u8 { return 46u16 }   // ']'
+    if b == 123u8 { return 47u16 }  // '{'
+    if b == 125u8 { return 48u16 }  // '}'
+    if b == 64u8 { return 49u16 }   // '@'
+    if b == 42u8 { return 50u16 }   // '*'
+    if b == 47u8 { return 51u16 }   // '/'
+    if b == 92u8 { return 52u16 }   // '\\'
+    if b == 38u8 { return 53u16 }   // '&'
+    if b == 35u8 { return 54u16 }   // '#'
+    if b == 37u8 { return 55u16 }   // '%'
+    if b == 96u8 { return 56u16 }   // '`'
+    if b == 94u8 { return 57u16 }   // '^'
+    if b == 43u8 { return 58u16 }   // '+'
+    if b == 60u8 { return 59u16 }   // '<'
+    if b == 61u8 { return 60u16 }   // '='
+    if b == 62u8 { return 61u16 }   // '>'
+    if b == 124u8 { return 62u16 }  // '|'
+    if b == 126u8 { return 63u16 }  // '~'
+    if b == 36u8 { return 64u16 }   // '$'
+    if b >= 48u8 && b <= 57u8 { return 65u16 + (b - 48u8).to_u16() }
+    if b >= 97u8 && b <= 122u8 { return 75u16 + (b - 97u8).to_u16() }
+    if b >= 65u8 && b <= 90u8 { return 75u16 + (b - 65u8).to_u16() }
+    b.to_u16() + 128u16
+}
+
+fn uca_compare_lt(a: str, b: str) -> bool {
+    let al = unicode_lower(a)
+    let bl = unicode_lower(b)
+    let ab = std.bytes.of_str(al)
+    let bb = std.bytes.of_str(bl)
+    let min_l = if ab.len() < bb.len() { ab.len() } else { bb.len() }
+    for i in 0u64..min_l {
+        let pa = uca_primary_rank(ab[i])
+        let pb = uca_primary_rank(bb[i])
+        if pa != pb { return pa < pb }
+    }
+    if ab.len() != bb.len() { return ab.len() < bb.len() }
+
+    // Tertiary case tie-break: lowercase precedes uppercase (matches en-US localeCompare).
+    let oa = std.bytes.of_str(a)
+    let ob = std.bytes.of_str(b)
+    let min_o = if oa.len() < ob.len() { oa.len() } else { ob.len() }
+    for i in 0u64..min_o {
+        let ca = oa[i]
+        let cb = ob[i]
+        if ca != cb {
+            let a_upper = ca >= 65u8 && ca <= 90u8
+            let b_upper = cb >= 65u8 && cb <= 90u8
+            if a_upper != b_upper { return !a_upper }
+            return ca < cb
+        }
+    }
+    oa.len() < ob.len()
+}
+
 fn find_transition_target(def: std.json.Value, initial_state: str, action_id: str) -> Option<str> {
     let .Some(arr) = def.get_view("transitions") else { return .None }
     if !arr.is_array() { return .None }
@@ -124,7 +198,7 @@ fn find_transition_target(def: std.json.Value, initial_state: str, action_id: st
             if item.get_view("to") is .Some(tv) {
                 if tv.as_str() is .Some(to_s) {
                     let edge_id = "transition:${tid}:state"
-                    let take = if best_edge_id is .Some(cur) { edge_id < cur } else { true }
+                    let take = if best_edge_id is .Some(cur) { uca_compare_lt(edge_id, cur) } else { true }
                     if take {
                         best_edge_id = .Some(move edge_id)
                         best_to = .Some(move to_s)
