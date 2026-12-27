@@ -380,19 +380,31 @@ public final class SubstrateAppModel {
         selectedHostId = ""
     }
 
-    /// Probe only an existing session. Explicit Stop and sign-out stay disconnected.
+    // Only unexpected transport failures are eligible for automatic reconnect.
+    private var disconnectedRevision: UUID?
+    private var checkingForeground = false
+
     public func verifyForegroundConnection() async {
-        guard isLiveMode, liveRPC != nil, selectedHost?.connectionMode == .relayE2EE,
-              !isLocked, !isRefreshing, !isSending, !isConnecting, !isLoadingHistory else { return }
+        guard isLiveMode, !checkingForeground, !isLocked, selectedHost != nil else { return }
+        checkingForeground = true
+        defer { checkingForeground = false }
         let revision = connectionRevision
-        isRefreshing = true
-        let response = await dispatch(RPCRequest(method: "status.get"), context: currentPeerContext())
-        isRefreshing = false
-        guard revision == connectionRevision, !isLocked, isSignedIn else { return }
-        // One fresh handshake, without replaying any interrupted action.
-        if liveRPC == nil || response.error != nil {
-            await connectHost(selectedHostId)
+        // A suspended RPC may only report its lost socket after iOS resumes.
+        // Wait for that operation's own deadline. Never repeat the operation.
+        let deadline = ContinuousClock.now + .seconds(155)
+        while isRefreshing || isSending || isConnecting || isLoadingHistory {
+            guard revision == connectionRevision, ContinuousClock.now < deadline else { return }
+            do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
         }
+        guard revision == connectionRevision, !isLocked, !Task.isCancelled else { return }
+        if liveRPC != nil && selectedHost?.connectionMode == .relayE2EE {
+            isRefreshing = true
+            _ = await dispatch(RPCRequest(method: "status.get"), context: currentPeerContext())
+            isRefreshing = false
+        }
+        guard revision == connectionRevision, disconnectedRevision == revision,
+              !isLocked, !Task.isCancelled, isSignedIn else { return }
+        await connectHost(selectedHostId)
     }
 
     private func connectHost(_ hostId: String) async {
@@ -521,6 +533,7 @@ public final class SubstrateAppModel {
         } catch {
             if revision == connectionRevision {
                 liveRPC = nil
+                disconnectedRevision = revision
                 statusBanner = nil
                 updateConnectionMode(.offline)
                 clearRemoteContent(preservingConversation: true)

@@ -206,3 +206,17 @@ func foregroundProbesOnce() async {
     #expect(model.composerDraft == "unconfirmed")
     #expect(model.errorBanner?.contains("before sending again") == true)
 }
+
+@Test("A foreground check waits for an in-flight operation to finish")
+@MainActor
+func foregroundWhileBusy() async throws {
+    let session = ComposerSession()
+    let model = await connectedComposer(session)
+    model.isSending = true
+    let checking = Task { await model.verifyForegroundConnection() }
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(await session.requests().last?.method != "status.get")
+    model.isSending = false
+    await checking.value
+    #expect(await session.requests().last?.method == "status.get")
+}
