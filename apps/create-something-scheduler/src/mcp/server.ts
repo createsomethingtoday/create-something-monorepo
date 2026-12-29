@@ -558,7 +558,7 @@ export function createSchedulerMcpServer(
         outputSchema: availabilityOverrideMutationOutputSchema,
         annotations: {
           readOnlyHint: false,
-          destructiveHint: false,
+          destructiveHint: true,
           idempotentHint: true,
           openWorldHint: false
         }
@@ -658,7 +658,7 @@ export function createSchedulerMcpServer(
         outputSchema: transitionOutputSchema,
         annotations: {
           readOnlyHint: false,
-          destructiveHint: false,
+          destructiveHint: true,
           idempotentHint: true,
           openWorldHint: true
         }

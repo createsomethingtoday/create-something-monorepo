@@ -21,7 +21,7 @@ fn schema(operation:&str)->Value{
  }
  json!({"type":"object","additionalProperties":false,"properties":properties,"required":required})
 }
-pub fn catalog()->Vec<Value>{TOOLS.iter().map(|(name,operation,description,read_only)|json!({"name":name,"description":description,"inputSchema":schema(operation),"annotations":{"readOnlyHint":read_only,"destructiveHint":false,"openWorldHint":false}})).collect()}
+pub fn catalog()->Vec<Value>{TOOLS.iter().map(|(name,operation,description,read_only)|json!({"name":name,"description":description,"inputSchema":schema(operation),"annotations":{"readOnlyHint":read_only,"destructiveHint":*operation=="music.organize","openWorldHint":false}})).collect()}
 fn validate(name:&str,input:&Value)->Result<&'static str,String>{
  let operation=TOOLS.iter().find(|tool|tool.0==name).map(|tool|tool.1).ok_or("Unknown music tool.")?;
  let descriptor=schema(operation);let values=input.as_object().ok_or("Tool arguments must be an object.")?;

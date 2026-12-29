@@ -62,7 +62,7 @@ test('operator-agent MCP model deadlines cover both reliability attempts', () =>
   assert.ok(modelProbeDeadlineMs(120_000, 3) > 3 * 2 * 120_000);
 });
 
-test('operator-agent MCP exposes read-only local tools and runs readiness', async () => {
+test('operator-agent MCP distinguishes receipt writes from read-only profile tools', async () => {
   const child = startMcp();
   const call = createRpc(child);
 
@@ -91,8 +91,19 @@ test('operator-agent MCP exposes read-only local tools and runs readiness', asyn
     assert.equal(toolNames.includes('operator_agent_patch'), false);
     assert.equal(toolNames.includes('operator_agent_revise'), false);
 
-    const scheduleTool = listed.result.tools.find((tool) => tool.name === 'operator_agent_schedule_once');
-    assert.equal(scheduleTool.annotations.destructiveHint, false);
+    const writers = listed.result.tools.filter((tool) => !tool.annotations.readOnlyHint);
+    assert.deepEqual(writers.map((tool) => tool.name).sort(), [
+      'operator_agent_batch_eval',
+      'operator_agent_memory_proposal',
+      'operator_agent_model_benchmark',
+      'operator_agent_model_probe',
+      'operator_agent_pattern_review',
+      'operator_agent_schedule_once',
+    ]);
+    for (const tool of writers) {
+      assert.equal(tool.annotations.destructiveHint, false, tool.name);
+      assert.equal(tool.annotations.idempotentHint, false, tool.name);
+    }
     const doctorTool = listed.result.tools.find((tool) => tool.name === 'operator_agent_doctor');
     assert.equal(doctorTool.annotations.destructiveHint, false);
     const auditTool = listed.result.tools.find((tool) => tool.name === 'operator_agent_completion_audit');
@@ -108,10 +119,6 @@ test('operator-agent MCP exposes read-only local tools and runs readiness', asyn
       assert.equal(declared.annotations.readOnlyHint, true);
       assert.equal(declared.annotations.destructiveHint, false);
     }
-    const memoryTool = listed.result.tools.find((tool) => tool.name === 'operator_agent_memory_proposal');
-    assert.equal(memoryTool.annotations.readOnlyHint, true);
-    assert.equal(memoryTool.annotations.destructiveHint, false);
-
     const readiness = await call(3, 'tools/call', {
       name: 'operator_agent_readiness',
       arguments: {},
@@ -119,7 +126,14 @@ test('operator-agent MCP exposes read-only local tools and runs readiness', asyn
     assert.equal(readiness.error, undefined);
     const payload = JSON.parse(readiness.result.content[0].text);
     assert.equal(payload.mode, 'readiness');
-    assert.equal(payload.passed, true);
+    assert.equal(payload.receiptPath, undefined);
+    // A host can report low disk or a missing model. Check the actual verdict against its checks.
+    assert.deepEqual(payload.checks.map((check) => check.id), ['policy-files', 'ollama-model', 'disk', 'git-visible']);
+    for (const check of payload.checks) {
+      assert.equal(typeof check.passed, 'boolean');
+      if (['policy-files', 'git-visible'].includes(check.id)) assert.equal(check.passed, true, check.id);
+    }
+    assert.equal(payload.passed, payload.checks.every((check) => check.passed));
 
     const audit = await call(4, 'tools/call', {
       name: 'operator_agent_completion_audit',
@@ -139,6 +153,7 @@ test('operator-agent MCP exposes read-only local tools and runs readiness', asyn
     const capabilitiesPayload = JSON.parse(capabilities.result.content[0].text);
     assert.equal(capabilitiesPayload.mode, 'capabilities');
     assert.equal(capabilitiesPayload.passed, true);
+    assert.equal(capabilitiesPayload.receiptPath, undefined);
     assert.equal(capabilitiesPayload.profile.id, 'local-readonly');
     assert.equal(capabilitiesPayload.mutation.writesPerformed, 0);
   } finally {

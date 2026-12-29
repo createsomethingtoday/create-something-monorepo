@@ -221,6 +221,7 @@ function parseArgs(argv) {
     else if (arg === '--no-revise') options.reviseBlocked = false;
     else if (arg === '--reversible') options.reversible = true;
     else if (arg === '--no-model') options.noModel = true;
+    else if (arg === '--no-receipt') options.noReceipt = true;
     else if (arg === '--json') options.json = true;
     else if (arg === '--help' || arg === '-h') options.help = true;
     else throw new Error(`Unknown argument: ${arg}`);
@@ -228,6 +229,9 @@ function parseArgs(argv) {
 
   if (!MODES.has(options.mode)) {
     throw new Error(`Unknown --mode ${options.mode}`);
+  }
+  if (options.noReceipt && !['readiness', 'capabilities'].includes(options.mode)) {
+    throw new Error('--no-receipt is limited to readiness and capabilities');
   }
   if (!RISK_LEVELS.has(options.risk)) {
     throw new Error(`Unknown --risk ${options.risk}. Expected: ${[...RISK_LEVELS].join(', ')}`);
@@ -316,6 +320,7 @@ Options:
   --base-url <url>       OpenAI-compatible endpoint. Default: ${DEFAULT_BASE_URL}
   --model <name>         Model. Default: ${DEFAULT_MODEL}
   --no-model             Use deterministic scout fallback only
+  --no-receipt           Inspect readiness or capabilities without saving a local receipt
   --json                 Print JSON
 `);
 }
@@ -3302,7 +3307,7 @@ function printReport(options, report, receiptPath) {
     console.log(`Receipts inspected: ${report.receiptsInspected.length}`);
     console.log(`Memory proposals: ${report.proposals.length}`);
   }
-  console.log(`Receipt: ${receiptPath}`);
+  if (receiptPath) console.log(`Receipt: ${receiptPath}`);
   if (report.decision?.blockers?.length) {
     console.log('\n## Blockers');
     for (const blocker of report.decision.blockers) console.log(`- ${blocker}`);
@@ -3361,7 +3366,7 @@ async function main() {
   else if (options.mode === 'memory-proposal') report = memoryProposal(options);
   else report = await scout(options);
 
-  const receiptPath = writeReceipt(options, report);
+  const receiptPath = options.noReceipt ? undefined : writeReceipt(options, report);
   printReport(options, report, receiptPath);
   if (report.passed === false || report.decision?.allowed === false || report.outcome === 'blocked') process.exit(1);
 }

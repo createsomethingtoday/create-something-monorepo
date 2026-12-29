@@ -308,7 +308,7 @@ The 'record' parameter should be the raw QBO record object as returned by qbo_li
       inputSchema: NotionUpsertPageSchema,
       annotations: {
         readOnlyHint: false,
-        destructiveHint: false,
+        destructiveHint: true,
         idempotentHint: true,
         openWorldHint: true,
       },
@@ -357,7 +357,7 @@ Examples:
       inputSchema: NotionSyncEntitySchema,
       annotations: {
         readOnlyHint: false,
-        destructiveHint: false,
+        destructiveHint: true,
         idempotentHint: true,
         openWorldHint: true,
       },

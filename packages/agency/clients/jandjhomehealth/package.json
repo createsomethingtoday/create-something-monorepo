@@ -7,7 +7,7 @@
     "dev": "vite dev",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "tsx --test test/*.test.ts",
+    "test": "tsx --tsconfig test/tsconfig.mcp-annotations.json --test test/*.test.ts",
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
     "check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
     "deploy": "pnpm --filter @create-something/arc package && pnpm build && node ../../../../scripts/run-wrangler.mjs pages deploy .svelte-kit/cloudflare --project-name=jandjhomehealth --branch=main",

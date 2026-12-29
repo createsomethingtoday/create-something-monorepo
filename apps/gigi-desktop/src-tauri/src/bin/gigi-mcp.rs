@@ -117,7 +117,7 @@ fn tool_catalog() -> Value {
             "name":name,
             "description":description,
             "inputSchema":schema(operation),
-            "annotations":{"readOnlyHint":read_only,"destructiveHint":operation == &"backup.restore"}
+            "annotations":{"readOnlyHint":read_only,"destructiveHint":matches!(*operation,"records.save"|"backup.restore")}
         })
     }).collect();
     tools.extend(memory::catalog());
@@ -272,6 +272,30 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn catalog_distinguishes_preview_jobs_and_replacements_from_reads() {
+        let catalog = tool_catalog();
+        let tools = catalog["tools"].as_array().unwrap();
+        let hints = |name: &str| {
+            let tool = tools.iter().find(|tool| tool["name"] == name).unwrap();
+            &tool["annotations"]
+        };
+        for name in [
+            "gigi_sources_preview", "gigi_imports_status", "gigi_imports_cancel",
+            "gigi_records_save", "gigi_media_import", "gigi_media_attach",
+            "gigi_music_organize", "gigi_instagram_draft_update", "gigi_instagram_publish_receipt",
+        ] {
+            assert_eq!(hints(name)["readOnlyHint"], false, "{name}");
+            assert_eq!(hints(name)["destructiveHint"], name != "gigi_sources_preview", "{name}");
+        }
+        for name in ["gigi_sources_preview", "gigi_imports_status", "gigi_imports_cancel"] {
+            assert_eq!(hints(name)["idempotentHint"], false, "{name}");
+        }
+        for name in ["gigi_records_get", "gigi_media_get", "gigi_music_get", "gigi_instagram_draft_get"] {
+            assert_eq!(hints(name)["readOnlyHint"], true, "{name}");
+        }
+    }
+
     #[test]
     fn external_agents_can_page_all_contact_links_with_a_read_only_scoped_tool() {
         let root=std::env::temp_dir().join(format!("gigi-relations-mcp-{}",uuid::Uuid::new_v4()));

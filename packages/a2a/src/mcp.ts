@@ -12,6 +12,8 @@ import { ContextService, contextUri, parseContextUri } from './context';
 
 const object=(properties:Record<string,unknown>,required:string[])=>({type:'object',properties,required,additionalProperties:false});
 const field=(description:string)=>({type:'string',description,minLength:1});
+// Claims and outcomes replace existing lease/state fields; sends remain additive.
+const replacementTools = new Set(['a2a_claim_message', 'a2a_finish_message', 'a2a_shared_claim_message', 'a2a_shared_finish_message']);
 const legacyTools=[
   {name:'a2a_profile',description:'Return the stable owner profile represented by validated credentials. Display metadata can change; the profile ID remains unchanged across reconnects.',inputSchema:object({},[]),outputSchema:{$schema:'https://json-schema.org/draft/2020-12/schema',type:'object',properties:{id:{type:'string',minLength:1,pattern:'\\S'},name:{type:'string'},email:{type:'string'},nickname:{type:'string'}},required:['id'],additionalProperties:false},_meta:{'openai/profile':true},read:true},
   {name:'a2a_monitoring_status',description:'Read owned inbox monitoring expiry, bounded delivery backlog and callback receipts. Authentication or callback acceptance does not prove native host wake or processing. This does not resume or unpause monitoring.',inputSchema:object({agent_id:field('Your owned inbox ID.')},['agent_id']),read:true},
@@ -69,7 +71,7 @@ export async function mcpRoute(request:Request,env:RuntimeEnv,p:Principal,reques
     }
     else if(method==='tools/list'){
       requireScope(p,READ_SCOPE);
-      result={tools:tools.filter(t=>t.read||p.scopes.includes(WRITE_SCOPE)).map(({read,...tool})=>{const securitySchemes=[{type:'oauth2',scopes:read?[READ_SCOPE,'offline_access']:[READ_SCOPE,WRITE_SCOPE,'offline_access']}];return({...tool,annotations:{readOnlyHint:read,destructiveHint:false,idempotentHint:read||tool.name==='a2a_send_message',openWorldHint:!read},securitySchemes,_meta:{...((tool as {_meta?:Record<string,unknown>})._meta??{}),securitySchemes}});})};
+      result={tools:tools.filter(t=>t.read||p.scopes.includes(WRITE_SCOPE)).map(({read,...tool})=>{const securitySchemes=[{type:'oauth2',scopes:read?[READ_SCOPE,'offline_access']:[READ_SCOPE,WRITE_SCOPE,'offline_access']}];return({...tool,annotations:{readOnlyHint:read,destructiveHint:replacementTools.has(tool.name),idempotentHint:read||tool.name==='a2a_send_message',openWorldHint:!read},securitySchemes,_meta:{...((tool as {_meta?:Record<string,unknown>})._meta??{}),securitySchemes}});})};
     }else if(method==='tools/call'){
       const tool=tools.find(t=>t.name===params.name);if(!tool)throw new HttpError('tool_not_found',404,'Tool unavailable.');
       requireScope(p,READ_SCOPE);if(!tool.read)requireScope(p,WRITE_SCOPE);
