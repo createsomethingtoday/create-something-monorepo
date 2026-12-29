@@ -11,14 +11,23 @@ test "matches_any_glob matches everything when patterns empty" {
 test "matches_any_glob matches by basename (matchBase) and handles Unicode scalars" {
     assert matches_any_glob("deep/nested/app.js", ["*.js"])
     assert !matches_any_glob("deep/nested/app.ts", ["*.js"])
-    // Slashless patterns match basename only and never span `/`
+    // Slashless patterns match basename (trailing `/` stripped) and never span `/`
     assert !matches_any_glob("img/a.png", ["img*.png"])
     assert matches_any_glob("img/img1.png", ["img*.png"])
     assert matches_any_glob("img1.png", ["img*.png"])
-    // `?` and `[...]` match full UTF-8 Unicode scalars (not raw bytes)
+    assert matches_any_glob("foo/", ["f*"])
+    assert matches_any_glob("a/foo/", ["f*"])
+    // Bare `**` matches non-dot basenames including `./src/foo`
+    assert matches_any_glob("./src/foo", ["**"])
+    assert !matches_any_glob(".", ["**"])
+    assert !matches_any_glob("..", ["**"])
+    assert !matches_any_glob("./", ["**"])
+    // `?` and `[...]` match JS UTF-16 code units (BMP = 1, astral emoji = 2)
     assert matches_any_glob("café.js", ["caf?.js"])
     assert matches_any_glob("dir/café.js", ["caf?.js"])
     assert matches_any_glob("café.js", ["caf[é].js"])
+    assert !matches_any_glob("💡.js", ["?.js"])
+    assert matches_any_glob("💡.js", ["??.js"])
 }
 
 test "matches_any_glob matches globstar directory patterns and trailing globstar" {

@@ -22,7 +22,7 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const pkgDir = path.resolve(__dirname, '..');
 const flowTsPath = path.resolve(pkgDir, '..', 'exception-flow-video', 'src', 'flow.ts');
-const bloodBin = process.env.BLOOD_BIN || '/tmp/exception-flow-blood';
+const bloodBin = process.env.BLOOD_BIN || path.join(os.tmpdir(), 'exception-flow-blood');
 
 if (!fs.existsSync(bloodBin)) {
 	console.error(`Blood binary not found at ${bloodBin}. Build first with: blood build --release -o ${bloodBin}`);

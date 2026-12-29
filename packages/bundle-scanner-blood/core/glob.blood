@@ -79,26 +79,33 @@ pub fn expand_braces(pattern: str) -> Vec<str> {
     out
 }
 
-priv fn to_scalars(s: str) -> Vec<u32> {
+/// Convert UTF-8 string to UTF-16 code units so `?`, `*`, and `[...]` match JavaScript `minimatch`
+/// identically for both BMP characters (`café.js` = 1 unit) and astral pairs (`💡.js` = 2 units).
+priv fn to_utf16_units(s: str) -> Vec<u32> {
     let out: Vec<u32> = Vec.with_capacity(s.len())
     let i: u64 = 0
     while i < s.len() {
         let step = std.text.scalar_len(s.byte(i))
         let cp = std.text.scalar_at(s, i)
-        out.push(cp)
+        if cp <= 0xFFFFu32 {
+            out.push(cp)
+        } else {
+            let adj = cp - 0x10000u32
+            out.push(0xD800u32 + (adj >> 10))
+            out.push(0xDC00u32 + (adj & 0x3FFu32))
+        }
         i += if step == 0 { 1 } else { step }
     }
     out
 }
 
 /// Match a single path segment (no `/`) against a single glob segment (`*`, `?`, `[...]`, `\x`).
-/// Operates on Unicode scalar values so `?`, `*`, and `[...]` match full characters (matching JS minimatch).
 priv fn match_segment(seg: str, pat: str) -> bool {
-    let seg_chars = to_scalars(seg)
-    let pat_chars = to_scalars(pat)
+    let seg_units = to_utf16_units(seg)
+    let pat_units = to_utf16_units(pat)
     let si: u64 = 0
     let pi: u64 = 0
-    match_segment_at(seg_chars, mut si, pat_chars, mut pi)
+    match_segment_at(seg_units, mut si, pat_units, mut pi)
 }
 
 priv fn match_segment_at(seg: Vec<u32>, mut si: u64, pat: Vec<u32>, mut pi: u64) -> bool {
@@ -249,10 +256,15 @@ priv fn match_segments(path_segs: Vec<str>, pat_segs: Vec<str>) -> bool {
 }
 
 priv fn path_basename(normalized_path: str) -> str {
-    let idx = std.text.rfind(normalized_path, "/") catch {
-        std.NotFound { .. } => return normalized_path.clone()
+    let end = normalized_path.len()
+    while end > 0 && normalized_path.byte(end - 1) == '/' {
+        end -= 1
     }
-    normalized_path[(idx + 1)..normalized_path.len()].clone()
+    let trimmed = normalized_path[0..end].clone()
+    let idx = std.text.rfind(trimmed, "/") catch {
+        std.NotFound { .. } => return trimmed
+    }
+    trimmed[(idx + 1)..trimmed.len()].clone()
 }
 
 /// Match a single normalized file path against a single expanded glob pattern
@@ -263,12 +275,11 @@ pub fn match_glob(file_path: str, pattern: str) -> bool {
     let expanded = expand_braces(norm_pat)
     for pat in expanded {
         if pat == "**" {
-            let path_segs = norm_path.split("/")
-            if match_segments(path_segs, ["**"]) {
+            if !is_dot_segment(path_basename(norm_path)) {
                 return true
             }
         } else if !pat.contains("/") {
-            // minimatch { matchBase: true }: slashless patterns match basename only (never across `/`).
+            // minimatch { matchBase: true }: slashless patterns match basename (trailing `/` stripped).
             let base = path_basename(norm_path)
             if match_segment(base, pat) {
                 return true

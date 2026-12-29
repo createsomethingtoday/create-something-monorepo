@@ -122,5 +122,15 @@ test "cli scan enforces max_files, max_total_bytes, and validates --source-maps 
         // Rejects `--source-maps` followed immediately by another flag
         let flag_as_sm = run_cli(["scan", "m.json", "--source-maps", "--json"])?
         assert flag_as_sm == 2
+
+        // Rejects merged embedded + external source maps when combined bytes exceed cap
+        std.sys.Fs.make_dir_all("sm_dir")?
+        std.sys.write_text("sm_dir/ext.js.map", "1234567890")?
+        std.sys.write_text(
+            "m_sm.json",
+            "{\"files\":[],\"sourceMaps\":[{\"path\":\"emb.js.map\",\"content\":\"1234567890\"}]}",
+        )?
+        let merged_too_big = cmd_scan_with_limits(["scan", "m_sm.json", "--source-maps", "sm_dir", "--json"], 10, 15)?
+        assert merged_too_big == 1
     }
 }

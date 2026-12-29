@@ -23,7 +23,7 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const pkgDir = path.resolve(__dirname, '..');
 const rustMainPath = path.resolve(pkgDir, '..', 'zellij-cockpit', 'src', 'main.rs');
-const bloodBin = process.env.BLOOD_BIN || '/tmp/zellij-cockpit-blood';
+const bloodBin = process.env.BLOOD_BIN || path.join(os.tmpdir(), 'zellij-cockpit-blood');
 
 if (!fs.existsSync(bloodBin)) {
 	console.error(`Blood binary not found at ${bloodBin}. Build first with: blood build --release -o ${bloodBin}`);

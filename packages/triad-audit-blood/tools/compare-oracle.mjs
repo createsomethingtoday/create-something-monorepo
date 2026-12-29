@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const pkgDir = path.resolve(__dirname, '..');
 const tsTriadDir = path.resolve(pkgDir, '..', 'triad-audit');
-const bloodBin = process.env.BLOOD_BIN || '/tmp/triad-audit-blood';
+const bloodBin = process.env.BLOOD_BIN || path.join(os.tmpdir(), 'triad-audit-blood');
 
 if (!fs.existsSync(bloodBin)) {
 	console.error(`Blood binary not found at ${bloodBin}. Build first with: blood build --release -o ${bloodBin}`);

@@ -60,8 +60,8 @@ function resolveTsxBin() {
 const TSX_BIN = resolveTsxBin();
 
 // Parse CLI args
-let BLOOD_BIN = process.env.BLOOD_BIN || '/tmp/bundle-scanner-blood';
-let WASM_BIN = process.env.WASM_BIN || '/tmp/bundle-scanner.wasm';
+let BLOOD_BIN = process.env.BLOOD_BIN || path.join(os.tmpdir(), 'bundle-scanner-blood');
+let WASM_BIN = process.env.WASM_BIN || path.join(os.tmpdir(), 'bundle-scanner.wasm');
 for (let i = 2; i < process.argv.length; i++) {
   if (process.argv[i] === '--bin' && process.argv[i + 1]) {
     BLOOD_BIN = process.argv[++i];
@@ -390,6 +390,14 @@ const globCases = [
   { filePath: 'café.js', patterns: ['caf?.js'] },
   { filePath: 'dir/café.js', patterns: ['caf?.js'] },
   { filePath: 'café.js', patterns: ['caf[é].js'] },
+  { filePath: './src/foo', patterns: ['**'] },
+  { filePath: '.', patterns: ['**'] },
+  { filePath: '..', patterns: ['**'] },
+  { filePath: './', patterns: ['**'] },
+  { filePath: 'foo/', patterns: ['f*'] },
+  { filePath: 'a/foo/', patterns: ['f*'] },
+  { filePath: '💡.js', patterns: ['?.js'] },
+  { filePath: '💡.js', patterns: ['??.js'] },
 ];
 
 const prioritySubmissions = [

@@ -265,8 +265,21 @@ pub fn cmd_scan_with_limits(args: Vec<str>, max_files: u64, max_total_bytes: u64
             write_err("error: source maps exceed maximum file limit (${max_files} files)")
             return 1
         }
+        let total_sm_bytes: u64 = 0
+        for ext_sm in extra_source_maps {
+            if ext_sm.data.len() > max_total_bytes || total_sm_bytes > max_total_bytes - ext_sm.data.len() {
+                write_err("error: source maps exceed maximum total size limit (${max_total_bytes} bytes)")
+                return 1
+            }
+            total_sm_bytes += ext_sm.data.len()
+        }
         let sm_files: Vec<bundle_scanner_core.UnzippedFile> = Vec.with_capacity(req.source_maps.len() + extra_source_maps.len())
         for sm in req.source_maps {
+            if sm.content.len() > max_total_bytes || total_sm_bytes > max_total_bytes - sm.content.len() {
+                write_err("error: source maps exceed maximum total size limit (${max_total_bytes} bytes)")
+                return 1
+            }
+            total_sm_bytes += sm.content.len()
             sm_files.push(bundle_scanner_core.unzipped_text_file(sm.path, sm.content))
         }
         sm_files.append_move(move extra_source_maps)
