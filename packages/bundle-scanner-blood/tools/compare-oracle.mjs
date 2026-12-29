@@ -260,6 +260,7 @@ const blockerManifest = {
   files: [
     { path: 'src/dce.js', content: 'const a = 1;\nconst x = eval(userInput);\nconst b = 2;\n' },
     { path: 'src/unicode-dce.js', content: 'const label = "café 💡"; const fn = new\u00a0Function("return 1");\n' },
+    { path: 'src/unicode-non-minified.js', content: `const label = "${'汉'.repeat(200)}"; eval("1");` },
     { path: 'src/secrets.js', content: 'const aws = "AKIA1234567890ABCDEF";\nconst stripe = "sk_live_ABCDEFGHIJKLMNOP";\n' },
     { path: 'src/dom.js', content: 'function escapeHost() {\n  return parent.document.title;\n}\n' },
     { path: 'src/pm.js', content: 'window.postMessage({ authToken: secret }, "*");\n' },
@@ -347,7 +348,10 @@ const sourceMapCases = {
   not_provided: {
     includeSourceMapSummary: true,
     createdAt: FIXED_TS,
-    files: [{ path: 'src/util.js', content: 'export const x = 1;\n' }],
+    files: [
+      { path: 'src/util.js', content: 'export const x = 1;\n' },
+      { path: 'src/unicode-non-minified.js', content: `const label = "${'汉'.repeat(200)}"; eval("1");` },
+    ],
     sourceMaps: [],
   },
 };

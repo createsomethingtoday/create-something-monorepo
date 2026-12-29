@@ -9,36 +9,60 @@ priv fn is_js_or_css_ext(ext: str) -> bool {
     ext == ".js" || ext == ".css" || ext == ".mjs" || ext == ".cjs"
 }
 
-/// Detect if a file is minified based on line length and whitespace ratio heuristics.
+priv fn is_ecma_ws_scalar(cp: u32) -> bool {
+    cp == 0x09u32
+        || cp == 0x0Au32
+        || cp == 0x0Bu32
+        || cp == 0x0Cu32
+        || cp == 0x0Du32
+        || cp == 0x20u32
+        || cp == 0xA0u32
+        || cp == 0x1680u32
+        || (cp >= 0x2000u32 && cp <= 0x200Au32)
+        || cp == 0x2028u32
+        || cp == 0x2029u32
+        || cp == 0x202Fu32
+        || cp == 0x205Fu32
+        || cp == 0x3000u32
+        || cp == 0xFEFFu32
+}
+
+/// Detect if a file is minified based on line length and whitespace ratio heuristics
+/// (counted in UTF-16 code units with ECMAScript `\s` whitespace, matching JS `content.length`).
 pub fn is_likely_minified(content: str, ext: str) -> bool {
     if !is_js_or_css_ext(ext) {
         return false
     }
-    let len = content.len()
-    if len == 0 {
+    let byte_len = content.len()
+    if byte_len == 0 {
         return false
     }
 
+    let utf16_len: u64 = 0
     let newlines: u64 = 0
     let whitespace: u64 = 0
-    for i in 0..len {
-        let b = content.byte(i)
-        if b == '\n' {
+    let p: u64 = 0
+    while p < byte_len {
+        let step = std.text.scalar_len(content.byte(p))
+        let cp = std.text.scalar_at(content, p)
+        utf16_len += if cp <= 0xFFFFu32 { 1 } else { 2 }
+        if cp == 0x0Au32 {
             newlines += 1
             whitespace += 1
-        } else if b == ' ' || b == '\t' || b == '\r' || b == 11u8 || b == 12u8 {
+        } else if is_ecma_ws_scalar(cp) {
             whitespace += 1
         }
+        p += if step == 0 { 1 } else { step }
     }
 
     let lines = newlines + 1
-    let avg_line_len = len.to_f64() / lines.to_f64()
+    let avg_line_len = utf16_len.to_f64() / lines.to_f64()
     if avg_line_len > 500.0 {
         return true
     }
 
-    let ws_ratio = whitespace.to_f64() / len.to_f64()
-    if ws_ratio < 0.05 && len > 1000 {
+    let ws_ratio = whitespace.to_f64() / utf16_len.to_f64()
+    if ws_ratio < 0.05 && utf16_len > 1000 {
         return true
     }
 

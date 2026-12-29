@@ -175,6 +175,31 @@ test "build_inventory decodes text files and tags minified, generated, vendor, s
     assert inv[9].tags.contains("VENDOR_CODE")
 }
 
+test "is_likely_minified counts UTF-16 code units and ECMAScript whitespace while preserving byte size" {
+    let cfg = default_config()
+    let han200 = std.text.repeat("汉", 200)
+    // 228 UTF-16 code units, 628 UTF-8 bytes: NOT minified in JS (`content.length === 228`).
+    let src = "const label = \"${han200}\"; eval(\"1\");"
+    assert !is_likely_minified(src, ".js")
+
+    let inv = build_inventory([unzipped_text_file("src/i18n.js", src)], cfg)
+    assert !inv[0].tags.contains("MINIFIED_FILE")
+    assert inv[0].size_bytes == 628
+
+    // Confirm eval finding retains HIGH confidence and file is not a source-map review candidate.
+    let findings = run_scan(inv, default_ruleset(), cfg)
+    assert findings.len() == 1
+    assert findings[0].confidence == .High
+    let sm = analyze_source_maps(inv, [])
+    assert sm.status == .NotProvided
+    assert sm.review_candidate_count == 0
+
+    // >500 UTF-16 code units on one line IS minified (251 astral emoji = 502 UTF-16 units).
+    assert is_likely_minified(std.text.repeat("💡", 251), ".js")
+    // 250 astral emoji = 500 UTF-16 units (1000 UTF-8 bytes) is NOT minified (`500 <= 500`).
+    assert !is_likely_minified(std.text.repeat("💡", 250), ".js")
+}
+
 // ============================================================================
 // SOURCE MAP TESTS
 // ============================================================================
