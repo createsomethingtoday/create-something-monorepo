@@ -562,8 +562,10 @@ export function createAgencyPrivacyBridge(options = {}) {
 
     if (!state.analyticsAllowed) {
       queue.length = 0;
-      pendingEvents = [];
       clearFlushTimer();
+      if (state.status !== 'loading' || state.storedChoice === false || effectiveBlocked) {
+        pendingEvents = [];
+      }
       if (state.storedChoice === false || effectiveBlocked) {
         clearSessionAndAttribution();
         pageViewSent = false;

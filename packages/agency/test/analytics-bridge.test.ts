@@ -531,16 +531,17 @@ test('cross-tab consent opt-in during initial loading waits for account check be
     assert.equal(bridge.getState().status, 'loading');
     assert.equal(getCount, 1);
 
+    // Booking click buffered BEFORE cross-tab opt-in arrives while initial GET is still pending.
+    env.fireDoc('click', makeClickTarget({ href: '/book' }));
+
     // Another tab writes explicit opt-in while initial GET is still pending:
-    // stays loading until server confirms account is not blocked.
+    // stays loading until server confirms account is not blocked, without dropping buffered click.
     env.localStorage.setItem('cs_consent', JSON.stringify({ analytics: true, timestamp: new Date().toISOString() }));
     env.fireWin('storage', { storageArea: env.localStorage, key: 'cs_consent' });
     assert.equal(bridge.getState().status, 'loading');
     assert.equal(bridge.getState().storedChoice, true);
     assert.equal(bridge.getState().analyticsAllowed, false);
 
-    // Booking click during pending account check is buffered and flushed once GET confirms not blocked.
-    env.fireDoc('click', makeClickTarget({ href: '/book' }));
     resolveInitialGet(Response.json({ marketing: false, available: true, blocked: false, analyticsOptInRequired: true }));
     await new Promise((r) => setTimeout(r, 10));
 
