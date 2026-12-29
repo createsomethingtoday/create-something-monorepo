@@ -390,6 +390,30 @@ export async function markLedgerFailed(db: D1Database, dedupKey: string, error: 
     .run();
 }
 
+export async function markLedgerFailedIfOwned(
+  db: D1Database,
+  dedupKey: string,
+  error: string,
+  fence: { key: string; selected: string; owner: string },
+): Promise<boolean> {
+  const now = nowIso();
+  const result = await db
+    .prepare(`
+      UPDATE transcript_sync_ledger
+      SET status = 'failed',
+          last_error = ?,
+          updated_at = ?
+      WHERE dedup_key = ?
+        AND EXISTS (
+          SELECT 1 FROM transcript_ingestion
+          WHERE meeting_key = ? AND selected_key = ? AND owner = ? AND expires_at > ?
+        )
+    `)
+    .bind(error, now, dedupKey, fence.key, fence.selected, fence.owner, now)
+    .run();
+  return result.meta.changes === 1;
+}
+
 function nowIso(): string {
   return new Date().toISOString();
 }

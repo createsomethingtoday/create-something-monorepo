@@ -106,17 +106,44 @@ export async function syncTranscriptToNotion(
         creationKey += `:replacement:${existingPageHint.pageId}`;
       }
     }
-    if (!await journal.reserve(creationKey)) {
+    const prefix = creationPrefix(creationKey, candidate.sourceUrl);
+    const [legacyRow, attempts] = await Promise.all([
+      env.DB.prepare('SELECT operation_key FROM transcript_write_journal WHERE operation_key = ?')
+        .bind(creationKey).first<{ operation_key: string }>(),
+      inspectCreationAttempts(env, prefix),
+    ]);
+    if (
+      (legacyRow && attempts.totalNonces === 0)
+      || attempts.ambiguous
+      || attempts.bound.length > 0
+      || attempts.uncertain.length > 0
+    ) {
+      throw new Error('Uncertain Notion page creation requires reconciliation');
+    }
+    if (attempts.rejected.length >= MAX_REJECTED_CREATIONS) {
+      throw new Error('Too many rejected Notion page creations; requires operator review');
+    }
+    if (!legacyRow && !await journal.reserve(creationKey)) {
       throw new Error('Uncertain Notion page creation requires reconciliation');
     }
     await journal.assertOwner();
-    const prefix = creationPrefix(creationKey, candidate.sourceUrl);
-    const prior = await creationEntry(env, prefix);
-    if (prior) throw new Error('Uncertain Notion page creation requires reconciliation');
     const nonce = crypto.randomUUID();
     if (!await journal.reserve(prefix + nonce)) throw Error('Meeting creation nonce already reserved');
     await journal.assertOwner();
-    const page = await notion.createPage(properties, creationShell(nonce));
+    let page: PageObject;
+    try {
+      page = await notion.createPage(properties, creationShell(nonce));
+    } catch (error) {
+      const rejection = parseDefinitiveNotionValidationError(error);
+      if (rejection) {
+        try {
+          await recordCreationRejection(env, journal, prefix + nonce, rejection.requestId);
+        } catch (journalError) {
+          console.error('Failed to record rejected Notion page creation receipt; leaving uncertain for reconciliation', journalError);
+        }
+      }
+      throw error;
+    }
     if (!page || typeof page.id !== 'string') throw new Error('Invalid page creation receipt');
     pageId = page.id;
     pageUrl = page.url ?? notionUrl(page.id);
@@ -161,37 +188,162 @@ function pristineText(block: BlockObject, type: string, text: string): boolean {
     && body.rich_text.every(item => (!item.type || item.type === 'text') && !item.text?.link
       && !item.href && Object.entries(item.annotations ?? {}).every(([key, value]) => key === 'color' ? value === 'default' : value === false));
 }
+const MAX_REJECTED_CREATIONS = 5;
+const REQUEST_ID_RE = /^[A-Za-z0-9._-]{1,128}$/;
+const RECONCILED_SHA_RE = /^[a-f0-9]{16,64}$/;
+
+function isValidCreationRejection(reason: string): boolean {
+  if (reason.startsWith('400:')) {
+    return REQUEST_ID_RE.test(reason.slice('400:'.length));
+  }
+  if (reason.startsWith('reconciled:')) {
+    return RECONCILED_SHA_RE.test(reason.slice('reconciled:'.length));
+  }
+  return false;
+}
+
+async function recordCreationRejection(env: Env, journal: WriteJournal, nonceKey: string, requestId: string): Promise<void> {
+  if (!REQUEST_ID_RE.test(requestId)) return;
+  const rejectionKey = `${nonceKey}:rejected:400:${requestId}`;
+  const fence = journal.projectionFence?.();
+  if (fence) {
+    const now = new Date().toISOString();
+    await env.DB.prepare(
+      `INSERT OR IGNORE INTO transcript_write_journal (operation_key, reserved_at)
+       SELECT ?, ?
+       WHERE EXISTS (
+         SELECT 1 FROM transcript_ingestion
+         WHERE meeting_key = ? AND selected_key = ? AND owner = ? AND expires_at > ?
+       )
+       AND EXISTS (
+         SELECT 1 FROM transcript_write_journal WHERE operation_key = ?
+       )
+       AND NOT EXISTS (
+         SELECT 1 FROM transcript_write_journal
+         WHERE operation_key >= ? AND operation_key < ?
+       )`,
+    ).bind(
+      rejectionKey,
+      now,
+      fence.key,
+      fence.selected,
+      fence.owner,
+      now,
+      nonceKey,
+      `${nonceKey}:page:`,
+      `${nonceKey}:page;`,
+    ).run();
+    return;
+  }
+  await journal.assertOwner();
+  await journal.reserve(rejectionKey);
+}
+
+interface CreationNonceRecord {
+  nonce: string;
+  operationKey: string;
+  bindings: string[];
+  rejections: string[];
+}
+
+interface CreationAttemptSummary {
+  totalNonces: number;
+  ambiguous: boolean;
+  bound: CreationNonceRecord[];
+  uncertain: CreationNonceRecord[];
+  rejected: CreationNonceRecord[];
+}
+
 function creationPrefix(key: string, source: string | null): string {
   return `meeting-create-v1:${JSON.stringify([key, source])}:nonce:`;
 }
-async function creationEntry(env: Env, prefix: string): Promise<{ operation_key: string; matches: number } | null> {
-  return env.DB.prepare('SELECT operation_key, COUNT(*) OVER () AS matches FROM transcript_write_journal WHERE operation_key >= ? AND operation_key < ? AND length(operation_key) = ?')
-    .bind(prefix, prefix + '~', prefix.length + 36).first();
+
+async function inspectCreationAttempts(env: Env, prefix: string): Promise<CreationAttemptSummary> {
+  const row = await env.DB.prepare(
+    'SELECT json_group_array(operation_key) AS keys FROM (SELECT operation_key FROM transcript_write_journal WHERE operation_key >= ? AND operation_key < ? ORDER BY operation_key ASC)',
+  ).bind(prefix, prefix + '~').first<{ keys: string }>();
+  const keys = row?.keys ? JSON.parse(row.keys) as string[] : [];
+
+  const byNonce = new Map<string, CreationNonceRecord>();
+  let ambiguous = false;
+
+  for (const operationKey of keys) {
+    const rest = operationKey.slice(prefix.length);
+    if (rest.length === 36 && !rest.includes(':')) {
+      byNonce.set(rest, { nonce: rest, operationKey, bindings: [], rejections: [] });
+      continue;
+    }
+    const nonce = rest.slice(0, 36);
+    const suffix = rest.slice(36);
+    const record = byNonce.get(nonce);
+    if (!record) {
+      ambiguous = true;
+      continue;
+    }
+    if (suffix.startsWith(':page:') && suffix.length > ':page:'.length) {
+      record.bindings.push(suffix.slice(':page:'.length));
+    } else if (suffix.startsWith(':rejected:')) {
+      const reason = suffix.slice(':rejected:'.length);
+      if (isValidCreationRejection(reason)) {
+        record.rejections.push(reason);
+      } else {
+        ambiguous = true;
+      }
+    } else {
+      ambiguous = true;
+    }
+  }
+
+  const bound: CreationNonceRecord[] = [];
+  const uncertain: CreationNonceRecord[] = [];
+  const rejected: CreationNonceRecord[] = [];
+
+  for (const record of byNonce.values()) {
+    if (record.bindings.length > 0 && record.rejections.length > 0) {
+      ambiguous = true;
+    } else if (record.bindings.length > 0) {
+      bound.push(record);
+    } else if (record.rejections.length > 0) {
+      rejected.push(record);
+    } else {
+      uncertain.push(record);
+    }
+  }
+
+  return { totalNonces: byNonce.size, ambiguous, bound, uncertain, rejected };
 }
+
+async function activeCreationEntry(env: Env, prefix: string): Promise<{ record: CreationNonceRecord | null; ambiguous: boolean }> {
+  const attempts = await inspectCreationAttempts(env, prefix);
+  const active = [...attempts.bound, ...attempts.uncertain];
+  if (attempts.ambiguous || active.length > 1) return { record: null, ambiguous: true };
+  return { record: active[0] ?? null, ambiguous: false };
+}
+
 async function recoverCreationShell(env: Env, notion: NotionTransport, journal: WriteJournal, candidate: TranscriptCandidate,
   pageId: string, hint?: { pageId: string; pageUrl: string | null } | null): Promise<{heading: string; archive: string} | undefined> {
   let key = `meeting-page:${candidate.canonicalMeetingKey}:${candidate.meetingDate}`;
   if (hint) { const prior = await notion.getPage(hint.pageId); if (prior.archived || prior.in_trash) key += `:replacement:${hint.pageId}`; }
-  const prefix = creationPrefix(key, candidate.sourceUrl), intent = await creationEntry(env, prefix);
+  const prefix = creationPrefix(key, candidate.sourceUrl);
+  const { record: intent, ambiguous } = await activeCreationEntry(env, prefix);
+  if (ambiguous) throw Error('Ambiguous meeting creation provenance');
   if (!intent) return undefined;
-  if (intent.matches !== 1) throw Error('Ambiguous meeting creation provenance');
-  const nonce = intent.operation_key.slice(prefix.length);
-  const bindingPrefix = intent.operation_key + ':page:';
-  const binding = await env.DB.prepare('SELECT operation_key, COUNT(*) OVER () AS matches FROM transcript_write_journal WHERE operation_key >= ? AND operation_key < ?')
-    .bind(bindingPrefix, bindingPrefix + '~').first<{operation_key: string; matches: number}>();
-  if (binding && (binding.matches !== 1 || binding.operation_key !== bindingPrefix + pageId)) throw Error('Meeting creation page identity mismatch');
-  if (!binding && (await findExistingMeetingPage(notion, candidate))?.id !== pageId) {
+  const nonce = intent.nonce;
+  const bindingPrefix = intent.operationKey + ':page:';
+  const hasBinding = intent.bindings.length > 0;
+  if (hasBinding && (intent.bindings.length !== 1 || intent.bindings[0] !== pageId)) throw Error('Meeting creation page identity mismatch');
+  if (!hasBinding && (await findExistingMeetingPage(notion, candidate))?.id !== pageId) {
     throw Error('Meeting creation discovery changed');
   }
   const page = await notion.getPage(pageId);
   const rows = await listAllBlocks(notion, pageId);
   const marker = rows.length === 2 && rows[1]!.type === 'toggle' ? await listAllBlocks(notion, String(rows[1]!.id)) : [];
-  const self = binding ? null : await notion.getSelf?.();
+  const self = hasBinding ? null : await notion.getSelf?.();
   if ((page.properties?.['Source URL']?.url ?? null) !== candidate.sourceUrl
     || page.id !== pageId || page.archived || page.in_trash
     || page.parent?.database_id?.replaceAll('-', '') !== env.NOTION_DATABASE_ID?.replaceAll('-', '')
     || page.properties?.Date?.date?.start?.slice(0, 10) !== candidate.meetingDate
-    || (!binding && (!candidate.sourceUrl || !self?.id || self.type !== 'bot'
+    || (!hasBinding && (!candidate.sourceUrl || !self?.id || self.type !== 'bot'
       || [page, ...rows, ...marker].some(item => item.created_by?.id !== self.id)))
     || rows.length !== 2 || rows.some(row => typeof row.id !== 'string') || rows[0]!.has_children
     || !pristineText(rows[0]!, 'heading_3', '📝 FULL TRANSCRIPT (updating)')
@@ -223,14 +375,10 @@ export async function failExistingWritingReadiness(env: Env, candidate: Transcri
   // creation receipt supplies identity instead; discovery matches never suffice.
   const prefix = creationPrefix(`meeting-page:${candidate.canonicalMeetingKey}:${candidate.meetingDate}`, candidate.sourceUrl);
   const creation = async () => {
-    const intent = await creationEntry(env, prefix);
-    if (!intent || intent.matches !== 1) return null;
-    const bindingPrefix = intent.operation_key + ':page:';
-    const binding = await env.DB.prepare('SELECT operation_key, COUNT(*) OVER () AS matches FROM transcript_write_journal WHERE operation_key >= ? AND operation_key < ?')
-      .bind(bindingPrefix, bindingPrefix + '~').first<{ operation_key: string; matches: number }>();
-    if (!binding || binding.matches !== 1) return null;
-    const target = binding.operation_key.slice(bindingPrefix.length);
-    return target ? { target, receipt: binding.operation_key } : null;
+    const { record: intent, ambiguous } = await activeCreationEntry(env, prefix);
+    if (ambiguous || !intent || intent.bindings.length !== 1) return null;
+    const target = intent.bindings[0]!;
+    return target ? { target, receipt: `${intent.operationKey}:page:${target}` } : null;
   };
   await journal.assertOwner();
   const proof = await creation();
@@ -339,9 +487,31 @@ async function resolveExistingMeetingPage(
 interface MutationRetryPermit { readonly expiresAt: number }
 type MutationRetryGuard = () => Promise<MutationRetryPermit>;
 class NotionApiError extends Error {
-  constructor(readonly status: number, readonly code: string | undefined, url: string, payload: string) {
+  constructor(readonly status: number, readonly code: string | undefined, url: string, readonly payload: string) {
     super(`Notion API error (${status}) on ${url}: ${payload}`);
   }
+}
+
+export function parseDefinitiveNotionValidationError(error: unknown): { requestId: string } | null {
+  if (!(error instanceof NotionApiError) || error.status !== 400 || error.code !== 'validation_error') {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(error.payload) as Record<string, unknown>;
+    const requestId = typeof parsed?.request_id === 'string' ? parsed.request_id.trim() : '';
+    if (
+      isRecord(parsed)
+      && parsed.object === 'error'
+      && parsed.status === 400
+      && parsed.code === 'validation_error'
+      && REQUEST_ID_RE.test(requestId)
+    ) {
+      return { requestId };
+    }
+  } catch {
+    return null;
+  }
+  return null;
 }
 function assertRetryPermit(permit: MutationRetryPermit): void {
   if (!permit || !Number.isSafeInteger(permit.expiresAt) || Date.now() >= permit.expiresAt) {
@@ -578,9 +748,15 @@ function safeJson(value: unknown): string {
   }
 }
 
-function extractUnknownPropertyName(message: string): string | null {
-  const match = message.match(/"message":"(.+?) is not a property that exists\."/);
-  return match?.[1] ?? null;
+function extractUnknownPropertyName(error: NotionApiError): string | null {
+  try {
+    const parsed = JSON.parse(error.payload) as Record<string, unknown>;
+    if (!isRecord(parsed) || typeof parsed.message !== 'string') return null;
+    const match = parsed.message.match(/^(.+?) is not a property that exists\.$/);
+    return match?.[1] ?? null;
+  } catch {
+    return null;
+  }
 }
 
 function omitProperty(properties: Record<string, unknown>, propertyName: string): Record<string, unknown> {
@@ -640,7 +816,7 @@ class DirectNotionTransport implements NotionTransport {
     this.apiKey = env.NOTION_API_KEY.trim();
     this.databaseId = env.NOTION_DATABASE_ID.trim();
     this.optionalPropertyFallbacks = new Set(
-      [DEFAULT_ATTENDEES_PROPERTY, env.NOTION_ATTENDEES_PROPERTY?.trim()]
+      ['Status', DEFAULT_ATTENDEES_PROPERTY, env.NOTION_ATTENDEES_PROPERTY?.trim()]
         .filter((value): value is string => Boolean(value)),
     );
   }
@@ -719,11 +895,12 @@ class DirectNotionTransport implements NotionTransport {
       try {
         return await this.request<T>(path, method, buildBody(nextProperties), false, correctionRejection);
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        const unknownProperty = extractUnknownPropertyName(message);
+        const unknownProperty = error instanceof NotionApiError ? extractUnknownPropertyName(error) : null;
+        const requiresDefinitiveEvidence = unknownProperty === 'Status';
         if (
           !(error instanceof NotionApiError && error.status === 400 && error.code === 'validation_error')
           || !unknownProperty
+          || (requiresDefinitiveEvidence && !parseDefinitiveNotionValidationError(error))
           || skippedProperties.has(unknownProperty)
           || !(unknownProperty in nextProperties)
           || !this.optionalPropertyFallbacks.has(unknownProperty)
