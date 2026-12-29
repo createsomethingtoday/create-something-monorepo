@@ -4,6 +4,7 @@ export const PRODUCTION_IDENTITY_ORIGIN = 'https://id.createsomething.space';
 export const IDENTITY_SESSION_VERSION = 2;
 export const IDENTITY_APPLICATION_AUDIENCES = {
   agency: 'agency',
+  artifactsReview: 'artifacts-review',
   clearway: 'clearway',
   clientWorkspace: 'client-workspace',
   guardPerformanceLab: 'guard-performance-lab',
