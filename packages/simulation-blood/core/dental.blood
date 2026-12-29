@@ -1,0 +1,814 @@
+namespace simulation
+
+priv const FIRST_NAMES: [str; 24] = [
+    "James", "Sarah", "Michael", "Jennifer", "David", "Emily", "Robert", "Maria",
+    "William", "Lisa", "Carlos", "Amanda", "Kevin", "Jessica", "Thomas", "Ashley",
+    "Daniel", "Michelle", "Brian", "Nicole", "Steven", "Rachel", "Andrew", "Laura",
+]
+
+priv const LAST_NAMES: [str; 23] = [
+    "Thompson", "Williams", "Johnson", "Morrison", "Chen", "Garcia", "Martinez",
+    "Smith", "Brown", "Davis", "Wilson", "Anderson", "Taylor", "Thomas", "Moore",
+    "Jackson", "White", "Harris", "Martin", "Lee", "Walker", "Hall", "Young",
+]
+
+priv const PAYERS: [str; 9] = [
+    "Delta Dental", "Aetna", "Cigna", "MetLife", "Guardian", "United Healthcare",
+    "Blue Cross", "Humana", "Principal",
+]
+
+priv const PROCEDURE_NAMES: [str; 10] = [
+    "Cleaning",
+    "Crown",
+    "Filling",
+    "Root Canal",
+    "Extraction",
+    "Implant Consult",
+    "Veneer Consult",
+    "Whitening",
+    "Deep Cleaning",
+    "Bridge",
+]
+
+priv const PROCEDURE_LOWER: [str; 10] = [
+    "cleaning",
+    "crown",
+    "filling",
+    "root canal",
+    "extraction",
+    "implant consult",
+    "veneer consult",
+    "whitening",
+    "deep cleaning",
+    "bridge",
+]
+
+priv const PROCEDURE_AMOUNTS: [u32; 10] = [
+    150, 1200, 250, 1500, 300, 200, 150, 400, 350, 2500,
+]
+
+@derive(std.Copy, std.Eq)
+priv enum JourneyStage {
+    NewCall,
+    Booked,
+    Confirmed,
+    Visited,
+    TreatmentPlan,
+    InsuranceCheck,
+    ClaimFiled,
+    ClaimPending,
+    PaymentReceived,
+    RecallDue,
+    RecallContacted,
+    RecallResponded,
+    RecallBooked,
+    ReviewReceived,
+    ResponseDrafted,
+    ResponsePosted,
+}
+
+@derive(std.Copy)
+priv struct PatientJourney {
+    first_idx: u64,
+    last_idx: u64,
+    payer_idx: u64,
+    proc_idx: u64,
+    amount: u32,
+    stage: JourneyStage,
+}
+
+priv fn make_journey(mut rng: Rng, stage: JourneyStage) -> PatientJourney {
+    let first_idx = rng.next_range(24)
+    let last_idx = rng.next_range(23)
+    let payer_idx = rng.next_range(9)
+    let proc_idx = rng.next_range(10)
+    // Match Rust PatientJourney::new which draws from PROCEDURES twice independently.
+    let amt_idx = rng.next_range(10)
+    PatientJourney {
+        first_idx,
+        last_idx,
+        payer_idx,
+        proc_idx,
+        amount: PROCEDURE_AMOUNTS[amt_idx],
+        stage,
+    }
+}
+
+priv fn journey_full_name(j: PatientJourney) -> str {
+    let first = FIRST_NAMES[j.first_idx]
+    let last = LAST_NAMES[j.last_idx]
+    "$first $last"
+}
+
+/// Generate the complete dental practice simulation state for `(seed, timestamp_ms)`.
+pub fn dental_generate(seed: u64, timestamp_ms: i64) -> SimState {
+    let time = SimTime.from_timestamp_ms(timestamp_ms)
+    let rng = Rng.seeded(seed, (timestamp_ms / 60000).cast_unsigned())
+
+    let journeys = generate_journeys(mut rng)
+    let metrics = generate_metrics(mut rng, time)
+    let items = generate_items_from_journeys(mut rng, journeys)
+    let activity_log = generate_activity_log_from_journeys(mut rng, journeys)
+
+    SimState {
+        items: move items,
+        activity_log: move activity_log,
+        metrics,
+        time_of_day: time.time_of_day.as_str(),
+        simulation_time: timestamp_ms,
+    }
+}
+
+priv fn generate_journeys(mut rng: Rng) -> Vec<PatientJourney> {
+    let journeys: Vec<PatientJourney> = []
+
+    let n_new = 3 + rng.next_range(4)
+    for _ in 0..n_new {
+        journeys.push(make_journey(mut rng, .NewCall))
+    }
+
+    let n_booked = 4 + rng.next_range(5)
+    for _ in 0..n_booked {
+        journeys.push(make_journey(mut rng, .Booked))
+    }
+
+    let n_confirmed = 6 + rng.next_range(8)
+    for _ in 0..n_confirmed {
+        journeys.push(make_journey(mut rng, .Confirmed))
+    }
+
+    let n_visited = 5 + rng.next_range(6)
+    for _ in 0..n_visited {
+        journeys.push(make_journey(mut rng, .Visited))
+    }
+
+    let n_plan = 3 + rng.next_range(4)
+    for _ in 0..n_plan {
+        journeys.push(make_journey(mut rng, .TreatmentPlan))
+    }
+
+    let n_ins = 4 + rng.next_range(5)
+    for _ in 0..n_ins {
+        journeys.push(make_journey(mut rng, .InsuranceCheck))
+    }
+
+    let n_filed = 8 + rng.next_range(10)
+    for _ in 0..n_filed {
+        journeys.push(make_journey(mut rng, .ClaimFiled))
+    }
+
+    let n_pending = 5 + rng.next_range(8)
+    for _ in 0..n_pending {
+        journeys.push(make_journey(mut rng, .ClaimPending))
+    }
+
+    let n_payment = 4 + rng.next_range(6)
+    for _ in 0..n_payment {
+        journeys.push(make_journey(mut rng, .PaymentReceived))
+    }
+
+    let n_recall = 10 + rng.next_range(15)
+    for _ in 0..n_recall {
+        let roll = rng.next_range(4)
+        let stage: JourneyStage = if roll == 0 {
+            .RecallDue
+        } else if roll == 1 {
+            .RecallContacted
+        } else if roll == 2 {
+            .RecallResponded
+        } else {
+            .RecallBooked
+        }
+        journeys.push(make_journey(mut rng, stage))
+    }
+
+    let n_review = 2 + rng.next_range(4)
+    for _ in 0..n_review {
+        let roll = rng.next_range(3)
+        let stage: JourneyStage = if roll == 0 {
+            .ReviewReceived
+        } else if roll == 1 {
+            .ResponseDrafted
+        } else {
+            .ResponsePosted
+        }
+        journeys.push(make_journey(mut rng, stage))
+    }
+
+    journeys
+}
+
+priv fn generate_metrics(mut rng: Rng, time: SimTime) -> SimMetrics {
+    let progress = time.business_progress
+
+    let base_appointments: u32 = if time.day_of_week == 1 {
+        28
+    } else if time.day_of_week == 2 {
+        34
+    } else if time.day_of_week == 3 {
+        32
+    } else if time.day_of_week == 4 {
+        32
+    } else if time.day_of_week == 5 {
+        24
+    } else {
+        8
+    }
+
+    let appointments_total = base_appointments + rng.next_range(6).to_u32()
+
+    let expected_completed = (appointments_total.to_f64() * progress).to_u32()
+    let variance = rng.next_range_i64(-2, 3).to_i32()
+    let raw_completed = expected_completed.to_i32() + variance
+    let appointments_completed: u32 = if raw_completed > 0 { raw_completed.to_u32() } else { 0 }
+
+    let waiting_room: u32 = match time.time_of_day {
+        .Morning => {
+            if progress > 0.2 && progress < 0.5 {
+                rng.next_range(4).to_u32()
+            } else {
+                rng.next_range(2).to_u32()
+            }
+        }
+        .Midday => rng.next_range(2).to_u32()
+        .Afternoon => {
+            if rng.next_f64() > 0.8 {
+                1 + rng.next_range(2).to_u32()
+            } else {
+                rng.next_range(2).to_u32()
+            }
+        }
+        .EarlyMorning | .LateAfternoon | .Evening => 0
+    }
+
+    let avg_wait: u32 = if waiting_room == 0 {
+        0
+    } else if waiting_room == 1 {
+        1 + rng.next_range(2).to_u32()
+    } else if waiting_room == 2 {
+        2 + rng.next_range(3).to_u32()
+    } else {
+        3 + rng.next_range(4).to_u32()
+    }
+
+    let on_time_base: u32 = if time.time_of_day == .Afternoon { 97 } else { 95 }
+    let on_time_rate = on_time_base + rng.next_range(3).to_u32()
+
+    let no_show_rate = 1 + rng.next_range(3).to_u32()
+
+    let scaled = progress * 10.0
+    let automation_multiplier = if scaled > 1.0 { scaled } else { 1.0 }
+    let base_automations = (80.0 * automation_multiplier).to_u32()
+    let automations_today = base_automations + rng.next_range(50).to_u32()
+
+    let calls_processed = (automations_today.to_f64() * 0.08).to_u32() + rng.next_range(15).to_u32()
+    let confirmations_sent = appointments_total * 3 + rng.next_range(20).to_u32()
+    let eligibility_checked = appointments_total + 20 + rng.next_range(30).to_u32()
+    let recalls_contacted = (25.0 * automation_multiplier * 0.4).to_u32() + rng.next_range(15).to_u32()
+
+    let agents_completed = (progress * 45.0).to_u32() + rng.next_range(12).to_u32()
+    let agents_awaiting = 2 + rng.next_range(6).to_u32()
+
+    let human_decisions = 5 + (progress * 12.0).to_u32() + rng.next_range(4).to_u32()
+
+    SimMetrics {
+        waiting_room,
+        avg_wait_minutes: avg_wait,
+        on_time_rate,
+        no_show_rate,
+        appointments_total,
+        appointments_completed,
+        automations_today,
+        calls_processed,
+        confirmations_sent,
+        eligibility_checked,
+        recalls_contacted,
+        agents_completed,
+        agents_awaiting,
+        human_decisions,
+    }
+}
+
+priv fn generate_items_from_journeys(mut rng: Rng, journeys: Vec<PatientJourney>) -> Vec<SimItem> {
+    let items: Vec<SimItem> = []
+
+    for j in journeys {
+        items.push(journey_to_item(mut rng, j))
+    }
+
+    let noise_count = 8 + rng.next_range(12)
+    for i in 0..noise_count {
+        items.push(generate_noise_item(mut rng, i))
+    }
+
+    // Stable descending sort by score (matches Rust slice::sort_by with b.score.partial_cmp(&a.score)).
+    items.sort_by { a, b =>
+        if b.score < a.score {
+            .Less
+        } else if b.score > a.score {
+            .Greater
+        } else {
+            .Equal
+        }
+    }
+
+    items
+}
+
+priv fn journey_to_item(mut rng: Rng, journey: PatientJourney) -> SimItem {
+    let name = journey_full_name(journey)
+    let last = LAST_NAMES[journey.last_idx]
+    let payer = PAYERS[journey.payer_idx]
+    let procedure = PROCEDURE_NAMES[journey.proc_idx]
+    let proc_lower = PROCEDURE_LOWER[journey.proc_idx]
+    let amount = journey.amount
+
+    let title: str = ""
+    let body: str = ""
+    let source_type: str = ""
+    let category: str = ""
+    let score: f64 = 0.0
+    let status: str = ""
+    let minutes_ago: i64 = 0
+
+    match journey.stage {
+        .NewCall => {
+            title = "New patient worth calling back"
+            let call_score = 7 + rng.next_range(4)
+            body = "$name called about $proc_lower. Has PPO, scored ${call_score}/10."
+            source_type = "phone"
+            category = "call"
+            score = 0.80 + rng.next_f64() * 0.15
+            status = "inbox"
+            minutes_ago = 5 + rng.next_range(60).to_i64()
+        }
+        .TreatmentPlan => {
+            title = "$last's treatment plan ready"
+            body = "$$${amount} $proc_lower - waiting for your review before presenting."
+            source_type = "pms"
+            category = "treatment_plan"
+            score = 0.75 + rng.next_f64() * 0.15
+            status = "inbox"
+            minutes_ago = 30 + rng.next_range(120).to_i64()
+        }
+        .ClaimPending => {
+            if rng.next_f64() > 0.6 {
+                title = "Appeal ready for $last's $proc_lower"
+                let days = 3 + rng.next_range(7)
+                body = "$payer denied it. Drafted the letter - deadline in ${days} days."
+                source_type = "claims"
+                category = "claim"
+                score = 0.88 + rng.next_f64() * 0.10
+                status = "inbox"
+                minutes_ago = 60 + rng.next_range(180).to_i64()
+            } else {
+                title = "$last claim pending"
+                let days = 5 + rng.next_range(15)
+                body = "$$${amount} $proc_lower submitted to $payer - ${days} days ago."
+                source_type = "claims"
+                category = "claim"
+                score = 0.30 + rng.next_f64() * 0.20
+                status = "approved"
+                minutes_ago = 1440 + rng.next_range(4320).to_i64()
+            }
+        }
+        .ResponseDrafted => {
+            let rating = 2 + rng.next_range(3).to_u32()
+            title = "Response ready for ${rating}-star review"
+            body = if rating <= 2 {
+                "Drafted an apology. Review before posting?"
+            } else {
+                "Drafted a thank-you. Ready to post."
+            }
+            source_type = "reviews"
+            category = "review"
+            score = if rating <= 2 {
+                0.85 + rng.next_f64() * 0.10
+            } else {
+                0.40 + rng.next_f64() * 0.15
+            }
+            status = "inbox"
+            minutes_ago = 15 + rng.next_range(90).to_i64()
+        }
+        .RecallResponded => {
+            title = "$last wants to schedule"
+            let months = 6 + rng.next_range(18)
+            body = "Responded to recall text. Was ${months} months overdue."
+            source_type = "pms"
+            category = "recall"
+            score = 0.70 + rng.next_f64() * 0.15
+            status = "inbox"
+            minutes_ago = 10 + rng.next_range(60).to_i64()
+        }
+        .Booked => {
+            title = "$last booked"
+            body = "$name scheduled for $proc_lower."
+            source_type = "phone"
+            category = "call"
+            score = 0.60 + rng.next_f64() * 0.20
+            status = "approved"
+            minutes_ago = 60 + rng.next_range(240).to_i64()
+        }
+        .Confirmed => {
+            title = "$last confirmed"
+            body = "Replied to reminder - $proc_lower tomorrow."
+            source_type = "pms"
+            category = "appointment"
+            score = 0.50 + rng.next_f64() * 0.20
+            status = "approved"
+            minutes_ago = 30 + rng.next_range(180).to_i64()
+        }
+        .Visited => {
+            title = "$last visit completed"
+            body = "$procedure done. Creating treatment plan."
+            source_type = "pms"
+            category = "appointment"
+            score = 0.55 + rng.next_f64() * 0.20
+            status = "approved"
+            minutes_ago = 120 + rng.next_range(360).to_i64()
+        }
+        .InsuranceCheck => {
+            title = "$last verified"
+            body = "$payer confirmed coverage for $proc_lower."
+            source_type = "insurance"
+            category = "eligibility"
+            score = 0.45 + rng.next_f64() * 0.25
+            status = "approved"
+            minutes_ago = 45 + rng.next_range(120).to_i64()
+        }
+        .ClaimFiled => {
+            title = "Claim filed - $last"
+            body = "$$${amount} $proc_lower submitted to $payer."
+            source_type = "claims"
+            category = "claim"
+            score = 0.50 + rng.next_f64() * 0.20
+            status = "approved"
+            minutes_ago = 180 + rng.next_range(480).to_i64()
+        }
+        .PaymentReceived => {
+            let deduct = rng.next_range(200).to_u32()
+            let paid = std.u32.saturating_sub(amount, deduct)
+            title = "$payer $$${paid}"
+            body = "Posted for $last's $proc_lower."
+            source_type = "accounting"
+            category = "payment"
+            score = 0.55 + rng.next_f64() * 0.25
+            status = "approved"
+            minutes_ago = 30 + rng.next_range(240).to_i64()
+        }
+        .RecallBooked => {
+            title = "$last rescheduled"
+            body = "Was overdue - now booked for $proc_lower."
+            source_type = "pms"
+            category = "recall"
+            score = 0.60 + rng.next_f64() * 0.20
+            status = "approved"
+            minutes_ago = 60 + rng.next_range(180).to_i64()
+        }
+        .ResponsePosted => {
+            let stars = 3 + rng.next_range(3)
+            title = "Replied to ${stars}-star review"
+            body = "Response posted."
+            source_type = "reviews"
+            category = "review"
+            score = 0.40 + rng.next_f64() * 0.20
+            status = "approved"
+            minutes_ago = 120 + rng.next_range(360).to_i64()
+        }
+        .RecallDue => {
+            let months = 6 + rng.next_range(24)
+            title = "$last - ${months} months overdue"
+            body = "Last $proc_lower was a while ago. In recall queue."
+            source_type = "pms"
+            category = "recall"
+            score = 0.35 + rng.next_f64() * 0.20
+            status = "snoozed"
+            minutes_ago = 2880 + rng.next_range(10080).to_i64()
+        }
+        .RecallContacted => {
+            title = "Waiting on $last for recall"
+            let msgs = 2 + rng.next_range(3)
+            body = "Sent ${msgs} messages. No response yet."
+            source_type = "pms"
+            category = "recall"
+            score = 0.30 + rng.next_f64() * 0.15
+            status = "snoozed"
+            minutes_ago = 1440 + rng.next_range(4320).to_i64()
+        }
+        .ReviewReceived => {
+            let stars = 1 + rng.next_range(5)
+            title = "New ${stars}-star review"
+            body = "Agent analyzing for response."
+            source_type = "reviews"
+            category = "review"
+            score = 0.50 + rng.next_f64() * 0.20
+            status = "snoozed"
+            minutes_ago = 30 + rng.next_range(120).to_i64()
+        }
+    }
+
+    let id = rng.random_id("sim")
+
+    SimItem {
+        id: move id,
+        title: move title,
+        body: move body,
+        source_type: move source_type,
+        category: move category,
+        score,
+        status: move status,
+        minutes_ago,
+        metadata: .None,
+    }
+}
+
+priv fn generate_noise_item(mut rng: Rng, index: u64) -> SimItem {
+    let last_idx = rng.next_range(23)
+    let last = LAST_NAMES[last_idx]
+    let pick = rng.next_range(7)
+
+    let title: str = ""
+    let body: str = ""
+    let source_type: str = ""
+    let category: str = ""
+
+    if pick == 0 {
+        title = "Spam blocked"
+        body = "Marketing call auto-blocked."
+        source_type = "phone"
+        category = "call"
+    } else if pick == 1 {
+        title = "Wrong number"
+        body = "Misdial, ended politely."
+        source_type = "phone"
+        category = "call"
+    } else if pick == 2 {
+        title = "Rx refill"
+        body = "Routed to clinical queue."
+        source_type = "phone"
+        category = "call"
+    } else if pick == 3 {
+        title = "Duplicate merged"
+        body = "Merged duplicate $last record."
+        source_type = "pms"
+        category = "patient"
+    } else if pick == 4 {
+        title = "FYI only"
+        body = "$last confirmed via portal."
+        source_type = "pms"
+        category = "appointment"
+    } else if pick == 5 {
+        title = "Auto-handled"
+        body = "Routine follow-up sent."
+        source_type = "automation"
+        category = "task"
+    } else {
+        title = "Test record"
+        body = "System test, auto-cleaned."
+        source_type = "system"
+        category = "maintenance"
+    }
+
+    // Match Rust SimItem struct literal field order: id, then score, then minutes_ago.
+    let id = rng.random_id("sim")
+    let score = 0.02 + rng.next_f64() * 0.10
+    let minutes_ago = 30 + (index.to_i64() * 20) + rng.next_range(40).to_i64()
+
+    SimItem {
+        id: move id,
+        title: move title,
+        body: move body,
+        source_type: move source_type,
+        category: move category,
+        score,
+        status: "dismissed",
+        minutes_ago,
+        metadata: .None,
+    }
+}
+
+priv fn generate_activity_log_from_journeys(mut rng: Rng, journeys: Vec<PatientJourney>) -> Vec<SimLogEntry> {
+    let log: Vec<SimLogEntry> = []
+
+    for j in journeys {
+        log.push(journey_to_log_entry(mut rng, j))
+        if rng.next_f64() > 0.6 {
+            if journey_previous_step_log(mut rng, j) is .Some(prev_entry) {
+                log.push(move prev_entry)
+            }
+        }
+    }
+
+    let batch_count = 10 + rng.next_range(15)
+    for i in 0..batch_count {
+        // Match Rust's eager construction of batch_templates array (6 RNG calls before pick).
+        let n0 = 8 + rng.next_range(20)
+        let n1 = 15 + rng.next_range(30)
+        let n2 = 5 + rng.next_range(25)
+        let n3 = 20 + rng.next_range(50)
+        let n4a = 3 + rng.next_range(8)
+        let n4b = 2000 + rng.next_range(15000)
+
+        let pick = rng.next_range(8)
+        let entry_type: str = ""
+        let text: str = ""
+        if pick == 0 {
+            entry_type = "batch"
+            text = "Batch verified ${n0} patients for tomorrow"
+        } else if pick == 1 {
+            entry_type = "batch"
+            text = "Sent ${n1} confirmation texts"
+        } else if pick == 2 {
+            entry_type = "batch"
+            text = "Texted ${n2} overdue patients"
+        } else if pick == 3 {
+            entry_type = "batch"
+            text = "Synced ${n3} records from PMS"
+        } else if pick == 4 {
+            entry_type = "batch"
+            text = "Posted ${n4a} payments totaling $$${n4b}"
+        } else if pick == 5 {
+            entry_type = "agent"
+            text = "Completed: Schedule optimization"
+        } else if pick == 6 {
+            entry_type = "agent"
+            text = "Completed: Recall prioritization"
+        } else {
+            entry_type = "agent"
+            text = "Completed: Claims review"
+        }
+
+        let minutes_ago = (i.to_i64() * 2) + rng.next_range(3).to_i64()
+        log.push(SimLogEntry {
+            minutes_ago,
+            text: move text,
+            entry_type: move entry_type,
+        })
+    }
+
+    // Stable sort ascending by minutes_ago, then truncate to 60.
+    log.sort_by_key { e => e.minutes_ago }
+    log.truncate(60)
+
+    log
+}
+
+priv fn journey_to_log_entry(mut rng: Rng, journey: PatientJourney) -> SimLogEntry {
+    let name = journey_full_name(journey)
+    let procedure = PROCEDURE_NAMES[journey.proc_idx]
+    let proc_lower = PROCEDURE_LOWER[journey.proc_idx]
+    let payer = PAYERS[journey.payer_idx]
+    let amount = journey.amount
+
+    let entry_type: str = ""
+    let text: str = ""
+    let base_minutes: i64 = 0
+
+    match journey.stage {
+        .NewCall => {
+            entry_type = "call"
+            let s = 7 + rng.next_range(4)
+            text = "$name called about $proc_lower - scored ${s}/10"
+            base_minutes = 5 + rng.next_range(30).to_i64()
+        }
+        .Booked => {
+            entry_type = "booking"
+            text = "$name booked for $proc_lower"
+            base_minutes = 15 + rng.next_range(60).to_i64()
+        }
+        .Confirmed => {
+            entry_type = "confirmation"
+            text = "$name confirmed tomorrow's $proc_lower"
+            base_minutes = 10 + rng.next_range(45).to_i64()
+        }
+        .Visited => {
+            entry_type = "visit"
+            text = "$name checked out - $procedure complete"
+            base_minutes = 30 + rng.next_range(120).to_i64()
+        }
+        .TreatmentPlan => {
+            entry_type = "treatment"
+            text = "Created treatment plan for $name - $$${amount}"
+            base_minutes = 20 + rng.next_range(90).to_i64()
+        }
+        .InsuranceCheck => {
+            entry_type = "eligibility"
+            text = "Verified $name - $payer active"
+            base_minutes = 8 + rng.next_range(30).to_i64()
+        }
+        .ClaimFiled => {
+            entry_type = "claim"
+            text = "Filed $$${amount} claim for $name to $payer"
+            base_minutes = 25 + rng.next_range(90).to_i64()
+        }
+        .ClaimPending => {
+            entry_type = "claim"
+            text = "Drafted appeal for $name's denied $proc_lower"
+            base_minutes = 45 + rng.next_range(180).to_i64()
+        }
+        .PaymentReceived => {
+            entry_type = "payment"
+            let deduct = rng.next_range(200).to_u32()
+            let paid = std.u32.saturating_sub(amount, deduct)
+            text = "Posted $payer $$${paid} for $name"
+            base_minutes = 12 + rng.next_range(60).to_i64()
+        }
+        .RecallDue => {
+            entry_type = "recall"
+            let months = 6 + rng.next_range(18)
+            text = "Added $name to recall queue - ${months} months overdue"
+            base_minutes = 60 + rng.next_range(240).to_i64()
+        }
+        .RecallContacted => {
+            entry_type = "recall"
+            let months = 8 + rng.next_range(16)
+            text = "Sent recall to $name - last visit ${months} months ago"
+            base_minutes = 30 + rng.next_range(120).to_i64()
+        }
+        .RecallResponded => {
+            entry_type = "recall"
+            text = "$name responded to recall - wants to schedule"
+            base_minutes = 5 + rng.next_range(30).to_i64()
+        }
+        .RecallBooked => {
+            entry_type = "recall"
+            let months = 8 + rng.next_range(14)
+            text = "$name rescheduled after ${months} month gap"
+            base_minutes = 15 + rng.next_range(60).to_i64()
+        }
+        .ReviewReceived => {
+            entry_type = "review"
+            let stars = 1 + rng.next_range(5)
+            text = "New ${stars}-star review received"
+            base_minutes = 20 + rng.next_range(90).to_i64()
+        }
+        .ResponseDrafted => {
+            entry_type = "review"
+            text = "Agent drafted response - ready for review"
+            base_minutes = 10 + rng.next_range(45).to_i64()
+        }
+        .ResponsePosted => {
+            entry_type = "review"
+            let stars = 3 + rng.next_range(3)
+            text = "Posted response to ${stars}-star review"
+            base_minutes = 25 + rng.next_range(120).to_i64()
+        }
+    }
+
+    SimLogEntry {
+        minutes_ago: base_minutes,
+        text: move text,
+        entry_type: move entry_type,
+    }
+}
+
+priv fn journey_previous_step_log(mut rng: Rng, journey: PatientJourney) -> Option<SimLogEntry> {
+    let name = journey_full_name(journey)
+    let procedure = PROCEDURE_NAMES[journey.proc_idx]
+    let proc_lower = PROCEDURE_LOWER[journey.proc_idx]
+    let payer = PAYERS[journey.payer_idx]
+
+    match journey.stage {
+        .Booked => .Some(SimLogEntry {
+            minutes_ago: 120 + rng.next_range(240).to_i64(),
+            text: "$name called earlier about $proc_lower",
+            entry_type: "call",
+        })
+        .Confirmed => .Some(SimLogEntry {
+            minutes_ago: 720 + rng.next_range(720).to_i64(),
+            text: "$name was booked yesterday",
+            entry_type: "booking",
+        })
+        .Visited => .Some(SimLogEntry {
+            minutes_ago: 180 + rng.next_range(300).to_i64(),
+            text: "$name confirmed this morning",
+            entry_type: "confirmation",
+        })
+        .TreatmentPlan => .Some(SimLogEntry {
+            minutes_ago: 240 + rng.next_range(480).to_i64(),
+            text: "$name's $procedure completed",
+            entry_type: "visit",
+        })
+        .ClaimFiled => .Some(SimLogEntry {
+            minutes_ago: 180 + rng.next_range(360).to_i64(),
+            text: "$name's $payer coverage verified",
+            entry_type: "eligibility",
+        })
+        .PaymentReceived => .Some(SimLogEntry {
+            minutes_ago: 10080 + rng.next_range(10080).to_i64(),
+            text: "$name claim was filed 2 weeks ago",
+            entry_type: "claim",
+        })
+        .RecallBooked => .Some(SimLogEntry {
+            minutes_ago: 60 + rng.next_range(180).to_i64(),
+            text: "$name responded to recall text",
+            entry_type: "recall",
+        })
+        .ResponsePosted => .Some(SimLogEntry {
+            minutes_ago: 60 + rng.next_range(180).to_i64(),
+            text: "Agent drafted response earlier",
+            entry_type: "review",
+        })
+        .NewCall | .InsuranceCheck | .ClaimPending | .RecallDue | .RecallContacted | .RecallResponded | .ReviewReceived | .ResponseDrafted => .None
+    }
+}

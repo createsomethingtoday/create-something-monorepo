@@ -1,0 +1,157 @@
+namespace ascii_renderer
+
+/// 2D floating-point sample coordinate.
+@derive(std.Copy, std.Eq, std.Show)
+pub struct SamplePoint {
+    pub x: f64,
+    pub y: f64,
+}
+
+/// Generate `count` sunflower spiral sample points inside a circle.
+/// Golden angle: pi * (3 - sqrt(5)).
+pub fn generate_sample_points(
+    cx: f64,
+    cy: f64,
+    radius: f64,
+    count: u64,
+) -> Vec<SamplePoint> {
+    let points: Vec<SamplePoint> = Vec.with_capacity(count)
+    if count == 0 { return points }
+
+    let golden_angle = std.f64.PI * (3.0 - std.f64.sqrt(5.0))
+    let count_f = count.to_f64()
+
+    for i in 0..count {
+        let i_f = i.to_f64()
+        let r = radius * std.f64.sqrt((i_f + 0.5) / count_f)
+        let theta = i_f * golden_angle
+        points.push(SamplePoint {
+            x: cx + r * std.f64.cos(theta),
+            y: cy + r * std.f64.sin(theta),
+        })
+    }
+
+    points
+}
+
+priv fn clamp_round_coord(val: f64, max_idx: u64) -> u64 {
+    if val <= 0.0 { return 0 }
+    let rounded = std.f64.round(val)
+    let max_f = max_idx.to_f64()
+    if rounded >= max_f { max_idx } else { rounded.to_u64() }
+}
+
+priv fn sample_circle(
+    width: u64,
+    height: u64,
+    cell_x: f64,
+    cell_y: f64,
+    cell_width: f64,
+    cell_height: f64,
+    circle: SamplingCircle,
+    samples_per_circle: u64,
+    get_lightness: (u64, u64) -> f64,
+) -> f64 {
+    if width == 0 || height == 0 || samples_per_circle == 0 { return 0.0 }
+
+    let cx = cell_x + circle.cx * cell_width
+    let cy = cell_y + circle.cy * cell_height
+    let min_dim = if cell_width < cell_height { cell_width } else { cell_height }
+    let radius = circle.radius * min_dim
+
+    let golden_angle = std.f64.PI * (3.0 - std.f64.sqrt(5.0))
+    let count_f = samples_per_circle.to_f64()
+    let max_x = width - 1
+    let max_y = height - 1
+
+    let sum: f64 = 0.0
+    for i in 0..samples_per_circle {
+        let i_f = i.to_f64()
+        let r = radius * std.f64.sqrt((i_f + 0.5) / count_f)
+        let theta = i_f * golden_angle
+        let sx = cx + r * std.f64.cos(theta)
+        let sy = cy + r * std.f64.sin(theta)
+        let px = clamp_round_coord(sx, max_x)
+        let py = clamp_round_coord(sy, max_y)
+        sum += get_lightness(px, py)
+    }
+
+    sum / count_f
+}
+
+/// Sample a cell to produce its 6D internal shape vector.
+pub fn sample_cell_shape_vector(
+    width: u64,
+    height: u64,
+    cell_x: f64,
+    cell_y: f64,
+    cell_width: f64,
+    cell_height: f64,
+    samples_per_circle: u64,
+    get_lightness: (u64, u64) -> f64,
+) -> ShapeVector {
+    let out: [f64; 6] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    for i in 0..6 {
+        out[i] = sample_circle(
+            width,
+            height,
+            cell_x,
+            cell_y,
+            cell_width,
+            cell_height,
+            SAMPLING_CIRCLES[i],
+            samples_per_circle,
+            get_lightness,
+        )
+    }
+    ShapeVector { v: out }
+}
+
+/// Sample the 10 external circles surrounding a cell for directional contrast enhancement.
+pub fn sample_external_vector(
+    width: u64,
+    height: u64,
+    cell_x: f64,
+    cell_y: f64,
+    cell_width: f64,
+    cell_height: f64,
+    samples_per_circle: u64,
+    get_lightness: (u64, u64) -> f64,
+) -> ExternalVector {
+    let out: [f64; 10] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    for i in 0..10 {
+        out[i] = sample_circle(
+            width,
+            height,
+            cell_x,
+            cell_y,
+            cell_width,
+            cell_height,
+            EXTERNAL_SAMPLING_CIRCLES[i],
+            samples_per_circle,
+            get_lightness,
+        )
+    }
+    ExternalVector { v: out }
+}
+
+/// Compute relative pixel lightness in [0.0, 1.0] from a 1-, 3-, or 4-channel byte buffer.
+/// Matches `(0.2126 * r + 0.7152 * g + 0.0722 * b) / 255.0`.
+pub fn buffer_lightness(
+    buffer: [u8],
+    width: u64,
+    channels: u64,
+    x: u64,
+    y: u64,
+) -> f64 {
+    let idx = (y * width + x) * channels
+    if channels == 1 {
+        if idx >= buffer.len() { return 0.0 }
+        return buffer[idx].to_f64() / 255.0
+    }
+    if idx + 2 >= buffer.len() { return 0.0 }
+    let r = buffer[idx].to_f64()
+    let g = buffer[idx + 1].to_f64()
+    let b = buffer[idx + 2].to_f64()
+    (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255.0
+}

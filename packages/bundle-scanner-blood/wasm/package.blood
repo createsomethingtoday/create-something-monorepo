@@ -1,0 +1,17 @@
+Package {
+    name: "bundle_scanner_wasm"
+    version: "0.1.0"
+    caps: []
+    ffi: Ffi {
+        symbols: [
+            "scan_manifest_json",
+            "priority_queue_json",
+            "route_submission_json",
+            "correlate_json",
+            "ruleset_json",
+        ]
+    }
+    deps: [
+        Dep { name: "bundle_scanner_core", caps: [] }
+    ]
+}

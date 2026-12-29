@@ -1,0 +1,120 @@
+namespace render_pipeline_wasm
+
+priv fn copy_str_to_out(s: str, mut out: [u8]) -> i32 {
+    let n = s.len()
+    if n > out.len() {
+        return -2
+    }
+    for i in 0..n {
+        out[i] = s.byte(i)
+    }
+    n.to_i32()
+}
+
+/// Exported Wasm entrypoint: render a `FloorPlanData` JSON buffer to SVG.
+/// Returns byte length written to `out` (`>= 0`), `-1` on invalid input, `-2` if `out` is too small.
+@export("floor_plan_svg")
+pub fn floor_plan_svg(plan_json: [u8], canon: u32, mut out: [u8]) -> i32 {
+    let text = std.text.from_utf8_slice(plan_json) catch {
+        std.Malformed { .. } => return -1
+    }
+    let plan = render_pipeline_core.parse_floor_plan_json(text) catch {
+        render_pipeline_core.RenderError { .. } => return -1
+    }
+    let svg = render_pipeline_core.generate_floor_plan_svg(
+        plan,
+        render_pipeline_core.FloorPlanRenderOptions { canon: canon != 0 },
+    )
+    copy_str_to_out(svg, mut out)
+}
+
+/// Exported Wasm entrypoint: render a `SectionData` JSON buffer for `section_id` to SVG.
+/// If `section_id` is empty, renders the first section in `sections`.
+/// Returns byte length written (`>= 0`), `-1` on invalid input, `-2` if `out` is too small.
+@export("section_svg")
+pub fn section_svg(section_json: [u8], section_id: [u8], canon: u32, mut out: [u8]) -> i32 {
+    let text = std.text.from_utf8_slice(section_json) catch {
+        std.Malformed { .. } => return -1
+    }
+    let id_text = std.text.from_utf8_slice(section_id) catch {
+        std.Malformed { .. } => return -1
+    }
+    let sec_data = render_pipeline_core.parse_section_data_json(text) catch {
+        render_pipeline_core.RenderError { .. } => return -1
+    }
+    let target_id = if !id_text.is_empty() {
+        id_text
+    } else if !sec_data.sections.is_empty() {
+        sec_data.sections[0].id.clone()
+    } else {
+        return -1
+    }
+    let svg = render_pipeline_core.generate_section_svg(
+        sec_data,
+        target_id,
+        render_pipeline_core.SectionRenderOptions { canon: canon != 0 },
+    ) catch {
+        render_pipeline_core.RenderError { .. } => return -1
+    }
+    copy_str_to_out(svg, mut out)
+}
+
+/// Exported Wasm entrypoint: render a room section SVG from `SectionData` JSON and `room_name`.
+@export("room_section_svg")
+pub fn room_section_svg(section_json: [u8], room_name: [u8], canon: u32, mut out: [u8]) -> i32 {
+    let text = std.text.from_utf8_slice(section_json) catch {
+        std.Malformed { .. } => return -1
+    }
+    let room_text = std.text.from_utf8_slice(room_name) catch {
+        std.Malformed { .. } => return -1
+    }
+    let sec_data = render_pipeline_core.parse_section_data_json(text) catch {
+        render_pipeline_core.RenderError { .. } => return -1
+    }
+    let svg = render_pipeline_core.generate_room_section_svg(
+        sec_data,
+        room_text,
+        render_pipeline_core.SectionRenderOptions { canon: canon != 0 },
+    ) catch {
+        render_pipeline_core.RenderError { .. } => return -1
+    }
+    copy_str_to_out(svg, mut out)
+}
+
+/// Exported Wasm entrypoint: validate and canonicalize a `RenderRecipeInput` JSON buffer.
+/// Returns byte length written (`>= 0`), `-1` on validation/parse error, `-2` if `out` is too small.
+@export("normalize_recipe")
+pub fn normalize_recipe(recipe_json: [u8], mut out: [u8]) -> i32 {
+    let text = std.text.from_utf8_slice(recipe_json) catch {
+        std.Malformed { .. } => return -1
+    }
+    let canonical = render_pipeline_core.normalize_and_serialize_recipe_json(text) catch {
+        render_pipeline_core.RenderError { .. } => return -1
+    }
+    copy_str_to_out(canonical, mut out)
+}
+
+/// Exported Wasm entrypoint: write core version string into `out`.
+@export("render_pipeline_version")
+pub fn render_pipeline_version(mut out: [u8]) -> i32 {
+    copy_str_to_out(render_pipeline_core.CORE_VERSION, mut out)
+}
+
+test "wasm exports handle floor_plan_svg, section_svg, and normalize_recipe over byte slices" {
+    let plan_bytes = std.bytes.of_str("{\"name\":\"WasmPlan\",\"width\":20,\"depth\":10,\"zones\":[{\"x\":0,\"y\":0,\"width\":20,\"height\":10,\"type\":\"open\"}],\"walls\":[{\"x1\":0,\"y1\":0,\"x2\":20,\"y2\":0,\"exterior\":true}],\"rooms\":[{\"x\":10,\"y\":5,\"name\":\"Hall\"}]}")
+    let out_buf: Vec<u8> = Vec.filled(4096, 0)
+    let n = floor_plan_svg(plan_bytes.view_of(), 1, mut out_buf.slice_mut(0, 4096))
+    assert n > 0
+    let svg = std.text.from_utf8_slice(out_buf.view_of()[0..n.to_u64()])?
+    assert svg.contains("fill=\"#000000\"")
+    assert svg.contains(">Hall</text>")
+
+    let tiny: Vec<u8> = Vec.filled(8, 0)
+    assert floor_plan_svg(plan_bytes.view_of(), 0, mut tiny.slice_mut(0, 8)) == -2
+
+    let recipe_bytes = std.bytes.of_str("{\"version\":1,\"id\":\"r1\",\"asset\":{\"id\":\"a1\",\"browserUri\":\"/a.glb\",\"sourceSha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"provenance\":{\"creator\":\"A\",\"sourceUrl\":\"https://example.com/a\",\"licenseStatus\":\"local\",\"aiUse\":\"prohibited\",\"externalUploadAllowed\":false}},\"shot\":{\"focalLengthMm\":50,\"position\":[1,2,3],\"target\":[0,0,0],\"focusDistance\":5,\"aperture\":0.01},\"style\":{\"background\":\"#000000\",\"court\":\"#111111\",\"line\":\"#222222\",\"structure\":\"#333333\",\"proof\":\"#444444\",\"exposure\":1},\"output\":{\"format\":\"png\",\"width\":1024,\"height\":1024,\"pixelRatioCap\":1},\"budgets\":{\"maxSourceBytes\":1000,\"maxTriangles\":1000,\"maxDrawCalls\":10,\"maxTextures\":4}}")
+    let rn = normalize_recipe(recipe_bytes.view_of(), mut out_buf.slice_mut(0, 4096))
+    assert rn > 0
+    let canonical = std.text.from_utf8_slice(out_buf.view_of()[0..rn.to_u64()])?
+    assert canonical.starts_with("{\"asset\":{\"browserUri\":\"/a.glb\"")
+}

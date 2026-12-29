@@ -1,0 +1,276 @@
+namespace exception_flow
+
+pub const FONT_SANS: str = "-apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif"
+pub const FONT_MONO: str = "ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace"
+
+/// Escape XML text & attribute content cleanly while preserving all Unicode scalars.
+pub fn xml_escape(s: str) -> str {
+    let out = ""
+    for c in s.chars() {
+        if c == '&' {
+            out.push("&amp;")
+        } else if c == '<' {
+            out.push("&lt;")
+        } else if c == '>' {
+            out.push("&gt;")
+        } else if c == '"' {
+            out.push("&quot;")
+        } else if c == '\'' {
+            out.push("&apos;")
+        } else {
+            std.text.push_scalar(mut out, c)
+        }
+    }
+    out
+}
+
+priv fn fmt_f3(v: f64) -> str {
+    let out = ""
+    std.text.push_f64_trimmed(mut out, v, 3)
+    out
+}
+
+priv fn push_group_open(mut out: str, m: MotionState) {
+    out.push("  <g opacity=\"${fmt_f3(m.opacity)}\" transform=\"translate(0 ${fmt_f3(m.translate_y)})\">\n")
+}
+
+priv fn push_group_close(mut out: str) {
+    out.push("  </g>\n")
+}
+
+priv fn push_heading(mut out: str, p: Palette, step: str, title: str, sub: str, local_frame: u64) {
+    let m = enter_motion(local_frame, 0.2)
+    push_group_open(mut out, m)
+    if !step.is_empty() {
+        out.push("    <text x=\"120\" y=\"120\" font-family=\"${FONT_MONO}\" font-size=\"22\" letter-spacing=\"4\" fill=\"${p.faint}\">${xml_escape(step)}</text>\n")
+    }
+    out.push("    <text x=\"120\" y=\"182\" font-family=\"${FONT_SANS}\" font-size=\"56\" font-weight=\"600\" fill=\"${p.text}\">${xml_escape(title)}</text>\n")
+    if !sub.is_empty() {
+        out.push("    <text x=\"120\" y=\"230\" font-family=\"${FONT_SANS}\" font-size=\"26\" fill=\"${p.muted}\">${xml_escape(sub)}</text>\n")
+    }
+    push_group_close(mut out)
+}
+
+priv fn push_chip(mut out: str, x: u64, y: u64, w: u64, h: u64, label: str, color: str, opacity: f64, font_size: u64) {
+    let cx = x + (w / 2)
+    let cy = y + (h / 2) + (font_size / 3)
+    let rx = h / 2
+    out.push("    <g opacity=\"${fmt_f3(opacity)}\">\n")
+    out.push("      <rect x=\"${x}\" y=\"${y}\" width=\"${w}\" height=\"${h}\" rx=\"${rx}\" fill=\"${color}\" fill-opacity=\"0.12\" stroke=\"${color}\" stroke-opacity=\"0.35\" stroke-width=\"1.5\"/>\n")
+    out.push("      <text x=\"${cx}\" y=\"${cy}\" text-anchor=\"middle\" font-family=\"${FONT_MONO}\" font-size=\"${font_size}\" fill=\"${color}\">${xml_escape(label)}</text>\n")
+    out.push("    </g>\n")
+}
+
+priv fn push_banner(mut out: str, p: Palette, label: str, local_frame: u64, at_sec: f64, y: u64) {
+    let m = enter_motion(local_frame, at_sec)
+    push_group_open(mut out, m)
+    out.push("    <rect x=\"480\" y=\"${y}\" width=\"960\" height=\"60\" rx=\"12\" fill=\"${p.blue}\" fill-opacity=\"0.08\" stroke=\"${p.blue}\" stroke-opacity=\"0.3\" stroke-width=\"1.5\"/>\n")
+    out.push("    <text x=\"960\" y=\"${y + 39}\" text-anchor=\"middle\" font-family=\"${FONT_MONO}\" font-size=\"24\" fill=\"${p.blue}\">${xml_escape(label)}  [AUTOMATION]</text>\n")
+    push_group_close(mut out)
+}
+
+priv struct ChipSpec {
+    label: str,
+    color: str,
+}
+
+priv fn push_version_card(
+    mut out: str,
+    p: Palette,
+    c: CopyData,
+    y: u64,
+    local_frame: u64,
+    enter_sec: f64,
+    chip_a: ChipSpec,
+    chip_b: ChipSpec,
+    morph_sec: f64,
+) {
+    let m = enter_motion(local_frame, enter_sec)
+    let morph = fade_at(local_frame, morph_sec, 14.0)
+    push_group_open(mut out, m)
+    out.push("    <rect x=\"430\" y=\"${y}\" width=\"1060\" height=\"152\" rx=\"18\" fill=\"${p.surface}\" stroke=\"${p.border}\" stroke-width=\"1.5\"/>\n")
+    out.push("    <rect x=\"470\" y=\"${y + 34}\" width=\"84\" height=\"84\" rx=\"18\" fill=\"${p.surface2}\" stroke=\"${p.border_strong}\" stroke-width=\"1.5\"/>\n")
+    out.push("    <text x=\"512\" y=\"${y + 90}\" text-anchor=\"middle\" font-family=\"${FONT_SANS}\" font-size=\"40\" font-weight=\"700\" fill=\"${p.blue}\">A</text>\n")
+    out.push("    <text x=\"582\" y=\"${y + 72}\" font-family=\"${FONT_SANS}\" font-size=\"36\" font-weight=\"600\" fill=\"${p.text}\">${xml_escape(c.app_name)}</text>\n")
+    out.push("    <text x=\"582\" y=\"${y + 108}\" font-family=\"${FONT_MONO}\" font-size=\"22\" fill=\"${p.muted}\">${xml_escape(c.app_version)}</text>\n")
+    push_chip(mut out, 990, y + 50, 460, 52, chip_a.label, chip_a.color, 1.0 - morph, 22)
+    push_chip(mut out, 990, y + 50, 460, 52, chip_b.label, chip_b.color, morph, 22)
+    push_group_close(mut out)
+}
+
+priv fn push_toast(mut out: str, p: Palette, text: str, local_frame: u64, at_sec: f64, y: u64, width: u64) {
+    let m = enter_motion(local_frame, at_sec)
+    let x = (CANVAS_WIDTH - width) / 2
+    push_group_open(mut out, m)
+    out.push("    <rect x=\"${x}\" y=\"${y}\" width=\"${width}\" height=\"118\" rx=\"14\" fill=\"${p.surface2}\" stroke=\"${p.border_strong}\" stroke-width=\"1.5\"/>\n")
+    out.push("    <rect x=\"${x + 24}\" y=\"${y + 24}\" width=\"44\" height=\"44\" rx=\"10\" fill=\"${p.blue}\"/>\n")
+    out.push("    <text x=\"${x + 46}\" y=\"${y + 54}\" text-anchor=\"middle\" font-size=\"24\">👛</text>\n")
+    out.push("    <text x=\"${x + 86}\" y=\"${y + 44}\" font-family=\"${FONT_SANS}\" font-size=\"21\" font-weight=\"600\" fill=\"${p.text}\">Marketplace Asset Bot</text>\n")
+    out.push("    <text x=\"${x + 86}\" y=\"${y + 82}\" font-family=\"${FONT_SANS}\" font-size=\"20\" fill=\"${p.muted}\">${xml_escape(text)}</text>\n")
+    push_group_close(mut out)
+}
+
+/// Render any frame in `0..TOTAL_FRAMES` to a crisp 1920x1080 dark-mode Canon SVG.
+pub fn render_frame_svg(frame: u64) -> Option<str> {
+    let .Some(st) = evaluate_frame(frame) else { return .None }
+    let p = default_palette()
+    let c = default_copy()
+    let lf = st.local_frame
+
+    let out = ""
+    out.push("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
+    out.push("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 ${CANVAS_WIDTH} ${CANVAS_HEIGHT}\" width=\"${CANVAS_WIDTH}\" height=\"${CANVAS_HEIGHT}\" data-scene=\"${st.scene_id}\" data-frame=\"${st.frame}\" data-progress=\"${fmt_f3(st.progress)}\">\n")
+    out.push("  <rect x=\"0\" y=\"0\" width=\"${CANVAS_WIDTH}\" height=\"${CANVAS_HEIGHT}\" fill=\"${p.bg}\"/>\n")
+    out.push("  <g opacity=\"${fmt_f3(st.scene_opacity)}\">\n")
+
+    if st.scene_id == "title" {
+        let m0 = enter_motion(lf, 0.2)
+        push_group_open(mut out, m0)
+        out.push("    <text x=\"960\" y=\"420\" text-anchor=\"middle\" font-family=\"${FONT_MONO}\" font-size=\"22\" letter-spacing=\"4\" fill=\"${p.faint}\">APP REVIEW / GOVERNANCE</text>\n")
+        push_group_close(mut out)
+
+        let m1 = enter_motion(lf, 0.7)
+        push_group_open(mut out, m1)
+        out.push("    <text x=\"960\" y=\"538\" text-anchor=\"middle\" font-family=\"${FONT_SANS}\" font-size=\"104\" font-weight=\"600\" fill=\"${p.text}\">${xml_escape(c.title)}</text>\n")
+        push_group_close(mut out)
+
+        let m2 = enter_motion(lf, 1.4)
+        push_group_open(mut out, m2)
+        out.push("    <text x=\"960\" y=\"606\" text-anchor=\"middle\" font-family=\"${FONT_SANS}\" font-size=\"34\" fill=\"${p.muted}\">${xml_escape(c.subtitle)}</text>\n")
+        push_group_close(mut out)
+    } else if st.scene_id == "arrive" {
+        push_heading(mut out, p, st.step, c.arrive_heading, "", lf)
+        push_banner(mut out, p, c.hold_automation, lf, 3.6, 290)
+        push_version_card(
+            mut out, p, c, 384, lf, 0.6,
+            ChipSpec { label: "🆕 Ready for Review", color: p.blue.clone() },
+            ChipSpec { label: "⏸️ On Hold · exception decision", color: p.amber.clone() },
+            4.8,
+        )
+        let mc = enter_motion(lf, 2.0)
+        push_group_open(mut out, mc)
+        push_chip(mut out, 600, 574, 720, 48, c.undecided_badge, p.amber, 1.0, 22)
+        push_group_close(mut out)
+
+        let me = enter_motion(lf, 5.6)
+        push_group_open(mut out, me)
+        out.push("    <text x=\"960\" y=\"680\" text-anchor=\"middle\" font-family=\"${FONT_SANS}\" font-size=\"26\" fill=\"${p.muted}\">${xml_escape(c.hold_explain)}</text>\n")
+        push_group_close(mut out)
+
+        push_toast(mut out, p, c.dm_hold, lf, 7.2, 740, 860)
+    } else if st.scene_id == "decide" {
+        push_heading(mut out, p, st.step, c.decide_heading, c.decide_explain, lf)
+        let decide_times: Vec<f64> = [5.0, 8.5, 12.0]
+        for i in 0..c.items.len() {
+            let item = c.items[i]
+            let y: u64 = 330 + i * 180
+            let m = enter_motion(lf, 1.4 + i.to_f64() * 0.5)
+            let decided = fade_at(lf, decide_times[i], 14.0)
+            let color = if item.ruling == "granted" { p.green } else { p.amber }
+            let accent = if decided > 0.5 { color } else { p.border_strong }
+
+            push_group_open(mut out, m)
+            out.push("    <rect x=\"260\" y=\"${y}\" width=\"1400\" height=\"148\" rx=\"14\" fill=\"${p.surface}\" stroke=\"${p.border}\" stroke-width=\"1.5\"/>\n")
+            out.push("    <rect x=\"260\" y=\"${y}\" width=\"6\" height=\"148\" rx=\"3\" fill=\"${accent}\"/>\n")
+            out.push("    <text x=\"298\" y=\"${y + 58}\" font-family=\"${FONT_MONO}\" font-size=\"26\" fill=\"${p.text}\">${xml_escape(item.technical)}</text>\n")
+            out.push("    <text x=\"298\" y=\"${y + 104}\" font-family=\"${FONT_SANS}\" font-size=\"23\" fill=\"${p.muted}\">${xml_escape(item.plain)}</text>\n")
+            push_chip(mut out, 1300, y + 50, 326, 48, "Undecided", p.faint, 1.0 - decided, 22)
+            push_chip(mut out, 1300, y + 50, 326, 48, item.ruling_label, color, decided, 22)
+            push_group_close(mut out)
+        }
+    } else if st.scene_id == "deny" {
+        push_heading(mut out, p, st.step, c.deny_heading, "", lf)
+        push_banner(mut out, p, "⚖️ Exception Status → #app-review-exceptions", lf, 0.6, 320)
+
+        let mc = enter_motion(lf, 1.6)
+        push_group_open(mut out, mc)
+        push_chip(mut out, 780, 420, 360, 74, c.deny_chip, p.red, 1.0, 32)
+        push_group_close(mut out)
+
+        let me = enter_motion(lf, 2.2)
+        push_group_open(mut out, me)
+        out.push("    <rect x=\"490\" y=\"540\" width=\"940\" height=\"118\" rx=\"14\" fill=\"${p.surface}\" stroke=\"${p.border}\" stroke-width=\"1.5\"/>\n")
+        out.push("    <text x=\"534\" y=\"612\" font-size=\"38\">✉️</text>\n")
+        out.push("    <text x=\"596\" y=\"606\" font-family=\"${FONT_SANS}\" font-size=\"24\" fill=\"${p.text}\">${xml_escape(c.deny_email)}</text>\n")
+        push_group_close(mut out)
+
+        let ms = enter_motion(lf, 4.0)
+        push_group_open(mut out, ms)
+        out.push("    <text x=\"960\" y=\"730\" text-anchor=\"middle\" font-family=\"${FONT_SANS}\" font-size=\"24\" fill=\"${p.muted}\">${xml_escape(c.deny_sweep)}</text>\n")
+        push_group_close(mut out)
+    } else if st.scene_id == "release" {
+        push_heading(mut out, p, st.step, c.release_heading, "", lf)
+        push_banner(mut out, p, c.release_automation, lf, 1.0, 320)
+        push_version_card(
+            mut out, p, c, 420, lf, 0.4,
+            ChipSpec { label: "⏸️ On Hold · exception decision", color: p.amber.clone() },
+            ChipSpec { label: c.release_chip.clone(), color: p.green.clone() },
+            2.4,
+        )
+        let me = enter_motion(lf, 3.6)
+        push_group_open(mut out, me)
+        out.push("    <text x=\"960\" y=\"650\" text-anchor=\"middle\" font-family=\"${FONT_SANS}\" font-size=\"26\" fill=\"${p.muted}\">${xml_escape(c.release_explain)}</text>\n")
+        push_group_close(mut out)
+    } else if st.scene_id == "brief" {
+        push_heading(mut out, p, st.step, c.brief_heading, "", lf)
+        push_banner(mut out, p, "⚖️ Prior-exemptions briefing → reviewer DM", lf, 0.6, 360)
+        push_toast(mut out, p, c.brief_dm, lf, 1.8, 468, 1080)
+        let me = enter_motion(lf, 2.8)
+        push_group_open(mut out, me)
+        out.push("    <text x=\"960\" y=\"660\" text-anchor=\"middle\" font-family=\"${FONT_SANS}\" font-size=\"26\" fill=\"${p.muted}\">${xml_escape(c.brief_explain)}</text>\n")
+        push_group_close(mut out)
+    } else if st.scene_id == "roster" {
+        push_heading(mut out, p, st.step, c.roster_heading, c.roster_explain, lf)
+        let autos = default_automations()
+        for i in 0..autos.len() {
+            let a = autos[i]
+            let col = i % 3
+            let row = i / 3
+            let x: u64 = 130 + col * 560
+            let y: u64 = 310 + row * 172
+            let m = enter_motion(lf, 1.0 + i.to_f64() * 0.45)
+            push_group_open(mut out, m)
+            out.push("    <rect x=\"${x}\" y=\"${y}\" width=\"540\" height=\"152\" rx=\"14\" fill=\"${p.surface}\" stroke=\"${p.border}\" stroke-width=\"1.5\"/>\n")
+            out.push("    <text x=\"${x + 22}\" y=\"${y + 46}\" font-family=\"${FONT_MONO}\" font-size=\"17\" fill=\"${p.text}\">${xml_escape(a.name)}</text>\n")
+            out.push("    <text x=\"${x + 22}\" y=\"${y + 92}\" font-family=\"${FONT_SANS}\" font-size=\"16\" fill=\"${p.muted}\">${xml_escape(a.role)}</text>\n")
+            push_group_close(mut out)
+        }
+    } else {
+        let m0 = enter_motion(lf, 0.5)
+        push_group_open(mut out, m0)
+        out.push("    <text x=\"960\" y=\"496\" text-anchor=\"middle\" font-family=\"${FONT_SANS}\" font-size=\"92\" font-weight=\"600\" fill=\"${p.text}\">${xml_escape(c.close_takeaway)}</text>\n")
+        push_group_close(mut out)
+
+        let m1 = enter_motion(lf, 1.6)
+        push_group_open(mut out, m1)
+        out.push("    <text x=\"960\" y=\"572\" text-anchor=\"middle\" font-family=\"${FONT_SANS}\" font-size=\"38\" fill=\"${p.muted}\">${xml_escape(c.close_line)}</text>\n")
+        push_group_close(mut out)
+
+        let m2 = enter_motion(lf, 3.0)
+        push_group_open(mut out, m2)
+        out.push("    <text x=\"960\" y=\"1010\" text-anchor=\"middle\" font-family=\"${FONT_MONO}\" font-size=\"22\" fill=\"${p.faint}\">${xml_escape(AS_OF)}</text>\n")
+        push_group_close(mut out)
+    }
+
+    out.push("  </g>\n")
+    out.push("</svg>\n")
+    .Some(move out)
+}
+
+test "xml_escape handles special characters" {
+    assert xml_escape("a < b & c > \"d\" 'e'") == "a &lt; b &amp; c &gt; &quot;d&quot; &apos;e&apos;"
+}
+
+test "render_frame_svg renders valid Canon 1920x1080 SVG across all 8 scenes" {
+    let specs = scene_specs()
+    for spec in specs {
+        let mid = spec.start_frame + ((spec.end_frame - spec.start_frame) / 2)
+        let .Some(svg) = render_frame_svg(mid) else { assert false; return }
+        assert svg.starts_with("<?xml version=\"1.0\"")
+        assert svg.contains("viewBox=\"0 0 1920 1080\"")
+        assert svg.contains("fill=\"#0b0c0e\"")
+        assert svg.contains("data-scene=\"${spec.id}\"")
+        assert svg.ends_with("</svg>\n")
+    }
+    assert render_frame_svg(TOTAL_FRAMES) is .None
+}

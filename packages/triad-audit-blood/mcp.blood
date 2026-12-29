@@ -1,0 +1,322 @@
+namespace triad_audit
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct McpTextContent {
+    @std.Json(rename: "type")
+    pub kind: str,
+    pub text: str,
+}
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct McpToolResult {
+    pub content: Vec<McpTextContent>,
+    @std.Json(omit_empty)
+    pub is_error: Option<bool> = .None,
+}
+
+@derive(std.Json)
+priv struct JsonRpcError {
+    pub code: i64,
+    pub message: str,
+}
+
+@derive(std.Json)
+priv struct JsonRpcOk {
+    pub jsonrpc: str,
+    @std.Json(raw)
+    pub id: str,
+    @std.Json(raw)
+    pub result: str,
+}
+
+@derive(std.Json)
+priv struct JsonRpcErr {
+    pub jsonrpc: str,
+    @std.Json(raw)
+    pub id: str,
+    pub error: JsonRpcError,
+}
+
+priv fn make_ok_response(id_raw: str, result_raw: str) -> str {
+    std.json.encode(JsonRpcOk {
+        jsonrpc: "2.0",
+        id: id_raw.clone(),
+        result: result_raw.clone(),
+    })
+}
+
+priv fn make_err_response(id_raw: str, code: i64, message: str) -> str {
+    std.json.encode(JsonRpcErr {
+        jsonrpc: "2.0",
+        id: id_raw.clone(),
+        error: JsonRpcError { code: code, message: message.clone() },
+    })
+}
+
+priv fn initialize_result_json() -> str {
+    "{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"triad-audit-blood\",\"version\":\"${VERSION}\"}}"
+}
+
+priv fn tools_list_result_json() -> str {
+    "{\"tools\":[{\"name\":\"triad_audit\",\"description\":\"Run a full Subtractive Triad audit (DRY, Rams, Heidegger) on a codebase directory.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\",\"description\":\"Directory path to audit (defaults to '.')\"},\"format\":{\"type\":\"string\",\"enum\":[\"json\",\"markdown\"],\"description\":\"Output format (default: json)\"}}}},{\"name\":\"triad_check_file\",\"description\":\"Inspect a single source file against DRY, Rams, and Heidegger heuristics.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\",\"description\":\"File path to inspect\"},\"format\":{\"type\":\"string\",\"enum\":[\"json\",\"markdown\"],\"description\":\"Output format (default: json)\"}},\"required\":[\"path\"]}}]}"
+}
+
+priv fn format_single_file_markdown(r: SingleFileCheckResult) -> str {
+    let out = "# Subtractive Triad File Check: ${r.file}\n\n"
+    out.push("- **Lines:** ${r.lines}\n")
+    out.push("- **Exports:** ${r.exports_count}\n")
+    out.push("- **Relative Imports:** ${r.relative_imports.len()}\n")
+    out.push("- **Score:** ${format_score_1(r.score)}/10\n\n")
+    if r.violations.is_empty() {
+        out.push("No violations detected.\n")
+    } else {
+        out.push("## Violations\n\n")
+        for v in r.violations {
+            out.push("- [${v.severity}] **${v.kind}**: ${v.message} — *${v.suggestion}*\n")
+        }
+    }
+    out
+}
+
+priv fn dispatch_tool_call(tool_name: str, args_cur_opt: Option<std.json.Cursor>) -> McpToolResult
+    needs { std.sys.Fs, std.sys.Clock } {
+    let path_arg = "."
+    let format_arg = "json"
+    if args_cur_opt is .Some(args_cur) {
+        let p_opt = args_cur.opt_str("path") catch { std.json.Bad { .. } => .None }
+        if p_opt is .Some(p) {
+            if !p.is_empty() { path_arg = move p }
+        }
+        let f_opt = args_cur.opt_str("format") catch { std.json.Bad { .. } => .None }
+        if f_opt is .Some(f) {
+            if f == "markdown" || f == "json" { format_arg = move f }
+        }
+    }
+
+    if tool_name == "triad_audit" || tool_name == "audit" {
+        let res = run_audit(path_arg)
+        let text = if format_arg == "markdown" {
+            format_as_markdown(res)
+        } else {
+            format_as_json(res)
+        }
+        McpToolResult {
+            content: [McpTextContent { kind: "text", text: move text }],
+        }
+    } else if tool_name == "triad_check_file" {
+        if path_arg == "." {
+            return McpToolResult {
+                content: [McpTextContent { kind: "text", text: "Error: 'path' argument is required for triad_check_file" }],
+                is_error: .Some(true),
+            }
+        }
+        let res = check_single_file(path_arg) catch {
+            std.sys.IoError { .. } => {
+                return McpToolResult {
+                    content: [McpTextContent { kind: "text", text: "Error: unable to read file '$path_arg'" }],
+                    is_error: .Some(true),
+                }
+            }
+            std.Malformed { .. } => {
+                return McpToolResult {
+                    content: [McpTextContent { kind: "text", text: "Error: file '$path_arg' is not valid UTF-8" }],
+                    is_error: .Some(true),
+                }
+            }
+        }
+        let text = if format_arg == "markdown" {
+            format_single_file_markdown(res)
+        } else {
+            std.json.encode_pretty(res)
+        }
+        McpToolResult {
+            content: [McpTextContent { kind: "text", text: move text }],
+        }
+    } else {
+        McpToolResult {
+            content: [McpTextContent { kind: "text", text: "Unknown tool: $tool_name" }],
+            is_error: .Some(true),
+        }
+    }
+}
+
+/// Handle a single JSON-RPC 2.0 request line. Returns `None` for notifications (no `id`).
+pub fn handle_mcp_request(raw_json: str) -> Option<str>
+    needs { std.sys.Fs, std.sys.Clock } {
+    let trimmed = raw_json.trim()
+    if trimmed.is_empty() {
+        return .None
+    }
+    let cur = std.json.Cursor.new(trimmed)
+
+    // Extract raw `id` if present (notifications omit `id`).
+    let id_field_opt = cur.opt_field("id") catch {
+        std.json.Bad { .. } => return .Some(make_err_response("null", -32700, "Parse error"))
+    }
+    let has_id = id_field_opt is .Some(_)
+    let id_raw = match id_field_opt {
+        .Some(id_cur) => {
+            let raw_bytes = id_cur.raw() catch {
+                std.json.Bad { .. } => return .Some(make_err_response("null", -32700, "Parse error"))
+            }
+            std.text.from_utf8_slice(raw_bytes) catch { std.Malformed { .. } => "null" }
+        }
+        .None => "null"
+    }
+
+    let method_opt = cur.opt_str("method") catch {
+        std.json.Bad { .. } => {
+            if has_id { return .Some(make_err_response(id_raw, -32600, "Invalid Request")) }
+            return .None
+        }
+    }
+    let .Some(method) = method_opt else {
+        if has_id { return .Some(make_err_response(id_raw, -32600, "Missing method")) }
+        return .None
+    }
+
+    if !has_id {
+        // JSON-RPC 2.0 notification (e.g. notifications/initialized) — no reply emitted.
+        return .None
+    }
+
+    if method == "initialize" {
+        .Some(make_ok_response(id_raw, initialize_result_json()))
+    } else if method == "ping" {
+        .Some(make_ok_response(id_raw, "{}"))
+    } else if method == "tools/list" {
+        .Some(make_ok_response(id_raw, tools_list_result_json()))
+    } else if method == "tools/call" {
+        let params_opt = cur.opt_field("params") catch {
+            std.json.Bad { .. } => return .Some(make_err_response(id_raw, -32602, "Invalid params"))
+        }
+        let .Some(params_cur) = params_opt else {
+            return .Some(make_err_response(id_raw, -32602, "Missing params"))
+        }
+        let name_opt = params_cur.opt_str("name") catch {
+            std.json.Bad { .. } => return .Some(make_err_response(id_raw, -32602, "Invalid tool name"))
+        }
+        let .Some(tool_name) = name_opt else {
+            return .Some(make_err_response(id_raw, -32602, "Missing tool name"))
+        }
+        let args_opt = params_cur.opt_field("arguments") catch { std.json.Bad { .. } => .None }
+        let tool_res = dispatch_tool_call(tool_name, args_opt)
+        .Some(make_ok_response(id_raw, std.json.encode(tool_res)))
+    } else {
+        .Some(make_err_response(id_raw, -32601, "Method not found: $method"))
+    }
+}
+
+/// Run the JSON-RPC 2.0 MCP stdio loop reading newline-delimited messages until EOF.
+pub fn run_mcp_stdio() -> u8
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio }
+    fails { std.sys.IoError } {
+    let pending = std.bytes.Bytes.new()
+    let chunk = std.bytes.Bytes.with_capacity(4096)
+
+    loop {
+        chunk.clear()
+        let n = std.sys.Stdio.read_in(mut chunk)?
+        if n == 0 {
+            // Process any trailing unterminated message at EOF
+            if !pending.is_empty() {
+                match try pending.to_str() {
+                    .Ok(tail) => {
+                        if handle_mcp_request(tail) is .Some(reply) {
+                            std.sys.Stdio.write_out("${reply}\n")?
+                        }
+                    }
+                    .Err(_) => {
+                        let err_reply = make_err_response("null", -32700, "Invalid UTF-8 in request")
+                        std.sys.Stdio.write_out("${err_reply}\n")?
+                    }
+                }
+            }
+            break
+        }
+        pending.push_bytes(chunk.view_of())
+
+        // Drain complete lines from `pending`
+        let text = pending.to_str() catch { std.Malformed { .. } => {
+            pending.clear()
+            continue
+        } }
+        let last_nl: Option<u64> = .None
+        for i in 0..text.len() {
+            if text.byte(i) == '\n' {
+                last_nl = .Some(i)
+            }
+        }
+        if last_nl is .Some(cut) {
+            let ready = text[0..cut].clone()
+            let rem = if cut + 1 < text.len() { text[(cut + 1)..text.len()].clone() } else { "" }
+            pending.clear()
+            if !rem.is_empty() {
+                pending.push_str(rem)
+            }
+            for raw_line in ready.split("\n") {
+                let line = raw_line.trim()
+                if line.is_empty() || line.starts_with("Content-Length:") || line.starts_with("Content-Type:") {
+                    continue
+                }
+                if handle_mcp_request(line) is .Some(reply) {
+                    std.sys.Stdio.write_out("${reply}\n")?
+                }
+            }
+        }
+    }
+    0
+}
+
+test "MCP stdio server handles initialize, tools/list, triad_audit, and triad_check_file" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Stdio.Capture } {
+        std.sys.Fs.make_dir_all("ws/src")?
+        std.sys.write_text("ws/package.json", "{\"name\":\"ws\"}")?
+        std.sys.write_text("ws/README.md", "# WS\n")?
+        std.sys.write_text("ws/src/index.ts", "/** Entry. */\nexport function main() { return 1; }\n")?
+
+        let feed = ""
+        feed.push("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}\n")
+        feed.push("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n")
+        feed.push("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}\n")
+        feed.push("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"triad_audit\",\"arguments\":{\"path\":\"ws\",\"format\":\"json\"}}}\n")
+        feed.push("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"triad_check_file\",\"arguments\":{\"path\":\"ws/src/index.ts\"}}}\n")
+        std.sys.Stdio.Capture.feed_text(feed)
+
+        let rc = run_mcp_stdio()?
+        assert rc == 0
+
+        let out = std.sys.Stdio.Capture.stdout_text()?
+        let lines: Vec<str> = []
+        for l in out.split("\n") {
+            let t = l.trim()
+            if !t.is_empty() { lines.push(move t) }
+        }
+        // 4 requests with ids (notification emits no reply)
+        assert lines.len() == 4
+        assert lines[0].contains("\"protocolVersion\":\"2024-11-05\"")
+        assert lines[1].contains("\"triad_audit\"")
+        assert lines[1].contains("\"triad_check_file\"")
+
+        let audit_text = std.json.Cursor.new(lines[2])
+            .field("result")?
+            .field("content")?
+            .index(0)?
+            .field("text")?
+            .as_str()?
+        let audit_res = std.json.decode<AuditResult>(audit_text)?
+        assert audit_res.scores.overall >= 1.0 && audit_res.scores.overall <= 10.0
+
+        let file_text = std.json.Cursor.new(lines[3])
+            .field("result")?
+            .field("content")?
+            .index(0)?
+            .field("text")?
+            .as_str()?
+        let file_res = std.json.decode<SingleFileCheckResult>(file_text)?
+        assert file_res.exports_count == 1
+        assert !file_res.is_empty
+    }
+}

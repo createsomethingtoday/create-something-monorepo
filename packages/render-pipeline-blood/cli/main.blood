@@ -1,0 +1,465 @@
+namespace render_pipeline_cli
+
+pub const CLI_VERSION: str = "0.1.0-blood"
+
+priv fn write_line(s: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("$s\n")?
+}
+
+priv fn write_err(s: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln(s)
+}
+
+priv fn print_usage() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    write_line("CREATE SOMETHING Render Pipeline (Blood Phase 1 Shadow/Parity CLI)")?
+    write_line("")?
+    write_line("Usage: render-pipeline-blood <command> [options]")?
+    write_line("")?
+    write_line("Commands:")?
+    write_line("  floor-plan <plan.json> [--canon] [--font <family>]")?
+    write_line("      Generate floor plan SVG to stdout")?
+    write_line("  section <section.json> [--section <id>] [--room <name>] [--canon] [--font <family>] [--scale <n>] [--no-dimensions] [--hatching]")?
+    write_line("      Generate architectural section or room section SVG to stdout")?
+    write_line("  inspect-glb <file.glb>")?
+    write_line("      Inspect a binary glTF 2.0 (.glb) file and print JSON report")?
+    write_line("  massing-glb <out.glb> [--plan <plan.json>]")?
+    write_line("      Generate deterministic Threshold Dwelling massing GLB and print receipt JSON")?
+    write_line("  normalize-recipe <recipe.json>")?
+    write_line("      Validate and print canonical key-sorted RenderRecipe JSON")?
+    write_line("  receipt <input.json>")?
+    write_line("      Validate and print RenderReceipt JSON")?
+    write_line("  prompt [--material M] [--lighting L] [--angle A] [--room R] [--details D] [--input-type T] [--quality Q]")?
+    write_line("      Build ControlNet prompt, model recommendation, and conditioning scale JSON")?
+    write_line("  version")?
+    write_line("      Show CLI version")?
+    write_line("  help")?
+    write_line("      Show this help")?
+}
+
+priv fn cmd_floor_plan(args: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Stdio }
+    fails { std.sys.IoError } {
+    let path = ""
+    let canon = false
+    let font_family = "Inter, system-ui, sans-serif"
+
+    let i: u64 = 1
+    while i < args.len() {
+        let arg = args[i]
+        if arg == "--canon" {
+            canon = true
+            i += 1
+        } else if arg == "--font" && i + 1 < args.len() {
+            font_family = args[i + 1].clone()
+            i += 2
+        } else if !arg.starts_with("--") && path.is_empty() {
+            path = arg.clone()
+            i += 1
+        } else {
+            write_err("Unknown or incomplete option: $arg")
+            return 2
+        }
+    }
+
+    if path.is_empty() {
+        write_err("Usage: render-pipeline-blood floor-plan <plan.json> [--canon] [--font <family>]")
+        return 2
+    }
+
+    let text = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } => {
+            write_err("Failed to read floor plan file: $path")
+            return 1
+        }
+        std.Malformed { .. } => {
+            write_err("Floor plan file is not valid UTF-8: $path")
+            return 1
+        }
+    }
+
+    let plan = render_pipeline_core.parse_floor_plan_json(text) catch {
+        render_pipeline_core.RenderError { message } => {
+            write_err("Error: $message")
+            return 1
+        }
+    }
+
+    let svg = render_pipeline_core.generate_floor_plan_svg(
+        plan,
+        render_pipeline_core.FloorPlanRenderOptions {
+            canon,
+            font_family: move font_family,
+        },
+    )
+    std.sys.Stdio.write_out(svg)?
+    0
+}
+
+priv fn cmd_section(args: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Stdio }
+    fails { std.sys.IoError } {
+    let path = ""
+    let canon = false
+    let section_id = ""
+    let room_name = ""
+    let font_family = "Inter, system-ui, sans-serif"
+    let scale: Option<f64> = .None
+    let show_dimensions = true
+    let show_hatching = false
+
+    let i: u64 = 1
+    while i < args.len() {
+        let arg = args[i]
+        if arg == "--canon" {
+            canon = true
+            i += 1
+        } else if arg == "--no-dimensions" {
+            show_dimensions = false
+            i += 1
+        } else if arg == "--hatching" {
+            show_hatching = true
+            i += 1
+        } else if (arg == "--section" || arg == "--id") && i + 1 < args.len() {
+            section_id = args[i + 1].clone()
+            i += 2
+        } else if arg == "--room" && i + 1 < args.len() {
+            room_name = args[i + 1].clone()
+            i += 2
+        } else if arg == "--font" && i + 1 < args.len() {
+            font_family = args[i + 1].clone()
+            i += 2
+        } else if arg == "--scale" && i + 1 < args.len() {
+            let parsed = std.num.parse_f64(args[i + 1]) catch {
+                std.Malformed { .. } => {
+                    write_err("Invalid --scale value: ${args[i + 1]}")
+                    return 2
+                }
+            }
+            scale = .Some(parsed)
+            i += 2
+        } else if !arg.starts_with("--") && path.is_empty() {
+            path = arg.clone()
+            i += 1
+        } else {
+            write_err("Unknown or incomplete option: $arg")
+            return 2
+        }
+    }
+
+    if path.is_empty() {
+        write_err("Usage: render-pipeline-blood section <section.json> [--section <id>] [--room <name>] [--canon]")
+        return 2
+    }
+
+    let text = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } => {
+            write_err("Failed to read section file: $path")
+            return 1
+        }
+        std.Malformed { .. } => {
+            write_err("Section file is not valid UTF-8: $path")
+            return 1
+        }
+    }
+
+    let sec_data = render_pipeline_core.parse_section_data_json(text) catch {
+        render_pipeline_core.RenderError { message } => {
+            write_err("Error: $message")
+            return 1
+        }
+    }
+
+    let opts = render_pipeline_core.SectionRenderOptions {
+        canon,
+        font_family: move font_family,
+        scale,
+        show_dimensions,
+        show_hatching,
+    }
+
+    let svg = if !room_name.is_empty() {
+        render_pipeline_core.generate_room_section_svg(sec_data, room_name, opts) catch {
+            render_pipeline_core.RenderError { message } => {
+                write_err("Error: $message")
+                return 1
+            }
+        }
+    } else {
+        let target_id = if !section_id.is_empty() {
+            section_id.clone()
+        } else if !sec_data.sections.is_empty() {
+            sec_data.sections[0].id.clone()
+        } else {
+            write_err("Error: section data contains no sections")
+            return 1
+        }
+        render_pipeline_core.generate_section_svg(sec_data, target_id, opts) catch {
+            render_pipeline_core.RenderError { message } => {
+                write_err("Error: $message")
+                return 1
+            }
+        }
+    }
+
+    std.sys.Stdio.write_out(svg)?
+    0
+}
+
+priv fn cmd_inspect_glb(args: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Stdio }
+    fails { std.sys.IoError } {
+    if args.len() < 2 {
+        write_err("Usage: render-pipeline-blood inspect-glb <file.glb>")
+        return 2
+    }
+    let path = args[1]
+    let bytes = std.sys.Fs.read(path) catch {
+        std.sys.IoError { .. } => {
+            write_err("Failed to read GLB file: $path")
+            return 1
+        }
+    }
+    let ins = render_pipeline_core.inspect_glb_bytes(bytes.view_of()) catch {
+        render_pipeline_core.RenderError { message } => {
+            write_err("Error: $message")
+            return 1
+        }
+    }
+    write_line(render_pipeline_core.serialize_glb_inspection(ins))?
+    0
+}
+
+priv fn cmd_massing_glb(args: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Stdio }
+    fails { std.sys.IoError } {
+    let out_path = ""
+    let plan_path = ""
+
+    let i: u64 = 1
+    while i < args.len() {
+        let arg = args[i]
+        if arg == "--plan" && i + 1 < args.len() {
+            plan_path = args[i + 1].clone()
+            i += 2
+        } else if !arg.starts_with("--") && out_path.is_empty() {
+            out_path = arg.clone()
+            i += 1
+        } else {
+            write_err("Unknown or incomplete option: $arg")
+            return 2
+        }
+    }
+
+    if out_path.is_empty() {
+        write_err("Usage: render-pipeline-blood massing-glb <out.glb> [--plan <plan.json>]")
+        return 2
+    }
+
+    let plan = if plan_path.is_empty() {
+        render_pipeline_core.threshold_dwelling_rev08_plan()
+    } else {
+        let text = std.sys.Fs.read_text(plan_path) catch {
+            std.sys.IoError { .. } => {
+                write_err("Failed to read plan file: $plan_path")
+                return 1
+            }
+            std.Malformed { .. } => {
+                write_err("Plan file is not valid UTF-8: $plan_path")
+                return 1
+            }
+        }
+        render_pipeline_core.parse_floor_plan_json(text) catch {
+            render_pipeline_core.RenderError { message } => {
+                write_err("Error: $message")
+                return 1
+            }
+        }
+    }
+
+    let res = render_pipeline_core.create_threshold_dwelling_massing_glb(plan) catch {
+        render_pipeline_core.RenderError { message } => {
+            write_err("Error: $message")
+            return 1
+        }
+    }
+
+    let receipt_json = render_pipeline_core.serialize_massing_glb_receipt(res.receipt)
+    std.sys.Fs.write(out_path, res.glb) catch {
+        std.sys.IoError { .. } => {
+            write_err("Failed to write GLB file: $out_path")
+            return 1
+        }
+    }
+    write_line(receipt_json)?
+    0
+}
+
+priv fn cmd_normalize_recipe(args: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Stdio }
+    fails { std.sys.IoError } {
+    if args.len() < 2 {
+        write_err("Usage: render-pipeline-blood normalize-recipe <recipe.json>")
+        return 2
+    }
+    let path = args[1]
+    let text = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } => {
+            write_err("Failed to read recipe file: $path")
+            return 1
+        }
+        std.Malformed { .. } => {
+            write_err("Recipe file is not valid UTF-8: $path")
+            return 1
+        }
+    }
+    let canonical = render_pipeline_core.normalize_and_serialize_recipe_json(text) catch {
+        render_pipeline_core.RenderError { message } => {
+            write_err("Error: $message")
+            return 1
+        }
+    }
+    write_line(canonical)?
+    0
+}
+
+priv fn cmd_receipt(args: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio }
+    fails { std.sys.IoError } {
+    if args.len() < 2 {
+        write_err("Usage: render-pipeline-blood receipt <input.json>")
+        return 2
+    }
+    let path = args[1]
+    let text = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } => {
+            write_err("Failed to read receipt input file: $path")
+            return 1
+        }
+        std.Malformed { .. } => {
+            write_err("Receipt input file is not valid UTF-8: $path")
+            return 1
+        }
+    }
+    let parsed = render_pipeline_core.parse_receipt_input_json(text) catch {
+        render_pipeline_core.RenderError { message } => {
+            write_err("Error: $message")
+            return 1
+        }
+    }
+    let now_ts = std.time.format_rfc3339(std.time.Timestamp { ns: std.time.wall_ns() })
+    let receipt = render_pipeline_core.create_render_receipt(parsed, now_ts) catch {
+        render_pipeline_core.RenderError { message } => {
+            write_err("Error: $message")
+            return 1
+        }
+    }
+    write_line(render_pipeline_core.serialize_render_receipt(receipt))?
+    0
+}
+
+priv fn cmd_prompt(args: Vec<str>) -> u8
+    needs { std.sys.Stdio }
+    fails { std.sys.IoError } {
+    let material = ""
+    let lighting = ""
+    let angle = ""
+    let room = ""
+    let details = ""
+    let input_type = "floor-plan"
+    let quality = "clean-lines"
+
+    let i: u64 = 1
+    while i < args.len() {
+        let arg = args[i]
+        if (arg == "--material" || arg == "--materials") && i + 1 < args.len() {
+            material = args[i + 1].clone()
+            i += 2
+        } else if arg == "--lighting" && i + 1 < args.len() {
+            lighting = args[i + 1].clone()
+            i += 2
+        } else if arg == "--angle" && i + 1 < args.len() {
+            angle = args[i + 1].clone()
+            i += 2
+        } else if arg == "--room" && i + 1 < args.len() {
+            room = args[i + 1].clone()
+            i += 2
+        } else if arg == "--details" && i + 1 < args.len() {
+            details = args[i + 1].clone()
+            i += 2
+        } else if arg == "--input-type" && i + 1 < args.len() {
+            input_type = args[i + 1].clone()
+            i += 2
+        } else if arg == "--quality" && i + 1 < args.len() {
+            quality = args[i + 1].clone()
+            i += 2
+        } else {
+            write_err("Unknown or incomplete option: $arg")
+            return 2
+        }
+    }
+
+    let prompt = render_pipeline_core.build_prompt(render_pipeline_core.PromptOptions {
+        materials: move material,
+        lighting: move lighting,
+        angle: move angle,
+        room: move room,
+        additional_details: move details,
+    })
+    let model = render_pipeline_core.recommend_model(input_type)
+    let scale = render_pipeline_core.get_conditioning_scale(quality)
+
+    let out = std.bytes.Bytes.with_capacity(512)
+    out.push_str("{\"prompt\":")
+    render_pipeline_core.push_json_str(mut out, prompt)
+    out.push_str(",\"model\":")
+    render_pipeline_core.push_json_str(mut out, model)
+    out.push_str(",\"conditioningScale\":")
+    render_pipeline_core.push_json_f64(mut out, scale)
+    out.push_byte('}')
+
+    write_line(out.to_str() ?? "{}")?
+    0
+}
+
+priv fn dispatch(args: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio }
+    fails { std.sys.IoError } {
+    if args.is_empty() {
+        print_usage()?
+        return 0
+    }
+
+    let cmd = args[0]
+    if cmd == "floor-plan" {
+        cmd_floor_plan(args)?
+    } else if cmd == "section" {
+        cmd_section(args)?
+    } else if cmd == "inspect-glb" {
+        cmd_inspect_glb(args)?
+    } else if cmd == "massing-glb" {
+        cmd_massing_glb(args)?
+    } else if cmd == "normalize-recipe" {
+        cmd_normalize_recipe(args)?
+    } else if cmd == "receipt" {
+        cmd_receipt(args)?
+    } else if cmd == "prompt" {
+        cmd_prompt(args)?
+    } else if cmd == "version" || cmd == "--version" {
+        write_line("render-pipeline-blood $CLI_VERSION")?
+        0
+    } else if cmd == "help" || cmd == "--help" {
+        print_usage()?
+        0
+    } else {
+        write_err("Unknown command: $cmd")
+        print_usage()?
+        1
+    }
+}
+
+pub fn main() -> u8
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock }
+    fails { std.sys.IoError } {
+    let args = std.os.args()
+    dispatch(args)?
+}

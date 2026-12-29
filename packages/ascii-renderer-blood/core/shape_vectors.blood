@@ -1,0 +1,247 @@
+namespace ascii_renderer
+
+/// 6D shape vector representing how a character fills its staggered 2x3 cell.
+@derive(std.Copy, std.Eq, std.Show)
+pub struct ShapeVector {
+    pub v: [f64; 6],
+}
+
+/// 10D external sampling vector for directional contrast enhancement.
+@derive(std.Eq, std.Show)
+pub struct ExternalVector {
+    pub v: [f64; 10],
+}
+
+/// Sampling circle relative to a character cell.
+@derive(std.Copy, std.Eq, std.Show)
+pub struct SamplingCircle {
+    pub cx: f64,
+    pub cy: f64,
+    pub radius: f64,
+}
+
+/// ASCII character byte paired with its 6D shape vector.
+@derive(std.Copy, std.Eq, std.Show)
+pub struct CharacterShape {
+    pub ch: u8,
+    pub vector: ShapeVector,
+}
+
+/// Character set selection matching TypeScript AsciiRendererConfig.charset.
+@derive(std.Eq, std.Show)
+pub enum Charset {
+    Ascii95,
+    Extended,
+    Custom(Vec<u8>),
+}
+
+/// 6 internal sampling circles in a staggered 2x3 arrangement.
+pub const SAMPLING_CIRCLES: [SamplingCircle; 6] = [
+    SamplingCircle { cx: 0.28, cy: 0.2, radius: 0.22 },
+    SamplingCircle { cx: 0.72, cy: 0.13, radius: 0.22 },
+    SamplingCircle { cx: 0.28, cy: 0.5, radius: 0.22 },
+    SamplingCircle { cx: 0.72, cy: 0.5, radius: 0.22 },
+    SamplingCircle { cx: 0.28, cy: 0.8, radius: 0.22 },
+    SamplingCircle { cx: 0.72, cy: 0.87, radius: 0.22 },
+]
+
+/// 10 external sampling circles reaching outside the cell boundary.
+pub const EXTERNAL_SAMPLING_CIRCLES: [SamplingCircle; 10] = [
+    SamplingCircle { cx: 0.28, cy: -0.15, radius: 0.18 },
+    SamplingCircle { cx: 0.72, cy: -0.15, radius: 0.18 },
+    SamplingCircle { cx: -0.1, cy: 0.2, radius: 0.18 },
+    SamplingCircle { cx: 1.1, cy: 0.13, radius: 0.18 },
+    SamplingCircle { cx: -0.1, cy: 0.5, radius: 0.18 },
+    SamplingCircle { cx: 1.1, cy: 0.5, radius: 0.18 },
+    SamplingCircle { cx: -0.1, cy: 0.8, radius: 0.18 },
+    SamplingCircle { cx: 1.1, cy: 0.87, radius: 0.18 },
+    SamplingCircle { cx: 0.28, cy: 1.15, radius: 0.18 },
+    SamplingCircle { cx: 0.72, cy: 1.15, radius: 0.18 },
+]
+
+/// External circle index group (3 or 4 indices) affecting one internal sampling circle.
+@derive(std.Copy, std.Eq, std.Show)
+pub struct AffectingIndices {
+    pub count: u64,
+    pub indices: [u64; 4],
+}
+
+/// Mapping from internal sampling circle index (0..6) to affecting external indices.
+pub const EXTERNAL_AFFECTING_INDICES: [AffectingIndices; 6] = [
+    AffectingIndices { count: 4, indices: [0, 1, 2, 4] },
+    AffectingIndices { count: 4, indices: [0, 1, 3, 5] },
+    AffectingIndices { count: 3, indices: [2, 4, 6, 0] },
+    AffectingIndices { count: 3, indices: [3, 5, 7, 0] },
+    AffectingIndices { count: 4, indices: [4, 6, 8, 9] },
+    AffectingIndices { count: 4, indices: [5, 7, 8, 9] },
+]
+
+/// Return the external circle indices that affect internal sampling circle `idx` (0..6).
+pub fn external_affecting_indices(idx: u64) -> AffectingIndices {
+    EXTERNAL_AFFECTING_INDICES[idx]
+}
+
+/// Pre-computed 6D shape vectors for all 95 printable ASCII characters (0x20 - 0x7E).
+pub const PRECOMPUTED_ASCII95_VECTORS: [CharacterShape; 95] = [
+    CharacterShape { ch: 32, vector: ShapeVector { v: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0] } },
+    CharacterShape { ch: 33, vector: ShapeVector { v: [0.42, 0.42, 0.35, 0.35, 0.28, 0.28] } },
+    CharacterShape { ch: 34, vector: ShapeVector { v: [0.55, 0.55, 0.0, 0.0, 0.0, 0.0] } },
+    CharacterShape { ch: 35, vector: ShapeVector { v: [0.72, 0.72, 0.78, 0.78, 0.72, 0.72] } },
+    CharacterShape { ch: 36, vector: ShapeVector { v: [0.58, 0.58, 0.65, 0.65, 0.58, 0.58] } },
+    CharacterShape { ch: 37, vector: ShapeVector { v: [0.45, 0.65, 0.45, 0.55, 0.65, 0.45] } },
+    CharacterShape { ch: 38, vector: ShapeVector { v: [0.52, 0.38, 0.55, 0.62, 0.58, 0.58] } },
+    CharacterShape { ch: 39, vector: ShapeVector { v: [0.32, 0.32, 0.0, 0.0, 0.0, 0.0] } },
+    CharacterShape { ch: 40, vector: ShapeVector { v: [0.35, 0.22, 0.38, 0.18, 0.35, 0.22] } },
+    CharacterShape { ch: 41, vector: ShapeVector { v: [0.22, 0.35, 0.18, 0.38, 0.22, 0.35] } },
+    CharacterShape { ch: 42, vector: ShapeVector { v: [0.48, 0.48, 0.25, 0.25, 0.0, 0.0] } },
+    CharacterShape { ch: 43, vector: ShapeVector { v: [0.18, 0.18, 0.55, 0.55, 0.18, 0.18] } },
+    CharacterShape { ch: 44, vector: ShapeVector { v: [0.0, 0.0, 0.0, 0.0, 0.28, 0.35] } },
+    CharacterShape { ch: 45, vector: ShapeVector { v: [0.0, 0.0, 0.48, 0.48, 0.0, 0.0] } },
+    CharacterShape { ch: 46, vector: ShapeVector { v: [0.0, 0.0, 0.0, 0.0, 0.25, 0.25] } },
+    CharacterShape { ch: 47, vector: ShapeVector { v: [0.15, 0.42, 0.35, 0.35, 0.42, 0.15] } },
+    CharacterShape { ch: 48, vector: ShapeVector { v: [0.55, 0.55, 0.42, 0.42, 0.55, 0.55] } },
+    CharacterShape { ch: 49, vector: ShapeVector { v: [0.35, 0.35, 0.32, 0.32, 0.48, 0.48] } },
+    CharacterShape { ch: 50, vector: ShapeVector { v: [0.52, 0.52, 0.45, 0.55, 0.58, 0.58] } },
+    CharacterShape { ch: 51, vector: ShapeVector { v: [0.52, 0.52, 0.42, 0.55, 0.52, 0.55] } },
+    CharacterShape { ch: 52, vector: ShapeVector { v: [0.42, 0.45, 0.55, 0.55, 0.18, 0.45] } },
+    CharacterShape { ch: 53, vector: ShapeVector { v: [0.58, 0.52, 0.55, 0.42, 0.52, 0.55] } },
+    CharacterShape { ch: 54, vector: ShapeVector { v: [0.52, 0.48, 0.55, 0.48, 0.55, 0.55] } },
+    CharacterShape { ch: 55, vector: ShapeVector { v: [0.55, 0.55, 0.25, 0.42, 0.25, 0.38] } },
+    CharacterShape { ch: 56, vector: ShapeVector { v: [0.55, 0.55, 0.55, 0.55, 0.55, 0.55] } },
+    CharacterShape { ch: 57, vector: ShapeVector { v: [0.55, 0.55, 0.48, 0.55, 0.48, 0.52] } },
+    CharacterShape { ch: 58, vector: ShapeVector { v: [0.0, 0.0, 0.28, 0.28, 0.28, 0.28] } },
+    CharacterShape { ch: 59, vector: ShapeVector { v: [0.0, 0.0, 0.25, 0.25, 0.28, 0.35] } },
+    CharacterShape { ch: 60, vector: ShapeVector { v: [0.15, 0.35, 0.38, 0.22, 0.15, 0.35] } },
+    CharacterShape { ch: 61, vector: ShapeVector { v: [0.0, 0.0, 0.55, 0.55, 0.55, 0.55] } },
+    CharacterShape { ch: 62, vector: ShapeVector { v: [0.35, 0.15, 0.22, 0.38, 0.35, 0.15] } },
+    CharacterShape { ch: 63, vector: ShapeVector { v: [0.48, 0.52, 0.25, 0.42, 0.25, 0.25] } },
+    CharacterShape { ch: 64, vector: ShapeVector { v: [0.58, 0.58, 0.62, 0.68, 0.58, 0.52] } },
+    CharacterShape { ch: 65, vector: ShapeVector { v: [0.45, 0.45, 0.58, 0.58, 0.42, 0.42] } },
+    CharacterShape { ch: 66, vector: ShapeVector { v: [0.62, 0.52, 0.62, 0.55, 0.62, 0.52] } },
+    CharacterShape { ch: 67, vector: ShapeVector { v: [0.52, 0.52, 0.42, 0.22, 0.52, 0.52] } },
+    CharacterShape { ch: 68, vector: ShapeVector { v: [0.62, 0.52, 0.55, 0.42, 0.62, 0.52] } },
+    CharacterShape { ch: 69, vector: ShapeVector { v: [0.58, 0.52, 0.55, 0.42, 0.58, 0.52] } },
+    CharacterShape { ch: 70, vector: ShapeVector { v: [0.58, 0.52, 0.55, 0.42, 0.42, 0.18] } },
+    CharacterShape { ch: 71, vector: ShapeVector { v: [0.52, 0.52, 0.42, 0.48, 0.55, 0.55] } },
+    CharacterShape { ch: 72, vector: ShapeVector { v: [0.42, 0.42, 0.55, 0.55, 0.42, 0.42] } },
+    CharacterShape { ch: 73, vector: ShapeVector { v: [0.55, 0.55, 0.32, 0.32, 0.55, 0.55] } },
+    CharacterShape { ch: 74, vector: ShapeVector { v: [0.22, 0.42, 0.18, 0.38, 0.45, 0.48] } },
+    CharacterShape { ch: 75, vector: ShapeVector { v: [0.42, 0.48, 0.55, 0.35, 0.42, 0.48] } },
+    CharacterShape { ch: 76, vector: ShapeVector { v: [0.42, 0.18, 0.38, 0.18, 0.55, 0.52] } },
+    CharacterShape { ch: 77, vector: ShapeVector { v: [0.55, 0.55, 0.52, 0.52, 0.42, 0.42] } },
+    CharacterShape { ch: 78, vector: ShapeVector { v: [0.52, 0.48, 0.52, 0.52, 0.42, 0.52] } },
+    CharacterShape { ch: 79, vector: ShapeVector { v: [0.52, 0.52, 0.42, 0.42, 0.52, 0.52] } },
+    CharacterShape { ch: 80, vector: ShapeVector { v: [0.62, 0.52, 0.55, 0.48, 0.42, 0.18] } },
+    CharacterShape { ch: 81, vector: ShapeVector { v: [0.52, 0.52, 0.42, 0.42, 0.52, 0.58] } },
+    CharacterShape { ch: 82, vector: ShapeVector { v: [0.62, 0.52, 0.55, 0.48, 0.42, 0.48] } },
+    CharacterShape { ch: 83, vector: ShapeVector { v: [0.52, 0.55, 0.48, 0.52, 0.55, 0.52] } },
+    CharacterShape { ch: 84, vector: ShapeVector { v: [0.58, 0.58, 0.32, 0.32, 0.32, 0.32] } },
+    CharacterShape { ch: 85, vector: ShapeVector { v: [0.42, 0.42, 0.42, 0.42, 0.52, 0.52] } },
+    CharacterShape { ch: 86, vector: ShapeVector { v: [0.42, 0.42, 0.42, 0.42, 0.35, 0.35] } },
+    CharacterShape { ch: 87, vector: ShapeVector { v: [0.42, 0.42, 0.52, 0.52, 0.58, 0.58] } },
+    CharacterShape { ch: 88, vector: ShapeVector { v: [0.45, 0.45, 0.38, 0.38, 0.45, 0.45] } },
+    CharacterShape { ch: 89, vector: ShapeVector { v: [0.42, 0.42, 0.35, 0.35, 0.32, 0.32] } },
+    CharacterShape { ch: 90, vector: ShapeVector { v: [0.55, 0.55, 0.35, 0.42, 0.55, 0.55] } },
+    CharacterShape { ch: 91, vector: ShapeVector { v: [0.42, 0.25, 0.38, 0.18, 0.42, 0.25] } },
+    CharacterShape { ch: 92, vector: ShapeVector { v: [0.42, 0.15, 0.35, 0.35, 0.15, 0.42] } },
+    CharacterShape { ch: 93, vector: ShapeVector { v: [0.25, 0.42, 0.18, 0.38, 0.25, 0.42] } },
+    CharacterShape { ch: 94, vector: ShapeVector { v: [0.38, 0.38, 0.0, 0.0, 0.0, 0.0] } },
+    CharacterShape { ch: 95, vector: ShapeVector { v: [0.0, 0.0, 0.0, 0.0, 0.55, 0.55] } },
+    CharacterShape { ch: 96, vector: ShapeVector { v: [0.32, 0.18, 0.0, 0.0, 0.0, 0.0] } },
+    CharacterShape { ch: 97, vector: ShapeVector { v: [0.15, 0.25, 0.48, 0.52, 0.52, 0.55] } },
+    CharacterShape { ch: 98, vector: ShapeVector { v: [0.42, 0.22, 0.55, 0.48, 0.55, 0.52] } },
+    CharacterShape { ch: 99, vector: ShapeVector { v: [0.15, 0.22, 0.42, 0.22, 0.45, 0.42] } },
+    CharacterShape { ch: 100, vector: ShapeVector { v: [0.22, 0.42, 0.48, 0.55, 0.52, 0.55] } },
+    CharacterShape { ch: 101, vector: ShapeVector { v: [0.15, 0.22, 0.52, 0.52, 0.45, 0.42] } },
+    CharacterShape { ch: 102, vector: ShapeVector { v: [0.35, 0.42, 0.48, 0.35, 0.38, 0.22] } },
+    CharacterShape { ch: 103, vector: ShapeVector { v: [0.22, 0.28, 0.52, 0.55, 0.52, 0.55] } },
+    CharacterShape { ch: 104, vector: ShapeVector { v: [0.42, 0.22, 0.52, 0.48, 0.38, 0.42] } },
+    CharacterShape { ch: 105, vector: ShapeVector { v: [0.25, 0.25, 0.25, 0.25, 0.42, 0.42] } },
+    CharacterShape { ch: 106, vector: ShapeVector { v: [0.22, 0.32, 0.18, 0.32, 0.38, 0.45] } },
+    CharacterShape { ch: 107, vector: ShapeVector { v: [0.42, 0.22, 0.48, 0.35, 0.38, 0.45] } },
+    CharacterShape { ch: 108, vector: ShapeVector { v: [0.35, 0.25, 0.32, 0.25, 0.38, 0.42] } },
+    CharacterShape { ch: 109, vector: ShapeVector { v: [0.18, 0.18, 0.58, 0.58, 0.42, 0.42] } },
+    CharacterShape { ch: 110, vector: ShapeVector { v: [0.18, 0.18, 0.52, 0.48, 0.38, 0.42] } },
+    CharacterShape { ch: 111, vector: ShapeVector { v: [0.18, 0.22, 0.48, 0.48, 0.48, 0.48] } },
+    CharacterShape { ch: 112, vector: ShapeVector { v: [0.22, 0.25, 0.55, 0.48, 0.48, 0.22] } },
+    CharacterShape { ch: 113, vector: ShapeVector { v: [0.25, 0.22, 0.48, 0.55, 0.22, 0.48] } },
+    CharacterShape { ch: 114, vector: ShapeVector { v: [0.18, 0.22, 0.45, 0.32, 0.35, 0.18] } },
+    CharacterShape { ch: 115, vector: ShapeVector { v: [0.18, 0.28, 0.42, 0.42, 0.42, 0.42] } },
+    CharacterShape { ch: 116, vector: ShapeVector { v: [0.35, 0.25, 0.48, 0.32, 0.32, 0.42] } },
+    CharacterShape { ch: 117, vector: ShapeVector { v: [0.18, 0.18, 0.42, 0.42, 0.48, 0.52] } },
+    CharacterShape { ch: 118, vector: ShapeVector { v: [0.18, 0.18, 0.38, 0.38, 0.32, 0.32] } },
+    CharacterShape { ch: 119, vector: ShapeVector { v: [0.18, 0.18, 0.48, 0.48, 0.52, 0.52] } },
+    CharacterShape { ch: 120, vector: ShapeVector { v: [0.18, 0.18, 0.35, 0.35, 0.38, 0.38] } },
+    CharacterShape { ch: 121, vector: ShapeVector { v: [0.18, 0.18, 0.42, 0.42, 0.42, 0.52] } },
+    CharacterShape { ch: 122, vector: ShapeVector { v: [0.18, 0.22, 0.32, 0.38, 0.45, 0.42] } },
+    CharacterShape { ch: 123, vector: ShapeVector { v: [0.28, 0.32, 0.38, 0.22, 0.28, 0.32] } },
+    CharacterShape { ch: 124, vector: ShapeVector { v: [0.32, 0.32, 0.32, 0.32, 0.32, 0.32] } },
+    CharacterShape { ch: 125, vector: ShapeVector { v: [0.32, 0.28, 0.22, 0.38, 0.32, 0.28] } },
+    CharacterShape { ch: 126, vector: ShapeVector { v: [0.0, 0.0, 0.38, 0.38, 0.0, 0.0] } },
+]
+
+/// Normalize shape vectors so each component spans [0.0, 1.0].
+pub fn normalize_shape_vectors(characters: [CharacterShape]) -> Vec<CharacterShape> {
+    let max_values: [f64; 6] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+
+    for idx in 0..characters.len() {
+        let vec = characters[idx].vector.v
+        for i in 0..6 {
+            if vec[i] > max_values[i] {
+                max_values[i] = vec[i]
+            }
+        }
+    }
+
+    let out: Vec<CharacterShape> = Vec.with_capacity(characters.len())
+    for idx in 0..characters.len() {
+        let item = characters[idx]
+        let norm: [f64; 6] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+        for i in 0..6 {
+            norm[i] = if max_values[i] > 0.0 {
+                item.vector.v[i] / max_values[i]
+            } else {
+                0.0
+            }
+        }
+        out.push(CharacterShape {
+            ch: item.ch,
+            vector: ShapeVector { v: norm },
+        })
+    }
+    out
+}
+
+/// Return normalized character shapes for the requested charset.
+pub fn get_character_shapes(charset: Charset) -> Vec<CharacterShape> {
+    match charset {
+        .Ascii95 | .Extended => normalize_shape_vectors(PRECOMPUTED_ASCII95_VECTORS[0..95])
+        .Custom(allowed) => {
+            let filtered: Vec<CharacterShape> = []
+            for idx in 0..95 {
+                let entry = PRECOMPUTED_ASCII95_VECTORS[idx]
+                let found = for j in 0..allowed.len() {
+                    if allowed[j] == entry.ch {
+                        break true
+                    }
+                } else {
+                    false
+                }
+                if found {
+                    filtered.push(entry)
+                }
+            }
+            normalize_shape_vectors(filtered)
+        }
+    }
+}
+
+/// Euclidean distance squared between two 6D shape vectors.
+pub fn distance_squared(a: ShapeVector, b: ShapeVector) -> f64 {
+    let sum: f64 = 0.0
+    for i in 0..6 {
+        let diff = a.v[i] - b.v[i]
+        sum += diff * diff
+    }
+    sum
+}

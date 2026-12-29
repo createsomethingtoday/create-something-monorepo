@@ -1,0 +1,282 @@
+namespace zellij_cockpit
+
+pub const VERSION: str = "0.1.0-blood"
+
+@derive(std.Json)
+priv struct PipeReport {
+    pub accepted: bool,
+    pub present: bool,
+    pub exited: bool,
+    pub allowed: bool,
+    pub terminal: str,
+    pub agent: str,
+    pub cache_file: Option<str>,
+    pub task: Task,
+    pub rendered: str,
+}
+
+priv fn write_line(s: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("$s\n")?
+}
+
+priv fn print_usage() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    write_line("CREATE SOMETHING Zellij Cockpit (Blood core)")?
+    write_line("")?
+    write_line("Usage: zellij-cockpit-blood <command> [options]")?
+    write_line("")?
+    write_line("Commands:")?
+    write_line("  render [options]          Render the 14-line cockpit frame")?
+    write_line("  pipe [options]            Process a pipe message and optionally persist cache")?
+    write_line("  clean-line <text> <cols>  Sanitize control characters and truncate to cols")?
+    write_line("  version                   Show version")?
+    write_line("  help                      Show this help")?
+    write_line("")?
+    write_line("Common state options:")?
+    write_line("  --rows <n>                Visible row limit (default 24)")?
+    write_line("  --cols <n>                Visible column limit (default 80)")?
+    write_line("  --issue <str>             Linear issue key")?
+    write_line("  --title <str>             Task title")?
+    write_line("  --pane-id <u32>           Assigned terminal pane id")?
+    write_line("  --agent-state <str>       Observed agent state")?
+    write_line("  --evidence <str>          Latest evidence line")?
+    write_line("  --task-key <key>          Cache file key (<=64 ASCII alnum/-/_)")?
+    write_line("  --cache-root <dir>        Cache directory root (default /cache)")?
+    write_line("  --allowed                 Mark Zellij permission granted")?
+    write_line("  --present                 Mark assigned worker pane present")?
+    write_line("  --exited                  Mark assigned worker pane exited")?
+    write_line("")?
+    write_line("Pipe options:")?
+    write_line("  --name <str>              Pipe message name (create-something-task)")?
+    write_line("  --payload <json>          JSON Task payload")?
+    write_line("  --stdin                   Read JSON Task payload from stdin")?
+    write_line("  --writer-id <u32>         Temp-file writer id (default 1)")?
+    write_line("  --json                    Emit structured JSON state + rendered output")?
+}
+
+priv fn parse_u64_or(raw: str, fallback: u64) -> u64 {
+    std.num.parse_u64(raw) catch {
+        std.Malformed { .. } => fallback
+        std.Overflow { .. } => fallback
+    }
+}
+
+priv struct ParsedFlags {
+    pub config: Map<str, str>,
+    pub cache_root: str,
+    pub rows: u64,
+    pub cols: u64,
+    pub allowed: bool,
+    pub present: bool,
+    pub exited: bool,
+    pub agent_state: Option<str>,
+    pub evidence: Option<str>,
+    pub pipe_name: str,
+    pub payload: Option<str>,
+    pub read_stdin: bool,
+    pub writer_id: u32,
+    pub json_out: bool,
+}
+
+priv fn parse_flags(args: Vec<str>, start_idx: u64) -> ParsedFlags {
+    let config: Map<str, str> = Map.new()
+    let cache_root = DEFAULT_CACHE_ROOT
+    let rows: u64 = 24
+    let cols: u64 = 80
+    let allowed = false
+    let present = false
+    let exited = false
+    let agent_state: Option<str> = .None
+    let evidence: Option<str> = .None
+    let pipe_name = ""
+    let payload: Option<str> = .None
+    let read_stdin = false
+    let writer_id: u32 = 1
+    let json_out = false
+
+    let i = start_idx
+    while i < args.len() {
+        let arg = args[i]
+        if arg == "--rows" && i + 1 < args.len() {
+            rows = parse_u64_or(args[i + 1], 24)
+            i += 2
+        } else if arg == "--cols" && i + 1 < args.len() {
+            cols = parse_u64_or(args[i + 1], 80)
+            i += 2
+        } else if arg == "--issue" && i + 1 < args.len() {
+            config.insert("issue", args[i + 1].clone())
+            i += 2
+        } else if arg == "--title" && i + 1 < args.len() {
+            config.insert("task_title", args[i + 1].clone())
+            i += 2
+        } else if arg == "--pane-id" && i + 1 < args.len() {
+            config.insert("pane_id", args[i + 1].clone())
+            i += 2
+        } else if arg == "--task-key" && i + 1 < args.len() {
+            config.insert("task_key", args[i + 1].clone())
+            i += 2
+        } else if arg == "--cache-root" && i + 1 < args.len() {
+            cache_root = args[i + 1].clone()
+            i += 2
+        } else if arg == "--agent-state" && i + 1 < args.len() {
+            agent_state = .Some(args[i + 1].clone())
+            i += 2
+        } else if arg == "--evidence" && i + 1 < args.len() {
+            evidence = .Some(args[i + 1].clone())
+            i += 2
+        } else if arg == "--allowed" {
+            allowed = true
+            i += 1
+        } else if arg == "--present" {
+            present = true
+            i += 1
+        } else if arg == "--exited" {
+            exited = true
+            i += 1
+        } else if arg == "--name" && i + 1 < args.len() {
+            pipe_name = args[i + 1].clone()
+            i += 2
+        } else if arg == "--payload" && i + 1 < args.len() {
+            payload = .Some(args[i + 1].clone())
+            i += 2
+        } else if arg == "--stdin" {
+            read_stdin = true
+            i += 1
+        } else if arg == "--writer-id" && i + 1 < args.len() {
+            writer_id = parse_u32_strict(args[i + 1]) ?? 1
+            i += 2
+        } else if arg == "--json" {
+            json_out = true
+            i += 1
+        } else {
+            i += 1
+        }
+    }
+
+    ParsedFlags {
+        config: move config,
+        cache_root: move cache_root,
+        rows: rows,
+        cols: cols,
+        allowed: allowed,
+        present: present,
+        exited: exited,
+        agent_state: move agent_state,
+        evidence: move evidence,
+        pipe_name: move pipe_name,
+        payload: move payload,
+        read_stdin: read_stdin,
+        writer_id: writer_id,
+        json_out: json_out,
+    }
+}
+
+priv fn build_state(flags: ParsedFlags) -> State needs { std.sys.Fs } {
+    let state = State {}
+    state.load_config(flags.config, flags.cache_root)
+    if flags.allowed {
+        let _ = state.update(.PermissionGranted)
+    }
+    if flags.present {
+        if state.task.pane_id is .Some(id) {
+            let _ = state.update(.PaneUpdate {
+                panes: [PaneInfo { id: id, is_plugin: false, exited: flags.exited }],
+            })
+        } else {
+            state.present = true
+            state.exited = flags.exited
+        }
+    } else if flags.exited {
+        state.exited = true
+    }
+    if flags.agent_state is .Some(s) {
+        state.task.agent_state = s.clone()
+    }
+    if flags.evidence is .Some(e) {
+        state.task.evidence = e.clone()
+    }
+    state
+}
+
+priv fn cmd_render(args: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Stdio }
+    fails { std.sys.IoError } {
+    let flags = parse_flags(args, 1)
+    let state = build_state(flags)
+    std.sys.Stdio.write_out(state.render(flags.rows, flags.cols))?
+    0
+}
+
+priv fn cmd_pipe(args: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed } {
+    let flags = parse_flags(args, 1)
+    let state = build_state(flags)
+    let payload: Option<str> = if flags.read_stdin {
+        let raw = std.sys.Stdio.read_all_bytes(1048576)?.to_str()?
+        .Some(move raw)
+    } else {
+        flags.payload
+    }
+    let accepted = state.pipe(PipeMessage {
+        name: flags.pipe_name,
+        payload: move payload,
+    }, flags.writer_id)
+    let rendered = state.render(flags.rows, flags.cols)
+    if flags.json_out {
+        let report = PipeReport {
+            accepted: accepted,
+            present: state.present,
+            exited: state.exited,
+            allowed: state.allowed,
+            terminal: state.terminal_status(),
+            agent: state.agent_label(),
+            cache_file: state.cache_file,
+            task: state.task,
+            rendered: move rendered,
+        }
+        write_line(std.json.encode_pretty(report))?
+    } else {
+        std.sys.Stdio.write_out(rendered)?
+    }
+    if accepted { 0 } else { 1 }
+}
+
+priv fn cmd_clean_line(args: Vec<str>) -> u8
+    needs { std.sys.Stdio }
+    fails { std.sys.IoError } {
+    if args.len() < 3 {
+        write_line("Usage: zellij-cockpit-blood clean-line <text> <cols>")?
+        return 1
+    }
+    let cols = parse_u64_or(args[2], 0)
+    write_line(clean_line(args[1], cols))?
+    0
+}
+
+pub fn main() -> u8
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed } {
+    let args = std.os.args()
+    if args.is_empty() {
+        print_usage()?
+        return 0
+    }
+    let cmd = args[0]
+    if cmd == "render" {
+        cmd_render(args)?
+    } else if cmd == "pipe" {
+        cmd_pipe(args)?
+    } else if cmd == "clean-line" {
+        cmd_clean_line(args)?
+    } else if cmd == "version" || cmd == "--version" {
+        write_line("zellij-cockpit-blood $VERSION")?
+        0
+    } else if cmd == "help" || cmd == "--help" {
+        print_usage()?
+        0
+    } else {
+        write_line("Unknown command: $cmd")?
+        print_usage()?
+        1
+    }
+}

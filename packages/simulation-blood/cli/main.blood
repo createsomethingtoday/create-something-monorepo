@@ -1,0 +1,171 @@
+namespace simulation_cli
+
+pub const VERSION: str = "0.1.0-blood"
+
+priv fn write_line(s: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("$s\n")?
+}
+
+priv fn print_usage() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    write_line("Simulation Engine (Blood Parity Port) - Deterministic time-aware SaaS simulation")?
+    write_line("")?
+    write_line("Usage: sim <command> [options]")?
+    write_line("")?
+    write_line("Commands:")?
+    write_line("  state --seed N --ts MS [--scenario dental]               Full SimState JSON")?
+    write_line("  items --seed N --ts MS [--scenario dental]               SimItem[] JSON")?
+    write_line("  metrics --seed N --ts MS [--scenario dental]             SimMetrics JSON")?
+    write_line("  log --seed N --ts MS [--count K] [--scenario dental]     SimLogEntry[] JSON")?
+    write_line("  from-timestamp --ts S --at MS [--scenario dental]        Day-seeded SimState JSON")?
+    write_line("  version                                                  Show version")?
+    write_line("  help                                                     Show this help")?
+}
+
+priv struct QueryFlags {
+    seed: u64 = 0,
+    has_seed: bool = false,
+    ts: i64 = 0,
+    has_ts: bool = false,
+    at_ms: i64 = 0,
+    has_at: bool = false,
+    count: u64 = 60,
+    has_count: bool = false,
+    scenario: str = "dental",
+}
+
+priv fn parse_flags(args: Vec<str>, start_idx: u64) -> Option<QueryFlags>
+    needs { std.sys.Stdio } {
+    let flags = QueryFlags {}
+    let i = start_idx
+    while i < args.len() {
+        let arg = args[i]
+        if arg == "--seed" && i + 1 < args.len() {
+            let v = std.num.parse_u64(args[i + 1]) catch {
+                std.Malformed { .. } | std.Overflow { .. } => {
+                    std.sys.Stdio.eprintln("Invalid --seed value: ${args[i + 1]}")
+                    return .None
+                }
+            }
+            flags.seed = v
+            flags.has_seed = true
+            i += 2
+        } else if arg == "--ts" && i + 1 < args.len() {
+            let v = std.num.parse_i64(args[i + 1]) catch {
+                std.Malformed { .. } | std.Overflow { .. } => {
+                    std.sys.Stdio.eprintln("Invalid --ts value: ${args[i + 1]}")
+                    return .None
+                }
+            }
+            flags.ts = v
+            flags.has_ts = true
+            i += 2
+        } else if arg == "--at" && i + 1 < args.len() {
+            let v = std.num.parse_i64(args[i + 1]) catch {
+                std.Malformed { .. } | std.Overflow { .. } => {
+                    std.sys.Stdio.eprintln("Invalid --at value: ${args[i + 1]}")
+                    return .None
+                }
+            }
+            flags.at_ms = v
+            flags.has_at = true
+            i += 2
+        } else if arg == "--count" && i + 1 < args.len() {
+            let v = std.num.parse_u64(args[i + 1]) catch {
+                std.Malformed { .. } | std.Overflow { .. } => {
+                    std.sys.Stdio.eprintln("Invalid --count value: ${args[i + 1]}")
+                    return .None
+                }
+            }
+            flags.count = v
+            flags.has_count = true
+            i += 2
+        } else if arg == "--scenario" && i + 1 < args.len() {
+            flags.scenario = args[i + 1].clone()
+            i += 2
+        } else {
+            std.sys.Stdio.eprintln("Unknown or incomplete flag: $arg")
+            return .None
+        }
+    }
+    .Some(move flags)
+}
+
+pub fn main() -> u8
+    needs { std.sys.Env, std.sys.Stdio }
+    fails { std.sys.IoError } {
+    let args = std.os.args()
+    if args.is_empty() {
+        print_usage()?
+        return 0
+    }
+
+    let cmd = args[0]
+    if cmd == "version" || cmd == "--version" {
+        write_line("simulation-cli $VERSION")?
+        return 0
+    }
+    if cmd == "help" || cmd == "--help" || cmd == "-h" {
+        print_usage()?
+        return 0
+    }
+
+    let .Some(flags) = parse_flags(args, 1) else {
+        return 1
+    }
+
+    if cmd == "state" {
+        if !flags.has_seed || !flags.has_ts {
+            std.sys.Stdio.eprintln("state requires --seed N --ts MS")
+            return 1
+        }
+        let sim = simulation.Simulation.new(flags.seed, flags.scenario)
+        let out = std.json.encode(sim.state_at(flags.ts))
+        write_line(out)?
+        0
+    } else if cmd == "items" {
+        if !flags.has_seed || !flags.has_ts {
+            std.sys.Stdio.eprintln("items requires --seed N --ts MS")
+            return 1
+        }
+        let sim = simulation.Simulation.new(flags.seed, flags.scenario)
+        let out = std.json.encode(sim.items_at(flags.ts))
+        write_line(out)?
+        0
+    } else if cmd == "metrics" {
+        if !flags.has_seed || !flags.has_ts {
+            std.sys.Stdio.eprintln("metrics requires --seed N --ts MS")
+            return 1
+        }
+        let sim = simulation.Simulation.new(flags.seed, flags.scenario)
+        let out = std.json.encode(sim.metrics_at(flags.ts))
+        write_line(out)?
+        0
+    } else if cmd == "log" {
+        if !flags.has_seed || !flags.has_ts {
+            std.sys.Stdio.eprintln("log requires --seed N --ts MS [--count K]")
+            return 1
+        }
+        let sim = simulation.Simulation.new(flags.seed, flags.scenario)
+        let log = if flags.has_count {
+            sim.activity_log_at(flags.ts, flags.count)
+        } else {
+            sim.state_at(flags.ts).activity_log
+        }
+        let out = std.json.encode(log)
+        write_line(out)?
+        0
+    } else if cmd == "from-timestamp" {
+        if !flags.has_ts || !flags.has_at {
+            std.sys.Stdio.eprintln("from-timestamp requires --ts S --at MS")
+            return 1
+        }
+        let sim = simulation.Simulation.from_timestamp(flags.ts, flags.scenario)
+        let out = std.json.encode(sim.state_at(flags.at_ms))
+        write_line(out)?
+        0
+    } else {
+        std.sys.Stdio.eprintln("Unknown command: $cmd")
+        print_usage()?
+        1
+    }
+}

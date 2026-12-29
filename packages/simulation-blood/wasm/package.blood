@@ -1,0 +1,14 @@
+Package {
+    name: "simulation_wasm"
+    version: "0.1.0"
+    caps: []
+    ffi: Ffi {
+        symbols: ["sim_*"]
+        common: Link {
+            ld_flags: ["--export-memory"]
+        }
+    }
+    deps: [
+        Dep { name: "simulation", source: .Path { path: "../core" }, caps: [] }
+    ]
+}

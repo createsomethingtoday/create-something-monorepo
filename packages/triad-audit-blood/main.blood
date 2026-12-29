@@ -1,0 +1,134 @@
+namespace triad_audit
+
+priv fn write_line(s: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("$s\n")?
+}
+
+priv fn print_usage() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    write_line("Subtractive Triad Audit (Blood native CLI + MCP stdio server)")?
+    write_line("")?
+    write_line("Usage: triad-audit-blood <command> [options]")?
+    write_line("")?
+    write_line("Commands:")?
+    write_line("  audit [path] [--json] [--markdown] [--fail-below N]  Run Subtractive Triad audit")?
+    write_line("  rules [path] [--json]                                Generate actionable triad rules")?
+    write_line("  mcp                                                  Run JSON-RPC 2.0 MCP stdio server")?
+    write_line("  version                                              Show version")?
+    write_line("  help                                                 Show this help")?
+}
+
+priv fn cmd_audit(args: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio }
+    fails { std.sys.IoError } {
+    let target = "."
+    let as_json = false
+    let as_markdown = false
+    let fail_below: Option<f64> = .None
+
+    let i: u64 = 1
+    while i < args.len() {
+        let arg = args[i]
+        if arg == "--json" {
+            as_json = true
+            i += 1
+        } else if arg == "--markdown" {
+            as_markdown = true
+            i += 1
+        } else if arg == "--fail-below" && i + 1 < args.len() {
+            let parsed = std.num.parse_f64(args[i + 1]) catch {
+                std.Malformed { .. } => {
+                    write_line("Invalid --fail-below value: ${args[i + 1]}")?
+                    return 1
+                }
+            }
+            fail_below = .Some(parsed)
+            i += 2
+        } else if !arg.starts_with("-") {
+            target = arg.clone()
+            i += 1
+        } else {
+            i += 1
+        }
+    }
+
+    let result = run_audit(target)
+    if as_json && !as_markdown {
+        write_line(format_as_json(result))?
+    } else if as_markdown && !as_json {
+        std.sys.Stdio.write_out(format_as_markdown(result))?
+    } else if as_json && as_markdown {
+        std.sys.Stdio.write_out(format_as_markdown(result))?
+        write_line("")?
+        write_line(format_as_json(result))?
+    } else {
+        std.sys.Stdio.write_out(format_as_markdown(result))?
+    }
+
+    if fail_below is .Some(threshold) {
+        if result.scores.overall < threshold { 1 } else { 0 }
+    } else if result.summary.critical_count > 0 {
+        2
+    } else if result.summary.high_count > 0 {
+        1
+    } else {
+        0
+    }
+}
+
+priv fn cmd_rules(args: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio }
+    fails { std.sys.IoError } {
+    let target = "."
+    let as_json = false
+
+    let i: u64 = 1
+    while i < args.len() {
+        let arg = args[i]
+        if arg == "--json" {
+            as_json = true
+            i += 1
+        } else if !arg.starts_with("-") {
+            target = arg.clone()
+            i += 1
+        } else {
+            i += 1
+        }
+    }
+
+    let result = run_audit(target)
+    let report = generate_rules(result)
+    if as_json {
+        write_line(std.json.encode_pretty(report))?
+    } else {
+        std.sys.Stdio.write_out(format_rules_markdown(report))?
+    }
+    0
+}
+
+pub fn main() -> u8
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock }
+    fails { std.sys.IoError } {
+    let args = std.os.args()
+    if args.is_empty() {
+        print_usage()?
+        return 0
+    }
+    let cmd = args[0]
+    if cmd == "audit" {
+        cmd_audit(args)?
+    } else if cmd == "rules" {
+        cmd_rules(args)?
+    } else if cmd == "mcp" {
+        run_mcp_stdio()?
+    } else if cmd == "version" || cmd == "--version" {
+        write_line("triad-audit-blood $VERSION")?
+        0
+    } else if cmd == "help" || cmd == "--help" {
+        print_usage()?
+        0
+    } else {
+        write_line("Unknown command: $cmd")?
+        print_usage()?
+        1
+    }
+}

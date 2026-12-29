@@ -1,0 +1,355 @@
+namespace bundle_scanner_core
+
+// ============================================================================
+// VERDICT & SEVERITY TYPES
+// ============================================================================
+
+@derive(std.Copy, std.Eq, std.Show, std.Json)
+@std.Json(rename_all: "SCREAMING_SNAKE_CASE")
+pub enum Verdict {
+    Pass,
+    ActionRequired,
+    Rejected,
+}
+
+@derive(std.Copy, std.Eq, std.Show, std.Json)
+@std.Json(rename_all: "SCREAMING_SNAKE_CASE")
+pub enum Severity {
+    Blocker,
+    High,
+    Medium,
+    Low,
+    Info,
+}
+
+@derive(std.Copy, std.Eq, std.Show, std.Json)
+@std.Json(rename_all: "SCREAMING_SNAKE_CASE")
+pub enum ReviewBucket {
+    AutoReject,
+    ActionRequired,
+    NeedsExplanation,
+    Info,
+}
+
+@derive(std.Copy, std.Eq, std.Show, std.Json)
+@std.Json(rename_all: "SCREAMING_SNAKE_CASE")
+pub enum Disposition {
+    Rejected,
+    ActionRequired,
+    Info,
+}
+
+@derive(std.Copy, std.Eq, std.Show, std.Json)
+@std.Json(rename_all: "SCREAMING_SNAKE_CASE")
+pub enum Confidence {
+    High,
+    Medium,
+    Low,
+}
+
+@derive(std.Copy, std.Eq, std.Show, std.Json)
+@std.Json(rename_all: "SCREAMING_SNAKE_CASE")
+pub enum LocationType {
+    Code,
+    String,
+    Comment,
+    Doc,
+    Test,
+    SourceMap,
+    Unknown,
+}
+
+@derive(std.Copy, std.Eq, std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub enum MatcherType {
+    Regex,
+    BundleMetric,
+    UrlInventory,
+}
+
+@derive(std.Copy, std.Eq, std.Show, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum SourceMapArtifactStatus {
+    NotProvided,
+    NotRequired,
+    Matched,
+    Partial,
+    Missing,
+    Mismatch,
+    Invalid,
+}
+
+// ============================================================================
+// SCANNER CONFIGURATION
+// ============================================================================
+
+@derive(std.Copy, std.Eq, std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct ZipSafetyConfig {
+    pub prevent_zip_slip: bool = true,
+    pub max_total_unzipped_bytes: u64 = 209715200,
+    pub max_files: u64 = 5000,
+}
+
+@derive(std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct GlobalScanConfig {
+    pub hard_exclude_globs: Vec<str>,
+    pub text_extensions: Vec<str>,
+    pub inventory_only_extensions: Vec<str>,
+    pub zip_safety: ZipSafetyConfig,
+}
+
+@derive(std.Copy, std.Eq, std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct ScanLimits {
+    pub max_matches_per_file: u64 = 100,
+    pub max_matches_per_rule: u64 = 500,
+}
+
+@derive(std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct VendorHeuristics {
+    pub vendor_dir_globs: Vec<str>,
+    pub generated_file_name_hints: Vec<str>,
+}
+
+@derive(std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct ScanConfig {
+    pub schema_version: str,
+    pub config_version: str,
+    pub global_scan_config: GlobalScanConfig,
+    pub limits: ScanLimits,
+    pub vendor_heuristics: VendorHeuristics,
+}
+
+// ============================================================================
+// RULESET DEFINITIONS
+// ============================================================================
+
+@derive(std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct ConditionalOverride {
+    pub pattern: str,
+    @std.Json(omit_empty)
+    pub flags: Option<str> = .None,
+    @std.Json(omit_empty)
+    pub new_severity: Option<Severity> = .None,
+    @std.Json(omit_empty)
+    pub new_review_bucket: Option<ReviewBucket> = .None,
+    @std.Json(omit_empty)
+    pub new_disposition: Option<Disposition> = .None,
+    @std.Json(omit_empty)
+    pub note: Option<str> = .None,
+}
+
+@derive(std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct RuleMatcher {
+    pub id: str,
+    @std.Json(rename: "type")
+    pub matcher_type: MatcherType,
+    @std.Json(omit_empty)
+    pub pattern: Option<str> = .None,
+    @std.Json(omit_empty)
+    pub flags: Option<str> = .None,
+    pub file_globs: Vec<str>,
+    @std.Json(omit_empty)
+    pub trigger_tokens: Vec<str> = [],
+    @std.Json(omit_empty)
+    pub allowlist_patterns: Vec<str> = [],
+    @std.Json(omit_empty)
+    pub conditional_overrides: Vec<ConditionalOverride> = [],
+    @std.Json(omit_empty)
+    pub confidence: Option<Confidence> = .None,
+    @std.Json(omit_empty)
+    pub notes: Option<str> = .None,
+}
+
+@derive(std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct ScanRule {
+    pub rule_id: str,
+    pub name: str,
+    pub category: str,
+    pub review_bucket: ReviewBucket,
+    pub severity: Severity,
+    pub disposition: Disposition,
+    pub description: str,
+    pub matchers: Vec<RuleMatcher>,
+}
+
+@derive(std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct Ruleset {
+    pub schema_version: str,
+    pub ruleset_version: str,
+    @std.Json(omit_empty)
+    pub generated_at: Option<str> = .None,
+    pub rules: Vec<ScanRule>,
+}
+
+// ============================================================================
+// FILE INVENTORY
+// ============================================================================
+
+@derive(std.Show)
+pub struct UnzippedFile {
+    pub path: str,
+    pub data: Vec<u8>,
+}
+
+@derive(std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct ManifestFile {
+    pub path: str,
+    pub content: str,
+}
+
+@derive(std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct ScanManifest {
+    pub files: Vec<ManifestFile>,
+    @std.Json(omit_empty)
+    pub source_maps: Vec<ManifestFile> = [],
+    @std.Json(omit_empty)
+    pub created_at: Option<str> = .None,
+    @std.Json(omit_empty)
+    pub now_ns: Option<u64> = .None,
+}
+
+@derive(std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct FileEntry {
+    pub path: str,
+    pub size_bytes: u64,
+    pub ext: str,
+    pub is_text_candidate: bool,
+    @std.Json(omit_empty)
+    pub content: Option<str> = .None,
+    pub tags: Vec<str>,
+    pub is_ignored: bool,
+}
+
+// ============================================================================
+// FINDINGS
+// ============================================================================
+
+@derive(std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct Finding {
+    pub rule_id: str,
+    pub matcher_id: str,
+    pub file_path: str,
+    pub line: u64,
+    pub col: u64,
+    pub snippet: str,
+    pub trigger_token: str,
+    pub location_type: LocationType,
+    pub confidence: Confidence,
+    @std.Json(omit_empty)
+    pub confidence_reason: Option<str> = .None,
+    pub tags: Vec<str> = [],
+    @std.Json(omit_empty)
+    pub severity: Option<Severity> = .None,
+    @std.Json(omit_empty)
+    pub review_bucket: Option<ReviewBucket> = .None,
+    @std.Json(omit_empty)
+    pub disposition: Option<Disposition> = .None,
+}
+
+// ============================================================================
+// REPORTS & SOURCE MAPS
+// ============================================================================
+
+@derive(std.Copy, std.Eq, std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct BundleSummary {
+    pub file_count: u64,
+    pub total_bytes: u64,
+    pub scanned_file_count: u64,
+    pub skipped_file_count: u64,
+}
+
+@derive(std.Eq, std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct InvalidSourceMap {
+    pub path: str,
+    pub error: str,
+}
+
+@derive(std.Eq, std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct SourceMapReference {
+    pub file_path: str,
+    pub target: str,
+    @std.Json(omit_empty)
+    pub resolved_target: Option<str> = .None,
+    pub inline: bool,
+}
+
+@derive(std.Eq, std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct SourceMapSummary {
+    pub status: SourceMapArtifactStatus,
+    pub artifact_provided: bool,
+    pub public_exposure: bool,
+    pub review_candidate_count: u64,
+    pub source_map_file_count: u64,
+    pub valid_source_map_count: u64,
+    pub invalid_source_maps: Vec<InvalidSourceMap>,
+    pub exposed_source_map_files: Vec<str>,
+    pub source_mapping_url_references: Vec<SourceMapReference>,
+    pub matched_generated_files: Vec<str>,
+    pub missing_generated_files: Vec<str>,
+    pub orphan_source_maps: Vec<str>,
+    pub notes: Vec<str>,
+}
+
+@derive(std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct PolicyMetadata {
+    pub ruleset_version: str,
+    pub config_version: str,
+}
+
+@derive(std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct FindingGroup {
+    pub rule: ScanRule,
+    pub count: u64,
+    pub items: Vec<Finding>,
+}
+
+@derive(std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct ScanReport {
+    pub scan_report_version: str,
+    pub run_id: str,
+    pub created_at: str,
+    pub policy_metadata: PolicyMetadata,
+    pub verdict: Verdict,
+    pub verdict_reasons: Vec<str>,
+    pub bundle_summary: BundleSummary,
+    @std.Json(omit_empty)
+    pub source_map_summary: Option<SourceMapSummary> = .None,
+    pub findings: Map<str, FindingGroup>,
+}
+
+@derive(std.Show)
+pub struct ReportSummaryInput {
+    pub file_count: u64,
+    pub total_bytes: u64,
+    pub text_files_scanned: u64,
+    pub skipped_file_count: u64,
+    pub source_map_summary: Option<SourceMapSummary> = .None,
+}
+
+/// Helper to create an UnzippedFile from UTF-8 text.
+pub fn unzipped_text_file(path: str, content: str) -> UnzippedFile {
+    UnzippedFile {
+        path: path.clone(),
+        data: std.bytes.of_str(content),
+    }
+}

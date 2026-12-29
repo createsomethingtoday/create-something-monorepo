@@ -1,0 +1,13 @@
+.blood/
+*.exe
+*.dll
+*.dylib
+*.so
+*.a
+*.wasm
+*.pdb
+*.lib
+*.exp
+*.o
+*.obj
+/bundle-scanner-blood

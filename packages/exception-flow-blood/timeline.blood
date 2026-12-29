@@ -1,0 +1,271 @@
+namespace exception_flow
+
+@derive(std.Copy, std.Eq, std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct MotionState {
+    pub opacity: f64,
+    pub translate_y: f64,
+}
+
+@derive(std.Eq, std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct ElementCue {
+    pub id: str,
+    pub opacity: f64,
+    pub translate_y: f64,
+    pub morph: f64,
+}
+
+@derive(std.Eq, std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct FrameState {
+    pub frame: u64,
+    pub time_sec: f64,
+    pub scene_index: u64,
+    pub scene_id: str,
+    pub step: str,
+    pub heading: str,
+    pub local_frame: u64,
+    pub scene_duration_frames: u64,
+    pub progress: f64,
+    pub scene_opacity: f64,
+    pub cues: Vec<ElementCue>,
+}
+
+@derive(std.Eq, std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct StoryboardDescriptor {
+    pub schema: str,
+    pub as_of: str,
+    pub fps: u64,
+    pub total_seconds: u64,
+    pub total_frames: u64,
+    pub width: u64,
+    pub height: u64,
+    pub palette: Palette,
+    pub scenes: ScenesMap,
+    pub scene_order: Vec<SceneSpec>,
+    pub copy: CopyData,
+    pub automations: Vec<AutomationEntry>,
+}
+
+/// Convert seconds to integer frame count matching `Math.round(sec * FPS)`.
+pub fn sec_to_frame(sec: f64) -> f64 {
+    std.f64.round(sec * FPS.to_f64())
+}
+
+pub fn clamp01(v: f64) -> f64 {
+    std.f64.clamp(v, 0.0, 1.0)
+}
+
+/// Remotion `Easing.out(Easing.cubic)`: `1 - (1 - t)^3`.
+pub fn ease_out_cubic(t: f64) -> f64 {
+    let u = 1.0 - clamp01(t)
+    1.0 - (u * u * u)
+}
+
+/// Linear interpolation clamped to `[0, 1]` matching Remotion `interpolate(x, [in0, in1], [0, 1], clamp)`.
+pub fn interp_clamped(x: f64, in0: f64, in1: f64) -> f64 {
+    if in1 <= in0 {
+        return if x >= in1 { 1.0 } else { 0.0 }
+    }
+    clamp01((x - in0) / (in1 - in0))
+}
+
+/// Entrance rule from `ExceptionFlow.tsx`: fade + 16px rise with cubic ease-out.
+pub fn enter_motion(local_frame: u64, start_sec: f64, dur_frames: f64 = 14.0) -> MotionState {
+    let f = local_frame.to_f64() - sec_to_frame(start_sec)
+    let p = ease_out_cubic(interp_clamped(f, 0.0, dur_frames))
+    MotionState {
+        opacity: p,
+        translate_y: (1.0 - p) * 16.0,
+    }
+}
+
+/// Cubic ease-out fade rule from `ExceptionFlow.tsx`.
+pub fn fade_at(local_frame: u64, start_sec: f64, dur_frames: f64 = 12.0) -> f64 {
+    let f = local_frame.to_f64() - sec_to_frame(start_sec)
+    ease_out_cubic(interp_clamped(f, 0.0, dur_frames))
+}
+
+/// Scene-level fade-in over first 10 frames and fade-out over `[total - 12, total - 2]`.
+pub fn scene_fade(local_frame: u64, dur_sec: u64) -> f64 {
+    let total = (dur_sec * FPS).to_f64()
+    let f = local_frame.to_f64()
+    let fade_in = interp_clamped(f, 0.0, 10.0)
+    let fade_out = 1.0 - interp_clamped(f, total - 12.0, total - 2.0)
+    clamp01(fade_in * fade_out)
+}
+
+priv fn make_cue(id: str, m: MotionState, morph: f64 = 0.0) -> ElementCue {
+    ElementCue {
+        id: id.clone(),
+        opacity: m.opacity,
+        translate_y: m.translate_y,
+        morph: morph,
+    }
+}
+
+priv fn evaluate_cues(scene_id: str, local_frame: u64) -> Vec<ElementCue> {
+    if scene_id == "title" {
+        [
+            make_cue("eyebrow", enter_motion(local_frame, 0.2)),
+            make_cue("title", enter_motion(local_frame, 0.7)),
+            make_cue("subtitle", enter_motion(local_frame, 1.4)),
+        ]
+    } else if scene_id == "arrive" {
+        [
+            make_cue("heading", enter_motion(local_frame, 0.2)),
+            make_cue("banner", enter_motion(local_frame, 3.6)),
+            make_cue("versionCard", enter_motion(local_frame, 0.6), fade_at(local_frame, 4.8, 14.0)),
+            make_cue("undecidedChip", enter_motion(local_frame, 2.0)),
+            make_cue("explain", enter_motion(local_frame, 5.6)),
+            make_cue("toast", enter_motion(local_frame, 7.2)),
+        ]
+    } else if scene_id == "decide" {
+        [
+            make_cue("heading", enter_motion(local_frame, 0.2)),
+            make_cue("item0", enter_motion(local_frame, 1.4), fade_at(local_frame, 5.0, 14.0)),
+            make_cue("item1", enter_motion(local_frame, 1.9), fade_at(local_frame, 8.5, 14.0)),
+            make_cue("item2", enter_motion(local_frame, 2.4), fade_at(local_frame, 12.0, 14.0)),
+        ]
+    } else if scene_id == "deny" {
+        [
+            make_cue("heading", enter_motion(local_frame, 0.2)),
+            make_cue("banner", enter_motion(local_frame, 0.6)),
+            make_cue("denyChip", enter_motion(local_frame, 1.6)),
+            make_cue("emailCard", enter_motion(local_frame, 2.2)),
+            make_cue("sweepNote", enter_motion(local_frame, 4.0)),
+        ]
+    } else if scene_id == "release" {
+        [
+            make_cue("heading", enter_motion(local_frame, 0.2)),
+            make_cue("banner", enter_motion(local_frame, 1.0)),
+            make_cue("versionCard", enter_motion(local_frame, 0.4), fade_at(local_frame, 2.4, 14.0)),
+            make_cue("explain", enter_motion(local_frame, 3.6)),
+        ]
+    } else if scene_id == "brief" {
+        [
+            make_cue("heading", enter_motion(local_frame, 0.2)),
+            make_cue("banner", enter_motion(local_frame, 0.6)),
+            make_cue("toast", enter_motion(local_frame, 1.8)),
+            make_cue("explain", enter_motion(local_frame, 2.8)),
+        ]
+    } else if scene_id == "roster" {
+        let cues: Vec<ElementCue> = [make_cue("heading", enter_motion(local_frame, 0.2))]
+        for i in 0..10 {
+            let start = 1.0 + i.to_f64() * 0.45
+            cues.push(make_cue("automation${i}", enter_motion(local_frame, start)))
+        }
+        cues
+    } else {
+        [
+            make_cue("takeaway", enter_motion(local_frame, 0.5)),
+            make_cue("line", enter_motion(local_frame, 1.6)),
+            make_cue("asOf", enter_motion(local_frame, 3.0)),
+        ]
+    }
+}
+
+/// Evaluate exact deterministic frame state for any frame in `0..TOTAL_FRAMES`.
+pub fn evaluate_frame(frame: u64) -> Option<FrameState> {
+    if frame >= TOTAL_FRAMES {
+        return .None
+    }
+    let specs = scene_specs()
+    for spec in specs {
+        if frame >= spec.start_frame && frame < spec.end_frame {
+            let local = frame - spec.start_frame
+            let dur_frames = spec.end_frame - spec.start_frame
+            let progress = if dur_frames <= 1 {
+                0.0
+            } else {
+                clamp01(local.to_f64() / (dur_frames - 1).to_f64())
+            }
+            let op = scene_fade(local, spec.dur)
+            let cues = evaluate_cues(spec.id, local)
+            return .Some(FrameState {
+                frame: frame,
+                time_sec: frame.to_f64() / FPS.to_f64(),
+                scene_index: spec.index,
+                scene_id: spec.id.clone(),
+                step: spec.step.clone(),
+                heading: spec.heading.clone(),
+                local_frame: local,
+                scene_duration_frames: dur_frames,
+                progress: progress,
+                scene_opacity: op,
+                cues: move cues,
+            })
+        }
+    }
+    .None
+}
+
+/// Count how many scenes claim a given frame (invariant: strictly 1 for 0..TOTAL_FRAMES).
+priv fn matching_scene_count(frame: u64) -> u64 {
+    let specs = scene_specs()
+    let count: u64 = 0
+    for spec in specs {
+        if frame >= spec.start_frame && frame < spec.end_frame {
+            count += 1
+        }
+    }
+    count
+}
+
+/// Build the complete Bloodshot-compatible storyboard descriptor.
+pub fn build_storyboard() -> StoryboardDescriptor {
+    StoryboardDescriptor {
+        schema: "bloodshot.storyboard.v1",
+        as_of: AS_OF,
+        fps: FPS,
+        total_seconds: TOTAL_SECONDS,
+        total_frames: TOTAL_FRAMES,
+        width: CANVAS_WIDTH,
+        height: CANVAS_HEIGHT,
+        palette: default_palette(),
+        scenes: default_scenes_map(),
+        scene_order: scene_specs(),
+        copy: default_copy(),
+        automations: default_automations(),
+    }
+}
+
+test "scene partition covers 0..2190 contiguously with 8 scenes and 10 automations" {
+    let specs = scene_specs()
+    assert specs.len() == 8
+    assert default_automations().len() == 10
+    assert default_copy().items.len() == 3
+
+    let cursor: u64 = 0
+    for spec in specs {
+        assert spec.start_frame == cursor
+        assert spec.end_frame > spec.start_frame
+        cursor = spec.end_frame
+    }
+    assert cursor == TOTAL_FRAMES
+    assert evaluate_frame(TOTAL_FRAMES) is .None
+}
+
+test "exhaustive frame invariant across all 2190 frames" {
+    for f in 0..TOTAL_FRAMES {
+        assert matching_scene_count(f) == 1
+        let .Some(st) = evaluate_frame(f) else { assert false; return }
+        assert st.progress >= 0.0 && st.progress <= 1.0
+        assert st.scene_opacity >= 0.0 && st.scene_opacity <= 1.0
+        assert st.local_frame < st.scene_duration_frames
+    }
+}
+
+test "property: every drawn frame in 0..2190 maps to exactly one scene with normalized progress" (seed: u64, mut random: std.Tape) {
+    let _ = seed
+    let f = random.uint_span(0, TOTAL_FRAMES - 1)
+    assert matching_scene_count(f) == 1
+    let .Some(st) = evaluate_frame(f) else { assert false; return }
+    assert st.frame == f
+    assert st.scene_index < 8
+    assert st.progress >= 0.0 && st.progress <= 1.0
+    assert st.scene_opacity >= 0.0 && st.scene_opacity <= 1.0
+    assert !st.cues.is_empty()
+}

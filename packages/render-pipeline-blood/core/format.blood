@@ -1,0 +1,371 @@
+namespace render_pipeline_core
+
+pub const CORE_VERSION: str = "0.1.0-blood"
+
+/// Error raised by pure render-pipeline validation, parsing, or geometry routines.
+@derive(std.Eq, std.Show)
+pub struct RenderError {
+    pub message: str,
+}
+
+pub fn render_err(message: str) -> RenderError {
+    RenderError { message: message.clone() }
+}
+
+priv fn hex_nibble_lower(v: u8) -> u8 {
+    if v < 10 { '0' + v } else { 'a' + (v - 10) }
+}
+
+/// Format a u64 as 16 lowercase hexadecimal digits.
+pub fn u64_to_hex(val: u64) -> str {
+    let b = std.bytes.Bytes.with_capacity(16)
+    let shift: u64 = 60
+    for _ in 0..16 {
+        let nib = ((val >> shift) & 15).to_u8()
+        b.push_byte(hex_nibble_lower(nib))
+        if shift >= 4 { shift -= 4 }
+    }
+    b.to_str() ?? "0000000000000000"
+}
+
+/// Deterministic 64-bit FNV-1a non-cryptographic structural digest over raw bytes.
+/// Used per ADR in place of Blood's unaudited `std.crypto` / BLAKE3 modules.
+@overflow(wrap)
+pub fn fnv1a_64_bytes(data: [u8]) -> u64 {
+    let hash: u64 = 14695981039346656037
+    let prime: u64 = 1099511628211
+    for i in 0..data.len() {
+        hash = hash ^ data[i].to_u64()
+        hash = hash * prime
+    }
+    hash
+}
+
+/// Deterministic 64-bit FNV-1a non-cryptographic structural digest over a string.
+@overflow(wrap)
+pub fn fnv1a_64_str(s: str) -> u64 {
+    let hash: u64 = 14695981039346656037
+    let prime: u64 = 1099511628211
+    for i in 0..s.len() {
+        hash = hash ^ s.byte(i).to_u64()
+        hash = hash * prime
+    }
+    hash
+}
+
+/// Tagged non-cryptographic FNV-1a-64 structural digest (`fnv1a64:<16-hex>`).
+pub fn structural_digest_bytes(data: [u8]) -> str {
+    let hex = u64_to_hex(fnv1a_64_bytes(data))
+    "fnv1a64:$hex"
+}
+
+/// Tagged non-cryptographic FNV-1a-64 structural digest over UTF-8 text.
+pub fn structural_digest_str(s: str) -> str {
+    let hex = u64_to_hex(fnv1a_64_str(s))
+    "fnv1a64:$hex"
+}
+
+/// Lowercase ASCII bytes in a string without altering non-ASCII UTF-8 bytes.
+pub fn to_ascii_lower(s: str) -> str {
+    let b = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c >= 'A' && c <= 'Z' {
+            b.push_byte(c + 32)
+        } else {
+            b.push_byte(c)
+        }
+    }
+    b.to_str() ?? ""
+}
+
+pub fn is_lower_hex_byte(c: u8) -> bool {
+    (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')
+}
+
+pub fn is_hex_byte(c: u8) -> bool {
+    is_lower_hex_byte(c) || (c >= 'A' && c <= 'F')
+}
+
+/// Validate a 64-character lowercase hexadecimal SHA-256 digest string.
+pub fn is_lower_hex_64(s: str) -> bool {
+    if s.len() != 64 { return false }
+    for i in 0..64 {
+        if !is_lower_hex_byte(s.byte(i)) { return false }
+    }
+    true
+}
+
+/// Validate a `#rrggbb` lowercase 6-digit hex color.
+pub fn is_lower_hex_color_6(s: str) -> bool {
+    if s.len() != 7 || s.byte(0) != '#' { return false }
+    for i in 1..7 {
+        if !is_lower_hex_byte(s.byte(i)) { return false }
+    }
+    true
+}
+
+/// Case-insensitive `https://` prefix check matching `/^https:\/\//i`.
+pub fn starts_with_https_ci(s: str) -> bool {
+    if s.len() < 8 { return false }
+    let head: view str = s[0..8]
+    to_ascii_lower(head.to_owned()) == "https://"
+}
+
+/// Match `/^[a-z][a-z0-9+.-]*:/i` for URI scheme detection.
+pub fn has_uri_scheme(s: str) -> bool {
+    if s.is_empty() { return false }
+    let first = s.byte(0)
+    let first_alpha = (first >= 'a' && first <= 'z') || (first >= 'A' && first <= 'Z')
+    if !first_alpha { return false }
+    for i in 1..s.len() {
+        let c = s.byte(i)
+        if c == ':' { return true }
+        let ok = (c >= 'a' && c <= 'z')
+            || (c >= 'A' && c <= 'Z')
+            || (c >= '0' && c <= '9')
+            || c == '+'
+            || c == '.'
+            || c == '-'
+        if !ok { return false }
+    }
+    false
+}
+
+/// Parse two ASCII hex digits into a u8 (0..=255).
+pub fn parse_hex_byte(hi: u8, lo: u8) -> u8 fails { RenderError } {
+    let h = hex_val(hi)?
+    let l = hex_val(lo)?
+    (h * 16) + l
+}
+
+priv fn hex_val(c: u8) -> u8 fails { RenderError } {
+    if c >= '0' && c <= '9' { return c - '0' }
+    if c >= 'a' && c <= 'f' { return 10 + (c - 'a') }
+    if c >= 'A' && c <= 'F' { return 10 + (c - 'A') }
+    fail render_err("invalid hex digit")
+}
+
+/// Append a JSON-escaped string (including surrounding quotes) matching ECMAScript `JSON.stringify`.
+pub fn push_json_str(mut out: std.bytes.Bytes, s: str) {
+    out.push_byte('"')
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c == '"' {
+            out.push_str("\\\"")
+        } else if c == '\\' {
+            out.push_str("\\\\")
+        } else if c == 8 {
+            out.push_str("\\b")
+        } else if c == 12 {
+            out.push_str("\\f")
+        } else if c == '\n' {
+            out.push_str("\\n")
+        } else if c == '\r' {
+            out.push_str("\\r")
+        } else if c == '\t' {
+            out.push_str("\\t")
+        } else if c < 32 {
+            out.push_str("\\u00")
+            out.push_byte(hex_nibble_lower((c >> 4) & 15))
+            out.push_byte(hex_nibble_lower(c & 15))
+        } else {
+            out.push_byte(c)
+        }
+    }
+    out.push_byte('"')
+}
+
+/// Append an `f64` formatted with exact ECMA-262 `Number::toString` rules.
+/// Uses Blood's shortest-decimal `push_f64_shortest_compact` to obtain the exact
+/// round-trip significand and base-10 exponent, then formats fixed vs scientific
+/// notation identically to V8/ECMAScript (`-6 < n <= 21` fixed, else `e+N`/`e-N`).
+pub fn push_js_number_bytes(mut out: std.bytes.Bytes, x: f64) {
+    if std.f64.is_nan(x) {
+        out.push_str("NaN")
+        return
+    }
+    if std.f64.is_infinite(x) {
+        if x < 0.0 { out.push_str("-Infinity") } else { out.push_str("Infinity") }
+        return
+    }
+    if x == 0.0 {
+        out.push_byte('0')
+        return
+    }
+
+    let neg = x < 0.0
+    let mag = if neg { -x } else { x }
+
+    let raw = ""
+    std.text.push_f64_shortest_compact(mut raw, mag)
+
+    // Parse raw decimal/scientific spelling into (sig_digits, exp10) where mag = d0.d1... * 10^exp10.
+    let digits = std.bytes.Bytes.with_capacity(24)
+    let seen_dot = false
+    let digits_before_dot: i64 = 0
+    let exp_part: i64 = 0
+    let in_exp = false
+    let exp_neg = false
+    let idx: u64 = 0
+
+    while idx < raw.len() {
+        let c = raw.byte(idx)
+        if !in_exp {
+            if c == 'e' || c == 'E' {
+                in_exp = true
+            } else if c == '.' {
+                seen_dot = true
+            } else if c >= '0' && c <= '9' {
+                digits.push_byte(c)
+                if !seen_dot {
+                    digits_before_dot += 1
+                }
+            }
+        } else {
+            if c == '-' {
+                exp_neg = true
+            } else if c == '+' {
+                exp_neg = false
+            } else if c >= '0' && c <= '9' {
+                exp_part = exp_part * 10 + (c - '0').to_i64()
+            }
+        }
+        idx += 1
+    }
+    if exp_neg {
+        exp_part = -exp_part
+    }
+
+    // Strip leading zeros (adjusting n = digits_before_dot + exp_part).
+    let raw_digits = digits.view_of()
+    let first_nz: u64 = 0
+    while first_nz < raw_digits.len() && raw_digits[first_nz] == '0' {
+        first_nz += 1
+    }
+    if first_nz >= raw_digits.len() {
+        out.push_byte('0')
+        return
+    }
+    let last_nz = raw_digits.len()
+    while last_nz > first_nz && raw_digits[last_nz - 1] == '0' {
+        last_nz -= 1
+    }
+
+    let k = (last_nz - first_nz).to_i64()
+    // ECMA-262 n: position of decimal point relative to first significant digit (1-based).
+    // |x| = 0.(d_first..d_last) * 10^n, so exp10 = n - 1.
+    let n = digits_before_dot - first_nz.to_i64() + exp_part
+    let exp10 = n - 1
+
+    if neg {
+        out.push_byte('-')
+    }
+
+    if k <= n && n <= 21 {
+        // Case 1: integer with optional trailing zeros
+        for i in first_nz..last_nz {
+            out.push_byte(raw_digits[i])
+        }
+        let zeros = (n - k).to_u64()
+        for _ in 0..zeros {
+            out.push_byte('0')
+        }
+    } else if n > 0 && n <= 21 {
+        // Case 2: fixed decimal with integer and fractional parts
+        let split = first_nz + n.to_u64()
+        for i in first_nz..split {
+            out.push_byte(raw_digits[i])
+        }
+        out.push_byte('.')
+        for i in split..last_nz {
+            out.push_byte(raw_digits[i])
+        }
+    } else if n > -6 && n <= 0 {
+        // Case 3: small decimal 0.000...digits
+        out.push_str("0.")
+        let zeros = (-n).to_u64()
+        for _ in 0..zeros {
+            out.push_byte('0')
+        }
+        for i in first_nz..last_nz {
+            out.push_byte(raw_digits[i])
+        }
+    } else {
+        // Case 4: scientific notation d[.ddd]e+N / e-N
+        out.push_byte(raw_digits[first_nz])
+        if k > 1 {
+            out.push_byte('.')
+            for i in (first_nz + 1)..last_nz {
+                out.push_byte(raw_digits[i])
+            }
+        }
+        out.push_byte('e')
+        if exp10 >= 0 {
+            out.push_byte('+')
+            out.push_u64(exp10.to_u64())
+        } else {
+            out.push_byte('-')
+            out.push_u64((-exp10).to_u64())
+        }
+    }
+}
+
+/// Format an `f64` identically to JavaScript `String(x)` / `JSON.stringify(x)`.
+pub fn format_js_number(x: f64) -> str {
+    let b = std.bytes.Bytes.with_capacity(32)
+    push_js_number_bytes(mut b, x)
+    b.to_str() ?? "0"
+}
+
+/// Append a finite `f64` as a JSON number (or `null` if non-finite), matching `JSON.stringify`.
+pub fn push_json_f64(mut out: std.bytes.Bytes, x: f64) {
+    if !std.f64.is_finite(x) {
+        out.push_str("null")
+        return
+    }
+    push_js_number_bytes(mut out, x)
+}
+
+test "format_js_number matches ECMAScript Number.toString edge cases" {
+    assert format_js_number(0.0) == "0"
+    assert format_js_number(-0.0) == "0"
+    assert format_js_number(1.0) == "1"
+    assert format_js_number(100.0) == "100"
+    assert format_js_number(12.5) == "12.5"
+    assert format_js_number(-3.25) == "-3.25"
+    assert format_js_number(0.00009) == "0.00009"
+    assert format_js_number(0.00001) == "0.00001"
+    assert format_js_number(0.000001) == "0.000001"
+    assert format_js_number(0.0000009) == "9e-7"
+    assert format_js_number(1.5e-7) == "1.5e-7"
+    assert format_js_number(1.0e16) == "10000000000000000"
+    assert format_js_number(1.0e20) == "100000000000000000000"
+    assert format_js_number(1.0e21) == "1e+21"
+    assert format_js_number(1.23e21) == "1.23e+21"
+    assert format_js_number(9007199254740991.0) == "9007199254740991"
+}
+
+test "fnv1a_64_str is deterministic and non-cryptographic tagged" {
+    let d1 = structural_digest_str("render-pipeline")
+    let d2 = structural_digest_str("render-pipeline")
+    let d3 = structural_digest_str("render-pipeline-2")
+    assert d1 == d2
+    assert d1 != d3
+    assert d1.starts_with("fnv1a64:")
+    assert d1.len() == 24
+}
+
+test "hex and URI validation helpers match contract rules" {
+    assert is_lower_hex_64("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+    assert !is_lower_hex_64("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
+    assert !is_lower_hex_64("short")
+    assert is_lower_hex_color_6("#030404")
+    assert !is_lower_hex_color_6("#03040G")
+    assert starts_with_https_ci("HTTPS://example.com/a")
+    assert !starts_with_https_ci("http://example.com/a")
+    assert has_uri_scheme("https://example.com")
+    assert has_uri_scheme("data:text/plain,hi")
+    assert !has_uri_scheme("/asset.glb")
+    assert !has_uri_scheme("./asset.glb")
+}

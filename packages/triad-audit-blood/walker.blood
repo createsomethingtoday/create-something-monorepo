@@ -1,0 +1,228 @@
+namespace triad_audit
+
+/// 1 MiB cap checked via `Fs.stat` BEFORE reading file contents.
+pub const MAX_FILE_BYTES: u64 = 1048576
+pub const MAX_WALK_FILES: u64 = 2000
+
+/// Directories excluded from Subtractive Triad audits.
+pub fn should_skip_dir(name: str) -> bool {
+    name == "node_modules"
+        || name == "dist"
+        || name == "build"
+        || name == ".git"
+        || name == ".svelte-kit"
+        || name == "coverage"
+        || name == ".blood"
+        || name == ".turbo"
+        || name == "target"
+}
+
+/// Source file extensions scanned by DRY, Rams, and Heidegger collectors.
+pub fn is_source_file_name(name: str) -> bool {
+    if name.ends_with(".min.js") || name.ends_with(".map") {
+        return false
+    }
+    name.ends_with(".ts")
+        || name.ends_with(".tsx")
+        || name.ends_with(".js")
+        || name.ends_with(".jsx")
+        || name.ends_with(".svelte")
+}
+
+/// Count newline-delimited lines matching JS `content.split('\n').length`.
+pub fn count_lines(content: str) -> u64 {
+    let n: u64 = 1
+    for i in 0..content.len() {
+        if content.byte(i) == '\n' {
+            n += 1
+        }
+    }
+    n
+}
+
+/// Join POSIX path segments cleanly.
+pub fn join_posix(base: str, child: str) -> str {
+    if base.is_empty() || base == "." {
+        return child.clone()
+    }
+    if base.ends_with("/") {
+        "${base}${child}"
+    } else {
+        "${base}/${child}"
+    }
+}
+
+/// Return the parent directory of a relative POSIX path (empty string if top-level).
+pub fn rel_dirname(p: str) -> str {
+    let last_slash: Option<u64> = .None
+    for i in 0..p.len() {
+        if p.byte(i) == '/' {
+            last_slash = .Some(i)
+        }
+    }
+    match last_slash {
+        .Some(idx) => p[0..idx].clone()
+        .None => ""
+    }
+}
+
+/// Return the basename of a POSIX path.
+pub fn basename_of(p: str) -> str {
+    let trimmed = p.clone()
+    while trimmed.len() > 1 && trimmed.ends_with("/") {
+        trimmed = trimmed[0..(trimmed.len() - 1)].clone()
+    }
+    let last_slash: Option<u64> = .None
+    for i in 0..trimmed.len() {
+        if trimmed.byte(i) == '/' {
+            last_slash = .Some(i)
+        }
+    }
+    match last_slash {
+        .Some(idx) => trimmed[(idx + 1)..trimmed.len()].clone()
+        .None => trimmed
+    }
+}
+
+/// Normalize a relative POSIX path by folding `.` and `..` segments.
+pub fn normalize_rel_path(p: str) -> str {
+    let parts: Vec<str> = []
+    for seg in p.split("/") {
+        if seg.is_empty() || seg == "." {
+            continue
+        }
+        if seg == ".." {
+            if !parts.is_empty() && parts[parts.len() - 1] != ".." {
+                let _ = parts.pop() catch { std.NotFound { .. } => continue }
+            } else {
+                parts.push("..")
+            }
+        } else {
+            parts.push(seg.clone())
+        }
+    }
+    std.text.join(parts, "/")
+}
+
+/// Resolve a relative import specifier from `from_rel_file` into a normalized relative path.
+pub fn resolve_relative_import(from_rel_file: str, specifier: str) -> str {
+    let dir = rel_dirname(from_rel_file)
+    let combined = if dir.is_empty() {
+        specifier.clone()
+    } else {
+        "${dir}/${specifier}"
+    }
+    normalize_rel_path(combined)
+}
+
+/// Strip a known JS/TS/Svelte source extension if present.
+pub fn strip_source_ext(p: str) -> str {
+    if p.ends_with(".svelte") {
+        p[0..(p.len() - 7)].clone()
+    } else if p.ends_with(".tsx") || p.ends_with(".jsx") {
+        p[0..(p.len() - 4)].clone()
+    } else if p.ends_with(".ts") || p.ends_with(".js") {
+        p[0..(p.len() - 3)].clone()
+    } else {
+        p.clone()
+    }
+}
+
+priv fn walk_dir_rec(
+    abs_dir: str,
+    rel_prefix: str,
+    mut out: Vec<SourceFile>,
+) needs { std.sys.Fs } {
+    if out.len() >= MAX_WALK_FILES {
+        return
+    }
+    let entries = std.sys.Fs.list(abs_dir) catch { std.sys.IoError { .. } => return }
+    // Collect names and sort for deterministic traversal across all filesystems.
+    let names: Vec<str> = []
+    let kinds: Map<str, std.sys.FileKind> = Map.new()
+    for e in entries {
+        kinds.insert(e.name.clone(), e.kind)
+        names.push(e.name.clone())
+    }
+    names.sort()
+
+    for name in names {
+        if out.len() >= MAX_WALK_FILES {
+            return
+        }
+        let .Some(kind) = kinds.lookup(name) else { continue }
+        let full = join_posix(abs_dir, name)
+        let rel = join_posix(rel_prefix, name)
+        match kind {
+            .Dir => {
+                if !should_skip_dir(name) {
+                    walk_dir_rec(full, rel, mut out)
+                }
+            }
+            .File => {
+                if !is_source_file_name(name) {
+                    continue
+                }
+                // Check file size BEFORE reading to prevent loading oversized blobs (>1 MiB).
+                let info = std.sys.Fs.stat(full) catch { std.sys.IoError { .. } => continue }
+                if info.len > MAX_FILE_BYTES {
+                    continue
+                }
+                let content = std.sys.Fs.read_text(full) catch {
+                    std.sys.IoError { .. } => continue
+                    std.Malformed { .. } => continue
+                }
+                let lines = count_lines(content)
+                out.push(SourceFile {
+                    abs_path: move full,
+                    rel_path: move rel,
+                    content: move content,
+                    line_count: lines,
+                })
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Recursively collect all bounded source files under `root_path`.
+pub fn walk_source_files(root_path: str) -> Vec<SourceFile> needs { std.sys.Fs } {
+    let out: Vec<SourceFile> = []
+    walk_dir_rec(root_path, "", mut out)
+    out
+}
+
+test "walker skips ignored directories, min/map files, and oversized >1MiB files" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("repo/src")?
+        std.sys.Fs.make_dir_all("repo/node_modules/pkg")?
+        std.sys.Fs.make_dir_all("repo/dist")?
+        std.sys.Fs.make_dir_all("repo/.svelte-kit")?
+
+        std.sys.write_text("repo/src/a.ts", "export const A = 1\n")?
+        std.sys.write_text("repo/src/bundle.min.js", "var x=1;")?
+        std.sys.write_text("repo/src/a.js.map", "{}")?
+        std.sys.write_text("repo/node_modules/pkg/index.js", "module.exports = 1;")?
+        std.sys.write_text("repo/dist/out.js", "console.log(1);")?
+        std.sys.write_text("repo/.svelte-kit/gen.ts", "export const X = 1;")?
+
+        // Create a >1 MiB file (1,048,577 bytes) that must be skipped before reading.
+        let chunk = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" // 64 bytes
+        let big = std.bytes.Bytes.with_capacity(MAX_FILE_BYTES + 128)
+        for _ in 0..16385 {
+            big.push_str(chunk)
+        }
+        std.sys.Fs.write("repo/src/huge.ts", std.bytes.Bytes.into_vec(move big))?
+
+        let files = walk_source_files("repo")
+        assert files.len() == 1
+        assert files[0].rel_path == "src/a.ts"
+    }
+}
+
+test "normalize_rel_path and resolve_relative_import handle dot segments" {
+    assert resolve_relative_import("src/a/b.ts", "../c/d.js") == "src/c/d.js"
+    assert resolve_relative_import("src/a.ts", "./b") == "src/b"
+    assert strip_source_ext("src/foo.tsx") == "src/foo"
+    assert strip_source_ext("src/Comp.svelte") == "src/Comp"
+}

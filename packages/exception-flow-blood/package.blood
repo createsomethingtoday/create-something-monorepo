@@ -1,0 +1,6 @@
+Package {
+    name: "exception_flow"
+    version: "0.1.0"
+    entry: "exception_flow.main"
+    caps: [.Env, .Stdio, .Fs]
+}

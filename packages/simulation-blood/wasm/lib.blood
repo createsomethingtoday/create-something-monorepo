@@ -1,0 +1,41 @@
+namespace simulation_wasm
+
+priv fn write_json_into(encoded: str, mut out: [u8]) -> u32 {
+    let n = encoded.len()
+    let to_copy = if n < out.len() { n } else { out.len() }
+    for i in 0..to_copy {
+        out[i] = encoded.byte(i)
+    }
+    n.to_u32()
+}
+
+/// Compute the byte length of the camelCase JSON for `dental_generate(seed, timestamp_ms)`.
+@export("sim_state_json_len")
+pub fn sim_state_json_len(seed: u64, timestamp_ms: i64) -> u32 {
+    let state = simulation.dental_generate(seed, timestamp_ms)
+    std.json.encode(state).len().to_u32()
+}
+
+/// Write camelCase SimState JSON into caller buffer `out`; returns full byte length.
+@export("sim_state_json")
+pub fn sim_state_json(seed: u64, timestamp_ms: i64, mut out: [u8]) -> u32 {
+    let state = simulation.dental_generate(seed, timestamp_ms)
+    let encoded = std.json.encode(state)
+    write_json_into(encoded, mut out)
+}
+
+/// Write camelCase SimMetrics JSON into caller buffer `out`; returns full byte length.
+@export("sim_metrics_json")
+pub fn sim_metrics_json(seed: u64, timestamp_ms: i64, mut out: [u8]) -> u32 {
+    let state = simulation.dental_generate(seed, timestamp_ms)
+    let encoded = std.json.encode(state.metrics)
+    write_json_into(encoded, mut out)
+}
+
+/// Write camelCase SimState JSON for day-seeded `from_timestamp(ts_secs, "dental")` at `at_ms`.
+@export("sim_from_timestamp_json")
+pub fn sim_from_timestamp_json(ts_secs: i64, at_ms: i64, mut out: [u8]) -> u32 {
+    let sim = simulation.Simulation.from_timestamp(ts_secs, "dental")
+    let encoded = std.json.encode(sim.state_at(at_ms))
+    write_json_into(encoded, mut out)
+}

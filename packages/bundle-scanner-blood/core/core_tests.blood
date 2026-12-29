@@ -1,0 +1,578 @@
+namespace bundle_scanner_core
+
+// ============================================================================
+// GLOB TESTS
+// ============================================================================
+
+test "matches_any_glob matches everything when patterns empty" {
+    assert matches_any_glob("any/path.js", [])
+}
+
+test "matches_any_glob matches by basename (matchBase)" {
+    assert matches_any_glob("deep/nested/app.js", ["*.js"])
+    assert !matches_any_glob("deep/nested/app.ts", ["*.js"])
+}
+
+test "matches_any_glob matches globstar directory patterns and trailing globstar" {
+    assert matches_any_glob("node_modules/pkg/index.js", ["**/node_modules/**"])
+    assert matches_any_glob("src/node_modules/pkg/index.js", ["**/node_modules/**"])
+    assert !matches_any_glob("src/index.js", ["**/node_modules/**"])
+    assert matches_any_glob("dist/app.js", ["**/dist/**"])
+    assert !matches_any_glob("dist", ["**/dist/**"])
+    assert matches_any_glob("lib/x.min.js", ["**/lib/**/*.min.js"])
+    assert matches_any_glob("a/lib/sub/x.min.js", ["**/lib/**/*.min.js"])
+}
+
+test "matches_any_glob normalizes backslashes and expands braces" {
+    assert matches_any_glob("src\\vendor\\lib.js", ["**/vendor/**"])
+    assert matches_any_glob("src/a/b/app.tsx", ["**/*.{js,ts,jsx,tsx,mjs,cjs}"])
+    assert !matches_any_glob("src/a/b/app.css", ["**/*.{js,ts,jsx,tsx,mjs,cjs}"])
+    assert matches_any_glob(".DS_Store", ["**/.DS_Store"])
+    assert matches_any_glob("src/file1.js", ["src/file?.js"])
+    assert !matches_any_glob("src/file10.js", ["src/file?.js"])
+}
+
+test "should_exclude delegates to matches_any_glob" {
+    assert should_exclude("dist/app.js", ["**/dist/**"])
+    assert !should_exclude("src/app.js", ["**/dist/**"])
+}
+
+test "get_extension returns lowercased extension or empty string" {
+    assert get_extension("App.JS") == ".js"
+    assert get_extension("path/to/file.min.css") == ".css"
+    assert get_extension("Dockerfile") == ""
+    assert get_extension("dir.with.dot/file") == ""
+    assert get_extension(".env") == ".env"
+}
+
+// ============================================================================
+// REGEX & POLICY TESTS
+// ============================================================================
+
+test "default_ruleset has 18 rules and every regex matcher compiles cleanly" {
+    let rs = default_ruleset()
+    assert rs.ruleset_version == "1.3.0-checklist-complete"
+    assert rs.rules.len() == 18
+
+    let total_matchers: u64 = 0
+    for rule in rs.rules {
+        for m in rule.matchers {
+            total_matchers += 1
+            if m.matcher_type == .Regex {
+                let .Some(pat) = m.pattern else { assert false; return }
+                let flags = match m.flags {
+                    .Some(f) => f.clone()
+                    .None => "g"
+                }
+                let _ = Regex.compile(pat, flags)?
+            }
+        }
+    }
+    assert total_matchers == 36
+}
+
+test "regex engine handles lazy quantifiers, dotall, word boundaries, and groups" {
+    let lazy_re = Regex.compile("\\.postMessage\\s*\\(.*?['\"`]\\*['\"`]", "gs")?
+    let sample = "win.postMessage(\"hello\", \"*\"); win.postMessage(\"b\", \"*\");"
+    let .Some(m) = lazy_re.find_from(sample, 0) else { assert false; return }
+    assert sample[m.start..m.end] == ".postMessage(\"hello\", \"*\""
+
+    let aws_re = Regex.compile("\\bAKIA[0-9A-Z]{16}\\b", "g")?
+    assert aws_re.is_match("const k = 'AKIA1234567890ABCDEF';")
+    assert !aws_re.is_match("const k = 'XAKIA1234567890ABCDEF';")
+
+    let sm_re = Regex.compile("(?:\\/\\/[#@]\\s*sourceMappingURL=|\\/\\*[#@]\\s*sourceMappingURL=)([^\\s*]+)\\s*(?:\\*\\/)?", "i")?
+    let sm_text = "console.log(1)\n//# sourceMappingURL=app.js.map\n"
+    let .Some(sm_m) = sm_re.find_from(sm_text, 0) else { assert false; return }
+    let .Some(cs) = sm_m.cap1_start else { assert false; return }
+    let .Some(ce) = sm_m.cap1_end else { assert false; return }
+    assert sm_text[cs..ce] == "app.js.map"
+}
+
+// ============================================================================
+// INVENTORY TESTS
+// ============================================================================
+
+test "build_inventory decodes text files and tags minified, generated, vendor, source maps, tests" {
+    let cfg = default_config()
+    let long_js = std.text.repeat("a", 600)
+    let bad_utf8: Vec<u8> = [255u8, 254u8, 253u8]
+    let png_bytes: Vec<u8> = [137u8, 80u8]
+
+    let inv = build_inventory(
+        [
+            unzipped_text_file("src/app.js", "const x = 1;"),
+            unzipped_text_file("huge.js", long_js),
+            unzipped_text_file("clean.js", "console.log(1)\n//# sourceMappingURL=app.js.map"),
+            UnzippedFile { path: "weird.js", data: move bad_utf8 },
+            unzipped_text_file("node_modules/pkg/index.js", "x"),
+            unzipped_text_file("assets/app.min.js", "x"),
+            UnzippedFile { path: "logo.png", data: move png_bytes },
+            unzipped_text_file("dist/app.js.map", "{}"),
+            unzipped_text_file("src/app.test.js", "x"),
+            unzipped_text_file("vendor/lib.js", "x"),
+        ],
+        cfg,
+    )
+
+    assert inv[0].is_text_candidate
+    assert inv[0].ext == ".js"
+    assert inv[1].tags.contains("MINIFIED_FILE")
+    assert inv[2].tags.contains("GENERATED_BUNDLE")
+    assert !inv[3].is_text_candidate
+    assert inv[3].content is .None
+    assert inv[4].is_ignored
+    assert inv[5].is_ignored
+    assert inv[6].is_ignored && !inv[6].is_text_candidate
+    assert inv[7].tags.contains("SOURCE_MAP")
+    assert inv[8].tags.contains("TEST_FILE")
+    assert inv[9].tags.contains("VENDOR_CODE")
+}
+
+// ============================================================================
+// SOURCE MAP TESTS
+// ============================================================================
+
+priv fn make_test_source_map(path: str, file: str) -> UnzippedFile {
+    let body = "{\"version\":3,\"file\":\"$file\",\"sources\":[\"../src/index.ts\"],\"mappings\":\"\"}"
+    unzipped_text_file(path, body)
+}
+
+test "analyze_source_maps matches private artifact to generated bundle" {
+    let inv = build_inventory([unzipped_text_file("dist/app.min.js", "function app(){return 1}")], default_config())
+    let summary = analyze_source_maps(inv, [make_test_source_map("dist/app.min.js.map", "app.min.js")])
+
+    assert summary.status == .Matched
+    assert summary.artifact_provided
+    assert !summary.public_exposure
+    assert summary.matched_generated_files.len() == 1
+    assert summary.matched_generated_files[0] == "dist/app.min.js"
+    assert summary.missing_generated_files.is_empty()
+}
+
+test "analyze_source_maps detects public exposure and missing artifact" {
+    let inv = build_inventory(
+        [
+            unzipped_text_file("assets/app.js", "console.log(\"ok\");\n//# sourceMappingURL=app.js.map"),
+            make_test_source_map("assets/app.js.map", "app.js"),
+        ],
+        default_config(),
+    )
+    let summary = analyze_source_maps(inv, [])
+
+    assert summary.status == .Missing
+    assert summary.public_exposure
+    assert summary.exposed_source_map_files.len() == 1
+    assert summary.exposed_source_map_files[0] == "assets/app.js.map"
+    assert summary.source_mapping_url_references.len() == 1
+    assert summary.source_mapping_url_references[0].target == "app.js.map"
+    assert summary.source_mapping_url_references[0].resolved_target == .Some("assets/app.js.map")
+    assert !summary.source_mapping_url_references[0].inline
+}
+
+test "analyze_source_maps reports partial, invalid, mismatch, and not_required" {
+    let cfg = default_config()
+    let inv_two = build_inventory(
+        [
+            unzipped_text_file("dist/a.min.js", "function a(){}"),
+            unzipped_text_file("dist/b.min.js", "function b(){}"),
+        ],
+        cfg,
+    )
+    let partial = analyze_source_maps(inv_two, [make_test_source_map("dist/a.min.js.map", "a.min.js")])
+    assert partial.status == .Partial
+    assert partial.matched_generated_files.len() == 1
+    assert partial.missing_generated_files.len() == 1
+
+    let inv_invalid = analyze_source_maps(inv_two, [unzipped_text_file("dist/bad.js.map", "not json")])
+    assert inv_invalid.status == .Invalid
+    assert inv_invalid.invalid_source_maps.len() == 1
+
+    let inv_mismatch = analyze_source_maps(inv_two, [make_test_source_map("dist/other.js.map", "other.js")])
+    assert inv_mismatch.status == .Mismatch
+    assert inv_mismatch.orphan_source_maps.len() == 1
+
+    let inv_clean = build_inventory([unzipped_text_file("src/util.js", "export const x = 1;")], cfg)
+    let not_req = analyze_source_maps(inv_clean, [make_test_source_map("dist/other.js.map", "other.js")])
+    assert not_req.status == .NotRequired
+}
+
+// ============================================================================
+// SCAN ENGINE TESTS
+// ============================================================================
+
+priv fn test_file_entry(path: str, content: str, tags: Vec<str>) -> FileEntry {
+    FileEntry {
+        path: path.clone(),
+        size_bytes: content.len(),
+        ext: get_extension(path),
+        is_text_candidate: true,
+        content: .Some(content.clone()),
+        tags: tags.clone(),
+        is_ignored: false,
+    }
+}
+
+priv fn simple_ruleset(rules: Vec<ScanRule>) -> Ruleset {
+    Ruleset {
+        schema_version: "test@1.0.0",
+        ruleset_version: "1.0.0-test",
+        rules: rules.clone(),
+    }
+}
+
+test "run_scan produces exact location, trigger token, redaction, and overrides" {
+    let secret = "sk_live_ABCDEFGHIJKLMNOP"
+    let inv: Vec<FileEntry> = [
+        test_file_entry("src/app.js", "const x = 1;\neval(userInput);", []),
+        test_file_entry("src/key.js", "const key = \"$secret\";", []),
+        test_file_entry("src/comment.js", "// eval(x) is dangerous", []),
+        test_file_entry("src/bundle.js", "eval(x)", ["MINIFIED_FILE"]),
+        test_file_entry("src/pm.js", "window.postMessage({ token: secret }, '*');", []),
+    ]
+    let findings = run_scan(inv, default_ruleset(), default_config())
+
+    // Check eval in src/app.js
+    let found_eval = false
+    let found_secret = false
+    let found_comment = false
+    let found_minified = false
+    let found_escalated_pm = false
+
+    for f in findings {
+        if f.file_path == "src/app.js" && f.rule_id == "SEC-NO-DCE" {
+            assert f.line == 2
+            assert f.col == 1
+            assert f.trigger_token == "eval("
+            assert f.location_type == .Code
+            found_eval = true
+        }
+        if f.file_path == "src/key.js" && f.rule_id == "SEC-NO-CLIENT-SECRETS" {
+            assert !f.snippet.contains(secret)
+            assert f.snippet.contains("sk_l***MNOP")
+            found_secret = true
+        }
+        if f.file_path == "src/comment.js" && f.rule_id == "SEC-NO-DCE" {
+            assert f.location_type == .Comment
+            assert f.confidence == .Low
+            found_comment = true
+        }
+        if f.file_path == "src/bundle.js" && f.rule_id == "SEC-NO-DCE" {
+            assert f.confidence == .Low
+            assert f.confidence_reason == .Some("Generated/Minified Code")
+            found_minified = true
+        }
+        if f.file_path == "src/pm.js" && f.rule_id == "IFRAME-MESSAGING" {
+            assert f.severity == .Some(.Blocker)
+            assert f.review_bucket == .Some(.AutoReject)
+            assert f.disposition == .Some(.Rejected)
+            found_escalated_pm = true
+        }
+    }
+
+    assert found_eval
+    assert found_secret
+    assert found_comment
+    assert found_minified
+    assert found_escalated_pm
+}
+
+test "run_scan enforces allowlists, per-file limits, per-rule limits, and location types" {
+    let rs = simple_ruleset([
+        ScanRule {
+            rule_id: "R",
+            name: "R",
+            category: "NETWORK",
+            review_bucket: .ActionRequired,
+            severity: .High,
+            disposition: .ActionRequired,
+            description: "test",
+            matchers: [
+                RuleMatcher {
+                    id: "m",
+                    matcher_type: .Regex,
+                    pattern: .Some("x"),
+                    file_globs: [],
+                },
+            ],
+        },
+    ])
+
+    let cfg_file_limit = default_config()
+    cfg_file_limit.limits = ScanLimits { max_matches_per_file: 2, max_matches_per_rule: 500 }
+    assert run_scan([test_file_entry("app.js", "x x x x x", [])], rs, cfg_file_limit).len() == 2
+
+    let cfg_rule_limit = default_config()
+    cfg_rule_limit.limits = ScanLimits { max_matches_per_file: 100, max_matches_per_rule: 3 }
+    let two_files: Vec<FileEntry> = [
+        test_file_entry("a.js", "x x", []),
+        test_file_entry("b.js", "x x", []),
+    ]
+    assert run_scan(two_files, rs, cfg_rule_limit).len() == 3
+
+    // Allowlist for W3C URL in NET-URL-HYGIENE
+    let w3c: Vec<FileEntry> = [test_file_entry("src/svg.js", "const ns = 'http://www.w3.org/2000/svg';", [])]
+    assert run_scan(w3c, default_ruleset(), default_config()).is_empty()
+
+    // Location types: JSON string, source map, test file
+    let rs_eval = simple_ruleset([
+        ScanRule {
+            rule_id: "R",
+            name: "R",
+            category: "NETWORK",
+            review_bucket: .ActionRequired,
+            severity: .High,
+            disposition: .ActionRequired,
+            description: "test",
+            matchers: [
+                RuleMatcher { id: "m", matcher_type: .Regex, pattern: .Some("eval"), file_globs: [] },
+            ],
+        },
+    ])
+    let loc_findings = run_scan(
+        [
+            test_file_entry("data.json", "{\"cmd\":\"eval\"}", []),
+            test_file_entry("vendor.js.map", "eval", ["SOURCE_MAP"]),
+            test_file_entry("app.test.js", "eval(x)", []),
+        ],
+        rs_eval,
+        default_config(),
+    )
+    assert loc_findings.len() == 3
+    assert loc_findings[0].location_type == .String
+    assert loc_findings[1].location_type == .SourceMap
+    assert loc_findings[2].location_type == .Test
+}
+
+// ============================================================================
+// REPORT & EMAIL TESTS
+// ============================================================================
+
+test "generate_report verdicts, grouping, deterministic runId, and emails" {
+    let rs = default_ruleset()
+    let cfg = default_config()
+
+    // Clean pass report
+    let pass_report = scan_files_at(
+        [unzipped_text_file("src/clean.js", "export const ok = 42;\n")],
+        [],
+        false,
+        rs,
+        cfg,
+        12345,
+        "2026-01-16T14:00:00Z",
+    )
+    assert pass_report.verdict == .Pass
+    assert pass_report.scan_report_version == "1.1.0"
+    assert pass_report.verdict_reasons.len() == 1
+    assert pass_report.verdict_reasons[0] == "No blocking issues found"
+
+    let pass_email = generate_pass_email(pass_report)
+    assert pass_email.contains("Approved")
+    assert pass_email.contains("Verdict:** PASS")
+    assert pass_email.contains("Report ID: ${pass_report.run_id}")
+
+    // Blocker report
+    let blocker_report = scan_files_at(
+        [
+            unzipped_text_file("src/dce.js", "eval(input);"),
+            unzipped_text_file("src/html.js", "el.innerHTML = data;"),
+        ],
+        [],
+        false,
+        rs,
+        cfg,
+        12345,
+        "2026-01-16T14:00:00Z",
+    )
+    assert blocker_report.verdict == .Rejected
+    assert blocker_report.findings.contains("SEC-NO-DCE")
+    assert blocker_report.findings.contains("SEC-UNSAFE-HTML")
+
+    let rej_email = generate_rejection_email(blocker_report)
+    assert rej_email.contains("Critical Issues (Must Fix)")
+    assert rej_email.contains("Dynamic Code Execution")
+    assert rej_email.contains("src/dce.js:1")
+    assert rej_email.contains("Items Requiring Clarification")
+    assert rej_email.contains("Unsafe HTML Injection")
+}
+
+// ============================================================================
+// ANALYTICS TESTS (PRIORITY, CORRELATION, ROUTING)
+// ============================================================================
+
+test "priority scoring, queue sorting, and reviewer filtering" {
+    let cfg = default_priority_config()
+    let app_sub = SubmissionContext {
+        submission_id: "a",
+        asset_type: .App,
+        creator_tier: .Returning,
+        created_at: "2026-01-01T00:00:00Z",
+        days_in_queue: 1,
+        previous_rejections: 0,
+    }
+    let app_score = calculate_priority_score(app_sub, cfg)
+    assert app_score.suggested_reviewer == .Specialist
+    assert app_score.score <= 100
+
+    let stale_sub = SubmissionContext {
+        submission_id: "stale",
+        asset_type: .Template,
+        creator_tier: .Returning,
+        created_at: "2026-01-01T00:00:00Z",
+        days_in_queue: 12,
+        previous_rejections: 0,
+    }
+    let stale_score = calculate_priority_score(stale_sub, cfg)
+    assert stale_score.urgency == .Critical
+
+    let fresh_sub = SubmissionContext {
+        submission_id: "fresh",
+        asset_type: .Template,
+        creator_tier: .Established,
+        created_at: "2026-01-01T00:00:00Z",
+        days_in_queue: 0,
+        previous_rejections: 0,
+    }
+    let sorted = sort_queue_by_priority([fresh_sub, stale_sub, app_sub], cfg)
+    assert sorted[0].submission_id == "stale"
+    assert sorted[0].priority.score >= sorted[1].priority.score
+
+    let spec_only = filter_for_reviewer(sorted, .Specialist)
+    assert spec_only.len() == 3
+}
+
+test "correlation analyzer computes lift and scores submission priority" {
+    let analyzer = CorrelationAnalyzer.new()
+    let r1 = ScanRule {
+        rule_id: "R1",
+        name: "Rule R1",
+        category: "SECURITY",
+        review_bucket: .ActionRequired,
+        severity: .High,
+        disposition: .ActionRequired,
+        description: "test",
+        matchers: [],
+    }
+    let r2 = ScanRule {
+        rule_id: "R2",
+        name: "Rule R2",
+        category: "NETWORK",
+        review_bucket: .Info,
+        severity: .Low,
+        disposition: .Info,
+        description: "test",
+        matchers: [],
+    }
+
+    for i in 0..20 {
+        let f_map: Map<str, FindingGroup> = Map.new()
+        f_map.insert("R1", FindingGroup { rule: r1.clone(), count: 1, items: [] })
+        let rep = ScanReport {
+            scan_report_version: "1.1.0",
+            run_id: "run-rej-${i}",
+            created_at: "2026-01-01T00:00:00Z",
+            policy_metadata: PolicyMetadata { ruleset_version: "1.0.0", config_version: "1.0.0" },
+            verdict: .Rejected,
+            verdict_reasons: [],
+            bundle_summary: BundleSummary { file_count: 1, total_bytes: 1, scanned_file_count: 1, skipped_file_count: 0 },
+            findings: move f_map,
+        }
+        analyzer.record_at("rej-${i}", rep, .Rejected, [], "2026-01-01T00:00:00Z")
+    }
+    for i in 0..20 {
+        let f_map: Map<str, FindingGroup> = Map.new()
+        f_map.insert("R2", FindingGroup { rule: r2.clone(), count: 1, items: [] })
+        let rep = ScanReport {
+            scan_report_version: "1.1.0",
+            run_id: "run-app-${i}",
+            created_at: "2026-01-01T00:00:00Z",
+            policy_metadata: PolicyMetadata { ruleset_version: "1.0.0", config_version: "1.0.0" },
+            verdict: .Pass,
+            verdict_reasons: [],
+            bundle_summary: BundleSummary { file_count: 1, total_bytes: 1, scanned_file_count: 1, skipped_file_count: 0 },
+            findings: move f_map,
+        }
+        analyzer.record_at("app-${i}", rep, .Approved, [], "2026-01-01T00:00:00Z")
+    }
+
+    let corr = analyzer.analyze_at("2026-01-02T00:00:00Z")
+    assert corr.submission_count == 40
+    assert corr.rejection_count == 20
+    assert std.f64.abs(corr.baseline_rejection_rate - 0.5) < 0.0001
+    assert corr.top_rejection_predictors.len() == 1
+    assert corr.top_rejection_predictors[0].rule_id == "R1"
+    assert std.f64.abs(corr.top_rejection_predictors[0].lift - 2.0) < 0.0001
+
+    let probe_findings: Map<str, FindingGroup> = Map.new()
+    probe_findings.insert("R1", FindingGroup { rule: r1.clone(), count: 1, items: [] })
+    let probe_rep = ScanReport {
+        scan_report_version: "1.1.0",
+        run_id: "run-x",
+        created_at: "2026-01-02T00:00:00Z",
+        policy_metadata: PolicyMetadata { ruleset_version: "1.0.0", config_version: "1.0.0" },
+        verdict: .Rejected,
+        verdict_reasons: [],
+        bundle_summary: BundleSummary { file_count: 1, total_bytes: 1, scanned_file_count: 1, skipped_file_count: 0 },
+        findings: move probe_findings,
+    }
+    let scored = score_submission_priority(probe_rep, corr)
+    assert scored.priority_score == 90
+    assert scored.risk_level == .Critical
+    assert scored.top_risk_factors.contains("R1")
+}
+
+test "review router routes apps to pablo and balances batches" {
+    let router = ReviewRouter.new(default_reviewers(), default_routing_config())
+    let dec = router.route(SubmissionForRouting { id: "s1", asset_type: .App })
+    assert dec.reviewer_id == "pablo"
+    assert dec.reasons.contains("App specialist")
+    assert dec.confidence > 0.0
+
+    let batch = router.route_batch([
+        SubmissionForRouting { id: "a", asset_type: .App },
+        SubmissionForRouting { id: "b", asset_type: .Template, category: .Some(.Ecommerce) },
+        SubmissionForRouting { id: "c", asset_type: .Template, category: .Some(.Portfolio) },
+    ])
+    assert batch.len() == 3
+    let .Some(a_dec) = batch.get_view("a") else { assert false; return }
+    assert a_dec.reviewer_id == "pablo"
+}
+
+// ============================================================================
+// PROPERTY TESTS (std.Tape)
+// ============================================================================
+
+test "property: empty glob list always matches and separator normalization preserves extension" (seed: u64, mut random: std.Tape) {
+    let _ = seed
+    let path = random.ascii(60)
+    assert matches_any_glob(path, [])
+    let norm = normalize_separators(path)
+    assert get_extension(path) == get_extension(norm)
+}
+
+test "property: get_line_col always produces 1-based coordinates and fnv1a is deterministic" (seed: u64, mut random: std.Tape) {
+    let _ = seed
+    let text = random.ascii(100)
+    let idx = if text.is_empty() { 0 } else { random.pick(text.len()) }
+    let lc = get_line_col(text, idx)
+    assert lc.line >= 1
+    assert lc.col >= 1
+    assert fnv1a_64(text) == fnv1a_64(text)
+}
+
+test "property: priority score always stays in [0, 100]" (seed: u64, mut random: std.Tape) {
+    let _ = seed
+    let days = random.pick(60)
+    let rejs = random.pick(5)
+    let sub = SubmissionContext {
+        submission_id: "prop",
+        asset_type: if random.pick(2) == 0 { .App } else { .Template },
+        creator_tier: .Returning,
+        created_at: "2026-01-01T00:00:00Z",
+        days_in_queue: days,
+        previous_rejections: rejs,
+    }
+    let scored = calculate_priority_score(sub, default_priority_config())
+    assert scored.score <= 100
+}

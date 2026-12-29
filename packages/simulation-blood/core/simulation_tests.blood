@@ -1,0 +1,148 @@
+namespace simulation
+
+test "rng determinism and zero seed fallback" {
+    let r1 = Rng.new(12345)
+    let r2 = Rng.new(12345)
+    for _ in 0..100 {
+        assert r1.next_u64() == r2.next_u64()
+    }
+
+    let z1 = Rng.new(0)
+    let z2 = Rng.new(0xDEADBEEF)
+    assert z1.next_u64() == z2.next_u64()
+}
+
+test "rng seeded wrapping multiplication and random_id formatting" {
+    let r1 = Rng.seeded(0xFFFFFFFFFFFFFFFF, 123456)
+    let r2 = Rng.seeded(0xFFFFFFFFFFFFFFFF, 123456)
+    assert r1.next_u64() == r2.next_u64()
+
+    let r3 = Rng.new(42)
+    let id = r3.random_id("sim")
+    assert id.starts_with("sim-")
+    assert id.len() == 12
+}
+
+test "rng range, f64 bounds, pick, shuffle, and weighted_pick" {
+    let rng = Rng.new(42)
+    for _ in 0..100 {
+        assert rng.next_range(10) < 10
+    }
+    assert rng.next_range(0) == 0
+
+    let rng_f = Rng.new(999)
+    for _ in 0..100 {
+        let f = rng_f.next_f64()
+        assert f >= 0.0 && f < 1.0
+    }
+
+    let rng_i = Rng.new(77)
+    for _ in 0..100 {
+        let v = rng_i.next_range_i64(-2, 3)
+        assert v >= -2 && v < 3
+    }
+    assert rng_i.next_range_i64(5, 5) == 5
+
+    let pool: Vec<str> = ["a", "b", "c", "d"]
+    assert rng_i.pick(pool) is .Some(_)
+    let empty: Vec<str> = []
+    assert rng_i.pick(empty) is .None
+
+    let nums: Vec<u64> = [1, 2, 3, 4, 5, 6]
+    rng_i.shuffle(mut nums)
+    assert nums.len() == 6
+
+    let weights: Vec<(str, u32)> = [("low", 1), ("high", 9)]
+    assert rng_i.weighted_pick(weights) is .Some(_)
+}
+
+test "time_of_day bands and business_progress" {
+    assert TimeOfDay.from_hour(7) == .EarlyMorning
+    assert TimeOfDay.from_hour(10) == .Morning
+    assert TimeOfDay.from_hour(12) == .Midday
+    assert TimeOfDay.from_hour(15) == .Afternoon
+    assert TimeOfDay.from_hour(17) == .LateAfternoon
+    assert TimeOfDay.from_hour(20) == .Evening
+
+    let tod = TimeOfDay.Morning
+    assert std.f64.abs(tod.business_progress(480) - 0.0) < 0.0001
+    assert std.f64.abs(tod.business_progress(780) - 0.5) < 0.0001
+    assert std.f64.abs(tod.business_progress(1080) - 1.0) < 0.0001
+    assert tod.business_progress(300) == 0.0
+    assert tod.business_progress(1200) == 1.0
+}
+
+test "sim_time negative and epoch timestamps match Rust CST truncation" {
+    // Epoch 0ms: UTC 1970-01-01 00:00 -> CST -21600s -> day_secs 64800 (18:00 LateAfternoon)
+    // Rust days_since_epoch = -21600 / 86400 == 0 -> day_of_week = 4
+    let t0 = SimTime.from_timestamp_ms(0)
+    assert t0.time_of_day == .LateAfternoon
+    assert t0.day_of_week == 4
+    assert std.f64.abs(t0.business_progress - 1.0) < 0.0001
+
+    // Negative timestamp: -86400000ms -> -108000s -> days_since_epoch = -1 -> dow = 3
+    let tneg = SimTime.from_timestamp_ms(-86400000)
+    assert tneg.day_of_week == 3
+    assert tneg.time_of_day == .LateAfternoon
+}
+
+test "dental scenario generates deterministic state with time variance" {
+    let sim1 = Simulation.new(12345, "dental")
+    let sim2 = Simulation.new(12345, "dental")
+    let ts: i64 = 1705849200000
+
+    let state1 = sim1.state_at(ts)
+    let state2 = sim2.state_at(ts)
+    assert !state1.items.is_empty()
+    assert !state1.activity_log.is_empty()
+    assert state1.metrics.appointments_total > 0
+    assert state1 == state2
+
+    // 9am vs 5pm
+    let morning = sim1.state_at(1705831200000)
+    let afternoon = sim1.state_at(1705860000000)
+    assert afternoon.metrics.appointments_completed >= morning.metrics.appointments_completed
+}
+
+test "json serialization emits camelCase fields and omits empty metadata" {
+    let state = dental_generate(12345, 1705849200000)
+    let encoded = std.json.encode(state)
+    assert encoded.contains("\"activityLog\"")
+    assert encoded.contains("\"timeOfDay\"")
+    assert encoded.contains("\"simulationTime\"")
+    assert encoded.contains("\"sourceType\"")
+    assert encoded.contains("\"minutesAgo\"")
+    assert encoded.contains("\"waitingRoom\"")
+    assert !encoded.contains("\"metadata\"")
+}
+
+test "property: dental_generate is deterministic and well-ordered" (seed: u64, mut t: std.Tape) {
+    let _ = seed
+    let sim_seed = t.pick_any()
+    let ts_ms = t.int_span(0, 2000000000000)
+    let a = dental_generate(sim_seed, ts_ms)
+    let b = dental_generate(sim_seed, ts_ms)
+    assert a == b
+    assert a.activity_log.len() <= 60
+    assert a.simulation_time == ts_ms
+
+    for i in 1..a.items.len() {
+        assert a.items[i - 1].score >= a.items[i].score
+    }
+    for i in 1..a.activity_log.len() {
+        assert a.activity_log[i - 1].minutes_ago <= a.activity_log[i].minutes_ago
+    }
+}
+
+test "property: rng next_f64 and next_range stay within bounds" (seed: u64, mut t: std.Tape) {
+    let _ = seed
+    let s = t.pick_any()
+    let bound = t.pick(10000) + 1
+    let r = Rng.new(s)
+    for _ in 0..16 {
+        let v = r.next_range(bound)
+        assert v < bound
+        let f = r.next_f64()
+        assert f >= 0.0 && f < 1.0
+    }
+}

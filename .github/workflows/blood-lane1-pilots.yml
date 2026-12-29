@@ -1,0 +1,144 @@
+# Build, check, lint, test, Wasm-validate, and oracle/smoke-verify the remaining ADR Lane 1 Blood pilots (CRE-2971).
+name: Blood Lane 1 Pilots
+
+on:
+  pull_request:
+    paths:
+      - 'packages/simulation-blood/**'
+      - 'packages/ascii-renderer-blood/**'
+      - 'packages/bundle-scanner-blood/**'
+      - 'packages/render-pipeline-blood/**'
+      - 'packages/triad-audit-blood/**'
+      - 'packages/zellij-cockpit-blood/**'
+      - 'packages/exception-flow-blood/**'
+      - '.github/workflows/blood-lane1-pilots.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: blood-lane1-pilots-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BLOOD_VERSION: '0.0.25'
+  # Commit SHA of the v0.0.25 tag of anomalyco/blood. Update together with BLOOD_VERSION.
+  BLOOD_INSTALLER_SHA: 427981f4d5a53da52eaa1f70b75170bd23c2de46
+
+jobs:
+  verify:
+    name: Verify ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            name: darwin-arm64
+          - os: ubuntu-24.04
+            name: linux-x64
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+
+      - name: Install Blood
+        run: |
+          curl --proto '=https' --tlsv1.2 -fsSLo "$RUNNER_TEMP/blood-install.sh" \
+            "https://raw.githubusercontent.com/anomalyco/blood/${BLOOD_INSTALLER_SHA}/tools/install/install.sh"
+          sh "$RUNNER_TEMP/blood-install.sh" --version "$BLOOD_VERSION"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Check, lint, and test all 7 Lane 1 Blood packages
+        run: |
+          blood --version
+          for pkg in \
+            simulation-blood \
+            ascii-renderer-blood \
+            bundle-scanner-blood \
+            render-pipeline-blood \
+            triad-audit-blood \
+            zellij-cockpit-blood \
+            exception-flow-blood; do
+            echo "=== $pkg ==="
+            (cd "packages/$pkg" && blood check && blood lint && blood test)
+          done
+
+      - name: Release builds, Wasm validation, and oracle/smoke verification
+        run: |
+          OUT="$RUNNER_TEMP/blood-lane1"
+          mkdir -p "$OUT"
+
+          # 1. simulation-blood (native + wasm32 + Rust differential oracle)
+          (
+            cd packages/simulation-blood
+            blood build simulation_cli.main --release -o "$OUT/simulation-blood"
+            blood build simulation_wasm --release --target wasm32-unknown-unknown --emit cdylib -o "$OUT/simulation.wasm"
+            ls -lh "$OUT/simulation-blood" "$OUT/simulation.wasm"
+            BLOOD_BIN="$(command -v blood)" node tools/compare-oracle.mjs
+          )
+
+          # 2. ascii-renderer-blood (native + wasm32 + WebAssembly.validate + CLI smoke)
+          (
+            cd packages/ascii-renderer-blood
+            blood build ascii_renderer_cli.main --release -o "$OUT/ascii-renderer-blood"
+            blood build ascii_renderer_wasm --release --target wasm32-unknown-unknown --emit cdylib -o "$OUT/ascii-renderer.wasm"
+            ls -lh "$OUT/ascii-renderer-blood" "$OUT/ascii-renderer.wasm"
+            "$OUT/ascii-renderer-blood" version
+            "$OUT/ascii-renderer-blood" scene sphere --width 64 --height 48 >/dev/null
+            node -e "import('node:fs').then(fs => { if (!WebAssembly.validate(fs.readFileSync(process.argv[1]))) process.exit(1); })" "$OUT/ascii-renderer.wasm"
+          )
+
+          # 3. bundle-scanner-blood (native + wasm32 + WebAssembly.validate + CLI smoke)
+          (
+            cd packages/bundle-scanner-blood
+            blood build bundle_scanner_cli.main --release -o "$OUT/bundle-scanner-blood"
+            blood build bundle_scanner_wasm --target wasm32-unknown-unknown --emit cdylib -o "$OUT/bundle-scanner.wasm"
+            ls -lh "$OUT/bundle-scanner-blood" "$OUT/bundle-scanner.wasm"
+            "$OUT/bundle-scanner-blood" version
+            "$OUT/bundle-scanner-blood" ruleset --json >/dev/null
+            node -e "import('node:fs').then(fs => { if (!WebAssembly.validate(fs.readFileSync(process.argv[1]))) process.exit(1); })" "$OUT/bundle-scanner.wasm"
+          )
+
+          # 4. render-pipeline-blood (native + wasm32 + WebAssembly.validate + CLI smoke)
+          (
+            cd packages/render-pipeline-blood
+            blood build render_pipeline_cli.main --release -o "$OUT/render-pipeline-blood"
+            blood build render_pipeline_wasm --target wasm32-unknown-unknown --emit cdylib -o "$OUT/render-pipeline.wasm"
+            ls -lh "$OUT/render-pipeline-blood" "$OUT/render-pipeline.wasm"
+            "$OUT/render-pipeline-blood" version
+            "$OUT/render-pipeline-blood" massing-glb "$OUT/threshold.glb" >/dev/null
+            "$OUT/render-pipeline-blood" inspect-glb "$OUT/threshold.glb" >/dev/null
+            node -e "import('node:fs').then(fs => { if (!WebAssembly.validate(fs.readFileSync(process.argv[1]))) process.exit(1); })" "$OUT/render-pipeline.wasm"
+          )
+
+          # 5. triad-audit-blood (native + full oracle including live MCP stdio)
+          (
+            cd packages/triad-audit-blood
+            blood build --release -o "$OUT/triad-audit-blood"
+            ls -lh "$OUT/triad-audit-blood"
+            BLOOD_BIN="$OUT/triad-audit-blood" node tools/compare-oracle.mjs
+          )
+
+          # 6. zellij-cockpit-blood (native + Rust source/render parity oracle)
+          (
+            cd packages/zellij-cockpit-blood
+            blood build --release -o "$OUT/zellij-cockpit-blood"
+            ls -lh "$OUT/zellij-cockpit-blood"
+            BLOOD_BIN="$OUT/zellij-cockpit-blood" node tools/compare-oracle.mjs
+          )
+
+          # 7. exception-flow-blood (native + flow.ts verbatim parity oracle)
+          (
+            cd packages/exception-flow-blood
+            blood build --release -o "$OUT/exception-flow-blood"
+            ls -lh "$OUT/exception-flow-blood"
+            BLOOD_BIN="$OUT/exception-flow-blood" node tools/compare-oracle.mjs
+          )

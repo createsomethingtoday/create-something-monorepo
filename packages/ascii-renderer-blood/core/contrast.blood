@@ -1,0 +1,108 @@
+namespace ascii_renderer
+
+/// Apply global contrast enhancement to a 6D shape vector.
+/// Normalizes by max component, raises to `exponent`, and denormalizes.
+pub fn apply_global_contrast(vector: ShapeVector, exponent: f64) -> ShapeVector {
+    if exponent <= 1.0 { return vector }
+
+    let max_val: f64 = vector.v[0]
+    for i in 1..6 {
+        if vector.v[i] > max_val {
+            max_val = vector.v[i]
+        }
+    }
+    if max_val == 0.0 { return vector }
+
+    let out: [f64; 6] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    for i in 0..6 {
+        let normalized = vector.v[i] / max_val
+        let enhanced = std.f64.pow(normalized, exponent)
+        out[i] = enhanced * max_val
+    }
+    ShapeVector { v: out }
+}
+
+/// Apply directional contrast enhancement using the 10D external sampling vector.
+pub fn apply_directional_contrast(
+    internal: ShapeVector,
+    external: ExternalVector,
+    exponent: f64,
+) -> ShapeVector {
+    if exponent <= 1.0 { return internal }
+
+    let out: [f64; 6] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    for i in 0..6 {
+        let value = internal.v[i]
+        let max_ext = value
+        let group = external_affecting_indices(i)
+        for j in 0..group.count {
+            let ext_val = external.v[group.indices[j]]
+            if ext_val > max_ext {
+                max_ext = ext_val
+            }
+        }
+
+        if max_ext == 0.0 {
+            out[i] = value
+        } else {
+            let normalized = value / max_ext
+            let enhanced = std.f64.pow(normalized, exponent)
+            out[i] = enhanced * max_ext
+        }
+    }
+    ShapeVector { v: out }
+}
+
+/// Apply directional contrast (if external samples provided) followed by global contrast.
+pub fn apply_contrast(
+    internal: ShapeVector,
+    external: Option<ExternalVector>,
+    global_exponent: f64,
+    directional_exponent: f64,
+) -> ShapeVector {
+    let result = internal
+
+    if external is .Some(ext) {
+        if directional_exponent > 1.0 {
+            result = apply_directional_contrast(result, ext, directional_exponent)
+        }
+    }
+
+    if global_exponent > 1.0 {
+        result = apply_global_contrast(result, global_exponent)
+    }
+
+    result
+}
+
+/// Apply variance-adaptive global contrast enhancement.
+pub fn apply_adaptive_contrast(
+    vector: ShapeVector,
+    base_exponent: f64,
+    adaptive_factor: f64,
+) -> ShapeVector {
+    if base_exponent <= 1.0 || adaptive_factor == 0.0 {
+        return apply_global_contrast(vector, base_exponent)
+    }
+
+    let sum: f64 = 0.0
+    for i in 0..6 {
+        sum += vector.v[i]
+    }
+    let mean = sum / 6.0
+
+    let var_sum: f64 = 0.0
+    for i in 0..6 {
+        let d = vector.v[i] - mean
+        var_sum += d * d
+    }
+    let variance = var_sum / 6.0
+
+    let ratio = variance / 0.25
+    let normalized_variance = if ratio < 1.0 { ratio } else { 1.0 }
+    let adaptive_multiplier =
+        1.0 - adaptive_factor + adaptive_factor * std.f64.sin(normalized_variance * std.f64.PI)
+    let effective_exponent = 1.0 + (base_exponent - 1.0) * adaptive_multiplier
+
+    apply_global_contrast(vector, effective_exponent)
+}

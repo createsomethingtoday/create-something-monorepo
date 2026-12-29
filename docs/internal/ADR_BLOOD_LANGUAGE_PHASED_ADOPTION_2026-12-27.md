@@ -44,13 +44,15 @@ Audit of `origin/main` (`18b7a6cc4`) confirms these four packages are superseded
 
 Zero production crypto/TLS/Cloudflare-Worker-runtime exposure. Shadow-pilot alongside the existing package with an automated CI matrix; archive the legacy package only after passing the Phase 1 Archival Gate.
 
-- **Already Merged on `origin/main`:** `packages/ground/blood/`, `packages/agency/src/lib/visual/blood/`, `packages/database-layer/blood/`.
-- **Added in This Track:** `packages/verified-triad-blood` (+ `.github/workflows/verified-triad-blood.yml`) — Blood `v0.0.25` parity port of `packages/verified-triad-zig` with compile-time capability restriction (`caps: [.Fs, .Env, .Stdio, .Clock]`), deterministic FNV-1a digests (zero unaudited crypto), `MemFs`/`Clock.Fixed` tests, and property tests.
-- **Next Phase 1 Candidates:**
-  - `simulation` (Rust → Blood + `std.tasks.Tasks.Deterministic`)
-  - `exception-flow-video`, `app-system-flow-video`, `motion-studio` (Remotion → `anomalyco/bloodshot`)
-  - `render-pipeline`, `ascii-renderer`, `bundle-scanner-core` (TS → Blood native + `wasm32`)
-  - `triad-audit`, `zellij-cockpit` (TS/Rust CLI → Blood CLI/TUI)
+- **Already Merged on `origin/main`:** `packages/ground/blood/`, `packages/agency/src/lib/visual/blood/`, `packages/database-layer/blood/`, `packages/verified-triad-blood/` (+ `.github/workflows/verified-triad-blood.yml`, CRE-2897 / PR #2626).
+- **Completed Lane 1 Pilots (CRE-2971, `.github/workflows/blood-lane1-pilots.yml`):** All remaining Lane 1 pure-compute, CLI, verification, and scene-timeline candidates have landed as Blood `v0.0.25` shadow/parity pilots (zero external deps, zero unaudited crypto/TLS, minimal compile-time `caps`, `blood lint` = 0 findings):
+  - `packages/simulation-blood` (Rust `simulation` → Blood native CLI 327 KB + `wasm32` cdylib 151 KB, 57% smaller than Rust's 351 KB Wasm; 9 tests incl. 2 `std.Tape` property tests; 10/10 Rust == Blood CLI == Blood Wasm oracle parity with 0 diffs).
+  - `packages/ascii-renderer-blood` (TS `ascii-renderer` → Blood native CLI 279 KB + `wasm32` cdylib 73 KB; 9 tests incl. 3 property tests; 10/10 TS == Blood CLI == Blood Wasm character-exact oracle parity with 0 diffs).
+  - `packages/bundle-scanner-blood` (TS `bundle-scanner-core` → Blood native CLI 974 KB + `wasm32` cdylib 747 KB / 510 KB `--opt z` with pure-Blood linear-time Pike VM regex engine, all 18 rules / 36 matchers, glob, inventory, source-map v3, report/email, priority/correlation/routing; 25 tests; 27/27 oracle checks with 0 diffs; ZIP decompression and `@google/genai` HTTPS helper remain out of Phase 1 scope).
+  - `packages/render-pipeline-blood` (TS `render-pipeline` → Blood native CLI 748 KB + `wasm32` cdylib 563 KB / 248 KB `--opt z` covering floor-plan & section SVG, render contract/receipts, glTF 2.0 binary GLB inspector & massing builder, and ControlNet presets; 21 tests; 66/66 TS/CLI/Wasm oracle checks with 0 diffs including byte-for-byte identical SVGs and 7,856-byte GLB; `resvg`/`sharp` PNG rasterization, Three.js host, and disabled Replicate wrappers remain outside this kernel).
+  - `packages/triad-audit-blood` (TS `triad-audit` → Blood native CLI + JSON-RPC 2.0 MCP stdio server 635 KB covering DRY/Rams/Heidegger collectors, JSON/Markdown reporters, and rule generator; 9 tests; 27/27 oracle & live MCP checks with 0 diffs).
+  - `packages/zellij-cockpit-blood` (Rust `zellij-cockpit` → Blood native core/renderer 344 KB; 8 tests; 17/17 oracle checks matching all 5 terminal states, atomic cache persistence, and control-char stripping; **WASI ABI Gate:** `packages/zellij-cockpit` remains the deployed Zellij 0.44 plugin until a Blood `zellij-tile = "=0.44.0"` protobuf WASI host binding exists).
+  - `packages/exception-flow-blood` (TS/Remotion `exception-flow-video` → Blood native timeline, 1920x1080 Canon SVG frame renderer & `bloodshot.storyboard.v1` exporter 425 KB; 6 tests covering all 2,190 frames; 37/37 verbatim `flow.ts` parity checks with 0 diffs; **Media Gate:** `packages/app-system-flow-video` is absent on `origin/main`, and GPU MP4 encoding for `exception-flow-video` and `motion-studio` awaits `anomalyco/bloodshot` pipeline integration).
 
 ### Lane 2 — Phase 2 Candidates (Defer Until Blood Pre-1.0 Churn Settles)
 

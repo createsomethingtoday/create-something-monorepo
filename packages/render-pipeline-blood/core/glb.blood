@@ -1,0 +1,977 @@
+namespace render_pipeline_core
+
+pub const GLB_MAGIC: u32 = 0x46546c67
+pub const GLB_VERSION: u32 = 2
+pub const GLB_JSON_CHUNK_TYPE: u32 = 0x4e4f534a
+pub const GLB_BIN_CHUNK_TYPE: u32 = 0x004e4942
+pub const METERS_PER_FOOT: f64 = 0.3048
+pub const VERTICAL_MASSING_HEIGHT_IN: u64 = 108
+pub const FACADE_STUDY_EPSILON: f64 = 1.0e-6
+
+@derive(std.Eq, std.Show)
+pub struct GlbCounts {
+    pub scenes: u64,
+    pub nodes: u64,
+    pub meshes: u64,
+    pub primitives: u64,
+    pub vertices: u64,
+    pub triangles: u64,
+    pub materials: u64,
+    pub textures: u64,
+    pub images: u64,
+    pub animations: u64,
+}
+
+/// Binary glTF 2.0 inspection report (`inspectGlb` parity).
+/// Uses deterministic FNV-1a-64 structural digest (zero unaudited Blood crypto per ADR).
+@derive(std.Eq, std.Show)
+pub struct GlbInspection {
+    pub structural_digest: str,
+    pub digest_algorithm: str,
+    pub byte_length: u64,
+    pub generator: Option<str>,
+    pub counts: GlbCounts,
+    pub embedded_image_bytes: u64,
+    pub recommendations: Vec<str>,
+}
+
+priv fn count_json_array_len(obj: std.json.Cursor, key: str) -> u64 fails { RenderError } {
+    let field_opt = obj.opt_field(key) catch {
+        std.json.Bad { .. } => fail render_err("GLB JSON invalid '$key'")
+    }
+    let .Some(arr) = field_opt else { return 0 }
+    let cur = arr
+    let count: u64 = 0
+    while (cur.next_elem() catch { std.json.Bad { .. } => fail render_err("GLB JSON invalid array '$key'") }) is .Some(_) {
+        count += 1
+    }
+    count
+}
+
+priv fn lookup_u64(xs: Vec<u64>, idx: u64) -> u64 {
+    if idx < xs.len() { xs[idx] } else { 0 }
+}
+
+/// Parse and inspect a binary glTF 2.0 (`.glb`) payload matching `inspectGlb`.
+pub fn inspect_glb_bytes(data: [u8]) -> GlbInspection fails { RenderError } {
+    if data.len() < 20 || std.bytes.load_u32_le(data, 0) != GLB_MAGIC {
+        fail render_err("Input is not a valid binary glTF file")
+    }
+    if std.bytes.load_u32_le(data, 4) != GLB_VERSION {
+        fail render_err("Only glTF 2.0 is supported")
+    }
+    if std.bytes.load_u32_le(data, 8).to_u64() != data.len() {
+        fail render_err("GLB header length does not match file length")
+    }
+
+    let json_len = std.bytes.load_u32_le(data, 12).to_u64()
+    let json_type = std.bytes.load_u32_le(data, 16)
+    if json_type != GLB_JSON_CHUNK_TYPE || 20 + json_len > data.len() {
+        fail render_err("GLB JSON chunk is missing or malformed")
+    }
+
+    let json_bytes = std.bytes.trim_ascii_end(data[20..(20 + json_len)])
+    std.bytes.validate_utf8(json_bytes) catch {
+        std.Malformed { .. } => fail render_err("GLB JSON chunk is not valid UTF-8")
+    }
+    let doc = std.json.Cursor.new(json_bytes)
+
+    // Verify top-level JSON is an object.
+    let doc_kind = doc.kind() catch {
+        std.json.Bad { .. } => fail render_err("GLB JSON chunk is malformed")
+    }
+    if !(doc_kind is .Object) {
+        fail render_err("GLB JSON chunk must be a JSON object")
+    }
+
+    // asset.generator
+    let generator: Option<str> = .None
+    let asset_opt = doc.opt_field("asset") catch {
+        std.json.Bad { .. } => fail render_err("GLB JSON invalid 'asset'")
+    }
+    if asset_opt is .Some(ac) {
+        let gen_opt = ac.opt_str("generator") catch {
+            std.json.Bad { .. } => fail render_err("GLB JSON invalid 'asset.generator'")
+        }
+        if gen_opt is .Some(g) {
+            let trimmed = g.trim()
+            if !trimmed.is_empty() {
+                generator = .Some(move trimmed)
+            }
+        }
+    }
+
+    let scenes = count_json_array_len(doc, "scenes")?
+    let nodes = count_json_array_len(doc, "nodes")?
+    let materials = count_json_array_len(doc, "materials")?
+    let textures = count_json_array_len(doc, "textures")?
+    let animations = count_json_array_len(doc, "animations")?
+
+    // accessors -> count table
+    let accessor_counts: Vec<u64> = []
+    let acc_opt = doc.opt_field("accessors") catch {
+        std.json.Bad { .. } => fail render_err("GLB JSON invalid 'accessors'")
+    }
+    if acc_opt is .Some(arr) {
+        let cur = arr
+        while (cur.next_elem() catch { std.json.Bad { .. } => fail render_err("GLB JSON invalid accessor") }) is .Some(item) {
+            let cnt = (item.opt_u64("count") catch {
+                std.json.Bad { .. } => fail render_err("GLB JSON invalid accessor.count")
+            }) ?? 0
+            accessor_counts.push(cnt)
+        }
+    }
+
+    // bufferViews -> byteLength table
+    let bv_lengths: Vec<u64> = []
+    let bv_opt = doc.opt_field("bufferViews") catch {
+        std.json.Bad { .. } => fail render_err("GLB JSON invalid 'bufferViews'")
+    }
+    if bv_opt is .Some(arr) {
+        let cur = arr
+        while (cur.next_elem() catch { std.json.Bad { .. } => fail render_err("GLB JSON invalid bufferView") }) is .Some(item) {
+            let bl = (item.opt_u64("byteLength") catch {
+                std.json.Bad { .. } => fail render_err("GLB JSON invalid bufferView.byteLength")
+            }) ?? 0
+            bv_lengths.push(bl)
+        }
+    }
+
+    // meshes -> primitives, vertices, triangles
+    let meshes: u64 = 0
+    let primitives: u64 = 0
+    let vertices: u64 = 0
+    let triangles: u64 = 0
+    let meshes_opt = doc.opt_field("meshes") catch {
+        std.json.Bad { .. } => fail render_err("GLB JSON invalid 'meshes'")
+    }
+    if meshes_opt is .Some(arr) {
+        let mc = arr
+        while (mc.next_elem() catch { std.json.Bad { .. } => fail render_err("GLB JSON invalid mesh") }) is .Some(mesh) {
+            meshes += 1
+            let prims_opt = mesh.opt_field("primitives") catch {
+                std.json.Bad { .. } => fail render_err("GLB JSON invalid mesh.primitives")
+            }
+            if prims_opt is .Some(parr) {
+                let pc = parr
+                while (pc.next_elem() catch { std.json.Bad { .. } => fail render_err("GLB JSON invalid primitive") }) is .Some(prim) {
+                    primitives += 1
+                    let pos_count: u64 = 0
+                    let attrs_opt = prim.opt_field("attributes") catch {
+                        std.json.Bad { .. } => fail render_err("GLB JSON invalid primitive.attributes")
+                    }
+                    if attrs_opt is .Some(ac) {
+                        let pos_idx_opt = ac.opt_u64("POSITION") catch {
+                            std.json.Bad { .. } => fail render_err("GLB JSON invalid POSITION")
+                        }
+                        if pos_idx_opt is .Some(pi) {
+                            pos_count = lookup_u64(accessor_counts, pi)
+                        }
+                    }
+                    vertices += pos_count
+
+                    let idx_opt = prim.opt_u64("indices") catch {
+                        std.json.Bad { .. } => fail render_err("GLB JSON invalid primitive.indices")
+                    }
+                    let elem_count = match idx_opt {
+                        .None => pos_count
+                        .Some(ii) => lookup_u64(accessor_counts, ii)
+                    }
+                    let mode = (prim.opt_u64("mode") catch {
+                        std.json.Bad { .. } => fail render_err("GLB JSON invalid primitive.mode")
+                    }) ?? 4
+                    if mode == 4 {
+                        triangles += elem_count / 3
+                    } else if mode == 5 || mode == 6 {
+                        if elem_count > 2 {
+                            triangles += elem_count - 2
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // images -> count and embeddedImageBytes
+    let images: u64 = 0
+    let embedded_image_bytes: u64 = 0
+    let imgs_opt = doc.opt_field("images") catch {
+        std.json.Bad { .. } => fail render_err("GLB JSON invalid 'images'")
+    }
+    if imgs_opt is .Some(arr) {
+        let ic = arr
+        while (ic.next_elem() catch { std.json.Bad { .. } => fail render_err("GLB JSON invalid image") }) is .Some(img) {
+            images += 1
+            let bv_idx_opt = img.opt_u64("bufferView") catch {
+                std.json.Bad { .. } => fail render_err("GLB JSON invalid image.bufferView")
+            }
+            if bv_idx_opt is .Some(bvi) {
+                embedded_image_bytes += lookup_u64(bv_lengths, bvi)
+            }
+        }
+    }
+
+    let recommendations: Vec<str> = []
+    if data.len() > 24000000 {
+        recommendations.push("Create a compressed runtime derivative before public delivery.")
+    }
+    if textures > 12 {
+        recommendations.push("Transcode color and material textures to KTX2 or WebP with mipmaps.")
+    }
+    if triangles > 100000 {
+        recommendations.push("Measure meshopt compression and add a compact-device LOD.")
+    }
+    if recommendations.is_empty() {
+        recommendations.push("Source is within the initial local runtime envelope.")
+    }
+
+    GlbInspection {
+        structural_digest: structural_digest_bytes(data),
+        digest_algorithm: "fnv1a-64",
+        byte_length: data.len(),
+        generator: move generator,
+        counts: GlbCounts {
+            scenes,
+            nodes,
+            meshes,
+            primitives,
+            vertices,
+            triangles,
+            materials,
+            textures,
+            images,
+            animations,
+        },
+        embedded_image_bytes,
+        recommendations: move recommendations,
+    }
+}
+
+/// Serialize `GlbInspection` to JSON.
+pub fn serialize_glb_inspection(ins: GlbInspection) -> str {
+    let out = std.bytes.Bytes.with_capacity(512)
+    out.push_str("{\"structuralDigest\":")
+    push_json_str(mut out, ins.structural_digest)
+    out.push_str(",\"digestAlgorithm\":")
+    push_json_str(mut out, ins.digest_algorithm)
+    out.push_str(",\"byteLength\":")
+    out.push_u64(ins.byte_length)
+    out.push_str(",\"generator\":")
+    match ins.generator {
+        .None => out.push_str("null")
+        .Some(g) => push_json_str(mut out, g)
+    }
+    out.push_str(",\"counts\":{\"scenes\":")
+    out.push_u64(ins.counts.scenes)
+    out.push_str(",\"nodes\":")
+    out.push_u64(ins.counts.nodes)
+    out.push_str(",\"meshes\":")
+    out.push_u64(ins.counts.meshes)
+    out.push_str(",\"primitives\":")
+    out.push_u64(ins.counts.primitives)
+    out.push_str(",\"vertices\":")
+    out.push_u64(ins.counts.vertices)
+    out.push_str(",\"triangles\":")
+    out.push_u64(ins.counts.triangles)
+    out.push_str(",\"materials\":")
+    out.push_u64(ins.counts.materials)
+    out.push_str(",\"textures\":")
+    out.push_u64(ins.counts.textures)
+    out.push_str(",\"images\":")
+    out.push_u64(ins.counts.images)
+    out.push_str(",\"animations\":")
+    out.push_u64(ins.counts.animations)
+    out.push_str("},\"embeddedImageBytes\":")
+    out.push_u64(ins.embedded_image_bytes)
+    out.push_str(",\"recommendations\":[")
+    for i in 0..ins.recommendations.len() {
+        if i > 0 { out.push_byte(',') }
+        push_json_str(mut out, ins.recommendations[i])
+    }
+    out.push_str("]}")
+    out.to_str() ?? ""
+}
+
+// ---------------------------------------------------------------------------
+// Deterministic Threshold Dwelling Massing GLB 2.0 Exporter
+// Exact parity with `src/threshold-dwelling-massing-glb.ts` & Canon assembly schedule.
+// ---------------------------------------------------------------------------
+
+@derive(std.Eq, std.Show)
+pub struct CodifiedMaterial {
+    pub id: str,
+    pub name: str,
+    pub palette_source_name: str,
+    pub visual_color: str,
+    pub selection_status: str,
+}
+
+@derive(std.Eq, std.Show)
+pub struct MassingGlbReceipt {
+    pub canonical_plan_name: str,
+    pub assembly_schedule_id: str,
+    pub material_binding_status: str,
+    pub rendered_material_ids: Vec<str>,
+    pub horizontal_width_in: f64,
+    pub horizontal_depth_in: f64,
+    pub vertical_massing_height_in: u64,
+    pub vertical_status: str,
+    pub construction_ready: bool,
+}
+
+pub struct MassingGlbResult {
+    pub glb: Vec<u8>,
+    pub receipt: MassingGlbReceipt,
+}
+
+priv struct PrimitiveGeometry {
+    name: str,
+    material_id: str,
+    positions: Vec<f64>,
+    indices: Vec<u16>,
+}
+
+@derive(std.Copy)
+priv struct GltfBufferView {
+    byte_offset: u64,
+    byte_length: u64,
+    target: u32,
+}
+
+priv struct GltfAccessor {
+    buffer_view: u64,
+    component_type: u32,
+    count: u64,
+    is_vec3: bool,
+    min0: f64,
+    min1: f64,
+    min2: f64,
+    max0: f64,
+    max1: f64,
+    max2: f64,
+}
+
+priv struct GltfMeshEntry {
+    name: str,
+    pos_accessor: u64,
+    idx_accessor: u64,
+    material_index: u64,
+}
+
+@derive(std.Copy)
+priv struct StudySpan {
+    start_x_in: f64,
+    start_y_in: f64,
+    end_x_in: f64,
+    end_y_in: f64,
+}
+
+@derive(std.Copy)
+priv struct StudyInterval {
+    start: f64,
+    end: f64,
+}
+
+priv struct WallStudySegment {
+    x1: f64,
+    y1: f64,
+    x2: f64,
+    y2: f64,
+    material_id: str,
+}
+
+priv fn resolve_codified_material(id: str) -> CodifiedMaterial fails { RenderError } {
+    if id == "M-INT-002" {
+        return CodifiedMaterial {
+            id: "M-INT-002",
+            name: "Large-Format Porcelain",
+            palette_source_name: "Large-Format Porcelain",
+            visual_color: "#d8d5cf",
+            selection_status: "role-codified-product-unselected",
+        }
+    }
+    if id == "M-INT-001" {
+        return CodifiedMaterial {
+            id: "M-INT-001",
+            name: "Polished Concrete",
+            palette_source_name: "Polished Concrete",
+            visual_color: "#9a9590",
+            selection_status: "role-codified-product-unselected",
+        }
+    }
+    if id == "M-ENV-002" {
+        return CodifiedMaterial {
+            id: "M-ENV-002",
+            name: "Architectural Concrete",
+            palette_source_name: "Architectural Concrete",
+            visual_color: "#aaa79f",
+            selection_status: "role-codified-product-unselected",
+        }
+    }
+    if id == "M-ENV-001" {
+        return CodifiedMaterial {
+            id: "M-ENV-001",
+            name: "Low-E Insulated Glass",
+            palette_source_name: "Low-E Insulated Glass",
+            visual_color: "#a8c7d1",
+            selection_status: "role-codified-product-unselected",
+        }
+    }
+    fail render_err("Threshold Dwelling massing references missing material $id.")
+}
+
+priv fn plan_zone_material_id(zone_id: str) -> str {
+    if zone_id == "zone-laundry" || zone_id == "zone-guest-bath" {
+        "M-INT-002"
+    } else {
+        "M-INT-001"
+    }
+}
+
+priv fn facade_study_span_for_wall(wall_id: str) -> Option<StudySpan> {
+    if wall_id == "wall-exterior-north" {
+        return .Some(StudySpan { start_x_in: 144.0, start_y_in: 0.0, end_x_in: 660.0, end_y_in: 0.0 })
+    }
+    if wall_id == "wall-exterior-east" {
+        return .Some(StudySpan { start_x_in: 780.0, start_y_in: 210.0, end_x_in: 780.0, end_y_in: 390.0 })
+    }
+    if wall_id == "wall-exterior-south" {
+        return .Some(StudySpan { start_x_in: 528.0, start_y_in: 504.0, end_x_in: 204.0, end_y_in: 504.0 })
+    }
+    if wall_id == "wall-exterior-west" {
+        return .Some(StudySpan { start_x_in: 0.0, start_y_in: 264.0, end_x_in: 0.0, end_y_in: 144.0 })
+    }
+    .None
+}
+
+priv fn project_point_onto_wall(wall: Wall, x_in: f64, y_in: f64) -> Option<f64> {
+    let dx = wall.x2 - wall.x1
+    let dy = wall.y2 - wall.y1
+    let len_sq = dx * dx + dy * dy
+    if len_sq <= FACADE_STUDY_EPSILON { return .None }
+
+    let px = x_in / 12.0
+    let py = y_in / 12.0
+    let cross = (px - wall.x1) * dy - (py - wall.y1) * dx
+    if std.f64.abs(cross) > FACADE_STUDY_EPSILON { return .None }
+
+    .Some(((px - wall.x1) * dx + (py - wall.y1) * dy) / len_sq)
+}
+
+priv fn clamp_unit(v: f64) -> f64 {
+    if v < 0.0 { 0.0 } else if v > 1.0 { 1.0 } else { v }
+}
+
+priv fn split_exterior_wall_for_study(wall: Wall) -> Vec<WallStudySegment> {
+    let fallback_mat = "M-ENV-002"
+    if !wall.exterior {
+        return [WallStudySegment { x1: wall.x1, y1: wall.y1, x2: wall.x2, y2: wall.y2, material_id: fallback_mat }]
+    }
+    let .Some(wid) = wall.id else {
+        return [WallStudySegment { x1: wall.x1, y1: wall.y1, x2: wall.x2, y2: wall.y2, material_id: fallback_mat }]
+    }
+    let .Some(span) = facade_study_span_for_wall(wid) else {
+        return [WallStudySegment { x1: wall.x1, y1: wall.y1, x2: wall.x2, y2: wall.y2, material_id: fallback_mat }]
+    }
+
+    let intervals: Vec<StudyInterval> = []
+    if project_point_onto_wall(wall, span.start_x_in, span.start_y_in) is .Some(st) {
+        if project_point_onto_wall(wall, span.end_x_in, span.end_y_in) is .Some(et) {
+            let lo = clamp_unit(if st < et { st } else { et })
+            let hi = clamp_unit(if st > et { st } else { et })
+            if hi - lo > FACADE_STUDY_EPSILON {
+                intervals.push(StudyInterval { start: lo, end: hi })
+            }
+        }
+    }
+
+    let breaks: Vec<f64> = [0.0, 1.0]
+    for iv in intervals {
+        if !breaks.contains(iv.start) { breaks.push(iv.start) }
+        if !breaks.contains(iv.end) { breaks.push(iv.end) }
+    }
+    std.slice.sort_f64(mut breaks.slice_mut(0, breaks.len()))
+
+    let out: Vec<WallStudySegment> = []
+    for i in 0..(breaks.len() - 1) {
+        let s = breaks[i]
+        let e = breaks[i + 1]
+        if e - s <= FACADE_STUDY_EPSILON { continue }
+        let mid = (s + e) / 2.0
+        let is_glazing = for iv in intervals {
+            if mid > iv.start - FACADE_STUDY_EPSILON && mid < iv.end + FACADE_STUDY_EPSILON {
+                break true
+            }
+        } else {
+            false
+        }
+        let sx = wall.x1 + (wall.x2 - wall.x1) * s
+        let sy = wall.y1 + (wall.y2 - wall.y1) * s
+        let ex = wall.x1 + (wall.x2 - wall.x1) * e
+        let ey = wall.y1 + (wall.y2 - wall.y1) * e
+        out.push(WallStudySegment {
+            x1: sx,
+            y1: sy,
+            x2: ex,
+            y2: ey,
+            material_id: if is_glazing { "M-ENV-001" } else { fallback_mat.clone() },
+        })
+    }
+    out
+}
+
+priv fn find_or_create_group(
+    mut groups: Vec<PrimitiveGeometry>,
+    prefix: str,
+    mat: CodifiedMaterial,
+) -> u64 {
+    for i in 0..groups.len() {
+        if groups[i].material_id == mat.id {
+            return i
+        }
+    }
+    let idx = groups.len()
+    groups.push(PrimitiveGeometry {
+        name: "$prefix · ${mat.id} · ${mat.name}",
+        material_id: mat.id.clone(),
+        positions: [],
+        indices: [],
+    })
+    idx
+}
+
+priv fn append_quad(
+    mut g: PrimitiveGeometry,
+    x0: f64, y0: f64, z0: f64,
+    x1: f64, y1: f64, z1: f64,
+    x2: f64, y2: f64, z2: f64,
+    x3: f64, y3: f64, z3: f64,
+) {
+    let base = (g.positions.len() / 3).to_u16()
+    g.positions.push(x0)
+    g.positions.push(y0)
+    g.positions.push(z0)
+    g.positions.push(x1)
+    g.positions.push(y1)
+    g.positions.push(z1)
+    g.positions.push(x2)
+    g.positions.push(y2)
+    g.positions.push(z2)
+    g.positions.push(x3)
+    g.positions.push(y3)
+    g.positions.push(z3)
+
+    g.indices.push(base)
+    g.indices.push(base + 1)
+    g.indices.push(base + 2)
+    g.indices.push(base)
+    g.indices.push(base + 2)
+    g.indices.push(base + 3)
+}
+
+priv fn bin_pad_4(mut bin: std.bytes.Bytes, fill: u8) {
+    let rem = bin.len() % 4
+    if rem != 0 {
+        let pad = 4 - rem
+        for _ in 0..pad {
+            bin.push_byte(fill)
+        }
+    }
+}
+
+priv fn hex_to_color_factor(hex: str) -> (f64, f64, f64) fails { RenderError } {
+    let offset: u64 = if hex.starts_with("#") { 1 } else { 0 }
+    if hex.len() != offset + 6 {
+        fail render_err("Threshold Dwelling material has an invalid visual color: $hex")
+    }
+    let r = parse_hex_byte(hex.byte(offset), hex.byte(offset + 1))?
+    let g = parse_hex_byte(hex.byte(offset + 2), hex.byte(offset + 3))?
+    let b = parse_hex_byte(hex.byte(offset + 4), hex.byte(offset + 5))?
+    (r.to_f64() / 255.0, g.to_f64() / 255.0, b.to_f64() / 255.0)
+}
+
+priv fn push_receipt_json(mut out: std.bytes.Bytes, r: MassingGlbReceipt) {
+    out.push_str("{\"canonicalPlanName\":")
+    push_json_str(mut out, r.canonical_plan_name)
+    out.push_str(",\"assemblyScheduleId\":")
+    push_json_str(mut out, r.assembly_schedule_id)
+    out.push_str(",\"materialBindingStatus\":")
+    push_json_str(mut out, r.material_binding_status)
+    out.push_str(",\"renderedMaterialIds\":[")
+    for i in 0..r.rendered_material_ids.len() {
+        if i > 0 { out.push_byte(',') }
+        push_json_str(mut out, r.rendered_material_ids[i])
+    }
+    out.push_str("],\"horizontalDimensionsIn\":{\"width\":")
+    push_json_f64(mut out, r.horizontal_width_in)
+    out.push_str(",\"depth\":")
+    push_json_f64(mut out, r.horizontal_depth_in)
+    out.push_str("},\"verticalMassingHeightIn\":")
+    out.push_u64(r.vertical_massing_height_in)
+    out.push_str(",\"verticalStatus\":")
+    push_json_str(mut out, r.vertical_status)
+    out.push_str(",\"constructionReady\":")
+    if r.construction_ready { out.push_str("true") } else { out.push_str("false") }
+    out.push_byte('}')
+}
+
+/// Serialize `MassingGlbReceipt` to JSON matching `ThresholdDwellingMassingGlbReceipt`.
+pub fn serialize_massing_glb_receipt(r: MassingGlbReceipt) -> str {
+    let out = std.bytes.Bytes.with_capacity(512)
+    push_receipt_json(mut out, r)
+    out.to_str() ?? ""
+}
+
+/// Create a deterministic binary glTF 2.0 massing guide matching `createThresholdDwellingMassingGlb`.
+pub fn create_threshold_dwelling_massing_glb(plan: FloorPlanData) -> MassingGlbResult fails { RenderError } {
+    if plan.width <= 0.0 || plan.depth <= 0.0 {
+        fail render_err("Threshold Dwelling massing requires positive plan dimensions.")
+    }
+
+    // 1. Floor geometry grouped by codified material
+    let floor_groups: Vec<PrimitiveGeometry> = []
+    for zone in plan.zones {
+        let .Some(zid) = zone.id else {
+            fail render_err("Threshold Dwelling massing requires stable plan-zone IDs for material binding.")
+        }
+        if zid.is_empty() {
+            fail render_err("Threshold Dwelling massing requires stable plan-zone IDs for material binding.")
+        }
+        let mat_id = plan_zone_material_id(zid)
+        let mat = resolve_codified_material(mat_id)?
+        let gidx = find_or_create_group(mut floor_groups, "Floor", mat)
+        let x1 = zone.x * METERS_PER_FOOT
+        let x2 = (zone.x + zone.width) * METERS_PER_FOOT
+        let z1 = zone.y * METERS_PER_FOOT
+        let z2 = (zone.y + zone.height) * METERS_PER_FOOT
+        append_quad(
+            mut floor_groups[gidx],
+            x1, 0.0, z1,
+            x1, 0.0, z2,
+            x2, 0.0, z2,
+            x2, 0.0, z1,
+        )
+    }
+
+    // 2. Wall geometry grouped by codified material (with exterior facade glazing study split)
+    let wall_groups: Vec<PrimitiveGeometry> = []
+    let height = (VERTICAL_MASSING_HEIGHT_IN.to_f64() / 12.0) * METERS_PER_FOOT
+    for wall in plan.walls {
+        let segs: Vec<WallStudySegment> = if wall.exterior {
+            split_exterior_wall_for_study(wall)
+        } else {
+            [WallStudySegment { x1: wall.x1, y1: wall.y1, x2: wall.x2, y2: wall.y2, material_id: "M-ENV-002" }]
+        }
+        for seg in segs {
+            let mat = resolve_codified_material(seg.material_id)?
+            let gidx = find_or_create_group(mut wall_groups, "Wall", mat)
+            let x1 = seg.x1 * METERS_PER_FOOT
+            let x2 = seg.x2 * METERS_PER_FOOT
+            let z1 = seg.y1 * METERS_PER_FOOT
+            let z2 = seg.y2 * METERS_PER_FOOT
+            append_quad(
+                mut wall_groups[gidx],
+                x1, 0.0, z1,
+                x2, 0.0, z2,
+                x2, height, z2,
+                x1, height, z1,
+            )
+        }
+    }
+
+    let geometries: Vec<PrimitiveGeometry> = []
+    for g in move floor_groups { geometries.push(move g) }
+    for g in move wall_groups { geometries.push(move g) }
+
+    // 3. Collect unique rendered material IDs in insertion order
+    let rendered_material_ids: Vec<str> = []
+    let rendered_materials: Vec<CodifiedMaterial> = []
+    for g in geometries {
+        if !rendered_material_ids.contains(g.material_id) {
+            rendered_material_ids.push(g.material_id.clone())
+            rendered_materials.push(resolve_codified_material(g.material_id)?)
+        }
+    }
+
+    // 4. Pack binary buffer + bufferViews + accessors + meshes
+    let bin = std.bytes.Bytes.with_capacity(8192)
+    let buffer_views: Vec<GltfBufferView> = []
+    let accessors: Vec<GltfAccessor> = []
+    let meshes: Vec<GltfMeshEntry> = []
+
+    for g in geometries {
+        let mat_idx: u64 = 0
+        for mi in 0..rendered_material_ids.len() {
+            if rendered_material_ids[mi] == g.material_id {
+                mat_idx = mi
+                break
+            }
+        }
+
+        // Positions (Float32Array little-endian)
+        bin_pad_4(mut bin, 0)
+        let pos_offset = bin.len()
+        let min0 = std.f64.INFINITY
+        let min1 = std.f64.INFINITY
+        let min2 = std.f64.INFINITY
+        let max0 = std.f64.NEG_INFINITY
+        let max1 = std.f64.NEG_INFINITY
+        let max2 = std.f64.NEG_INFINITY
+
+        let vi: u64 = 0
+        while vi < g.positions.len() {
+            let px = g.positions[vi]
+            let py = g.positions[vi + 1]
+            let pz = g.positions[vi + 2]
+            if px < min0 { min0 = px }
+            if py < min1 { min1 = py }
+            if pz < min2 { min2 = pz }
+            if px > max0 { max0 = px }
+            if py > max1 { max1 = py }
+            if pz > max2 { max2 = pz }
+            bin.push_u32_le(px.to_f32().to_bits())
+            bin.push_u32_le(py.to_f32().to_bits())
+            bin.push_u32_le(pz.to_f32().to_bits())
+            vi += 3
+        }
+        let pos_byte_len = bin.len() - pos_offset
+        let pos_bv = buffer_views.len()
+        buffer_views.push(GltfBufferView {
+            byte_offset: pos_offset,
+            byte_length: pos_byte_len,
+            target: 34962,
+        })
+        let pos_acc = accessors.len()
+        accessors.push(GltfAccessor {
+            buffer_view: pos_bv,
+            component_type: 5126,
+            count: g.positions.len() / 3,
+            is_vec3: true,
+            min0, min1, min2,
+            max0, max1, max2,
+        })
+
+        // Indices (Uint16Array little-endian)
+        bin_pad_4(mut bin, 0)
+        let idx_offset = bin.len()
+        let max_idx: u16 = 0
+        for idx_val in g.indices {
+            if idx_val > max_idx { max_idx = idx_val }
+            bin.push_u16_le(idx_val)
+        }
+        let idx_byte_len = bin.len() - idx_offset
+        let idx_bv = buffer_views.len()
+        buffer_views.push(GltfBufferView {
+            byte_offset: idx_offset,
+            byte_length: idx_byte_len,
+            target: 34963,
+        })
+        let idx_acc = accessors.len()
+        accessors.push(GltfAccessor {
+            buffer_view: idx_bv,
+            component_type: 5123,
+            count: g.indices.len(),
+            is_vec3: false,
+            min0: 0.0, min1: 0.0, min2: 0.0,
+            max0: max_idx.to_f64(), max1: 0.0, max2: 0.0,
+        })
+
+        meshes.push(GltfMeshEntry {
+            name: g.name.clone(),
+            pos_accessor: pos_acc,
+            idx_accessor: idx_acc,
+            material_index: mat_idx,
+        })
+    }
+
+    let bin_raw_len = bin.len()
+
+    let receipt = MassingGlbReceipt {
+        canonical_plan_name: plan.name.clone(),
+        assembly_schedule_id: "threshold-dwelling-rev-0.8-design-intent-assembly-schedule",
+        material_binding_status: "role-codified-product-unselected",
+        rendered_material_ids: move rendered_material_ids,
+        horizontal_width_in: plan.width * 12.0,
+        horizontal_depth_in: plan.depth * 12.0,
+        vertical_massing_height_in: VERTICAL_MASSING_HEIGHT_IN,
+        vertical_status: "illustrative-visualization-parameter",
+        construction_ready: false,
+    }
+
+    // 5. Build glTF 2.0 JSON chunk matching `threshold-dwelling-massing-glb.ts` key order
+    let json = std.bytes.Bytes.with_capacity(4096)
+    json.push_str("{\"asset\":{\"version\":\"2.0\",\"generator\":\"CREATE SOMETHING WorkWay deterministic massing exporter\"},\"extensionsUsed\":[\"KHR_materials_unlit\"],\"extras\":{\"workway\":")
+    push_receipt_json(mut json, receipt)
+    json.push_str("},\"scene\":0,\"scenes\":[{\"name\":\"Threshold Dwelling Rev 0.8 massing guide\",\"nodes\":[")
+    for i in 0..meshes.len() {
+        if i > 0 { json.push_byte(',') }
+        json.push_u64(i)
+    }
+    json.push_str("]}],\"nodes\":[")
+    for i in 0..meshes.len() {
+        if i > 0 { json.push_byte(',') }
+        json.push_str("{\"name\":")
+        push_json_str(mut json, meshes[i].name)
+        json.push_str(",\"mesh\":")
+        json.push_u64(i)
+        json.push_byte('}')
+    }
+    json.push_str("],\"meshes\":[")
+    for i in 0..meshes.len() {
+        if i > 0 { json.push_byte(',') }
+        json.push_str("{\"name\":")
+        push_json_str(mut json, meshes[i].name)
+        json.push_str(",\"primitives\":[{\"attributes\":{\"POSITION\":")
+        json.push_u64(meshes[i].pos_accessor)
+        json.push_str("},\"indices\":")
+        json.push_u64(meshes[i].idx_accessor)
+        json.push_str(",\"material\":")
+        json.push_u64(meshes[i].material_index)
+        json.push_str(",\"mode\":4}]}")
+    }
+    json.push_str("],\"materials\":[")
+    for i in 0..rendered_materials.len() {
+        let m = rendered_materials[i]
+        let (cr, cg, cb) = hex_to_color_factor(m.visual_color)?
+        if i > 0 { json.push_byte(',') }
+        json.push_str("{\"name\":")
+        push_json_str(mut json, "${m.id} · ${m.name} · role codified / product unselected")
+        json.push_str(",\"pbrMetallicRoughness\":{\"baseColorFactor\":[")
+        push_json_f64(mut json, cr)
+        json.push_byte(',')
+        push_json_f64(mut json, cg)
+        json.push_byte(',')
+        push_json_f64(mut json, cb)
+        json.push_str(",1],\"metallicFactor\":0,\"roughnessFactor\":0.85},\"extensions\":{\"KHR_materials_unlit\":{}},\"doubleSided\":true,\"extras\":{\"workway\":{\"materialId\":")
+        push_json_str(mut json, m.id)
+        json.push_str(",\"paletteSourceName\":")
+        push_json_str(mut json, m.palette_source_name)
+        json.push_str(",\"selectionStatus\":")
+        push_json_str(mut json, m.selection_status)
+        json.push_str(",\"productSelection\":\"unissued\"}}}")
+    }
+    json.push_str("],\"buffers\":[{\"byteLength\":")
+    json.push_u64(bin_raw_len)
+    json.push_str("}],\"bufferViews\":[")
+    for i in 0..buffer_views.len() {
+        let bv = buffer_views[i]
+        if i > 0 { json.push_byte(',') }
+        json.push_str("{\"buffer\":0,\"byteOffset\":")
+        json.push_u64(bv.byte_offset)
+        json.push_str(",\"byteLength\":")
+        json.push_u64(bv.byte_length)
+        json.push_str(",\"target\":")
+        json.push_u64(bv.target.to_u64())
+        json.push_byte('}')
+    }
+    json.push_str("],\"accessors\":[")
+    for i in 0..accessors.len() {
+        let a = accessors[i]
+        if i > 0 { json.push_byte(',') }
+        json.push_str("{\"bufferView\":")
+        json.push_u64(a.buffer_view)
+        json.push_str(",\"componentType\":")
+        json.push_u64(a.component_type.to_u64())
+        json.push_str(",\"count\":")
+        json.push_u64(a.count)
+        if a.is_vec3 {
+            json.push_str(",\"type\":\"VEC3\",\"min\":[")
+            push_json_f64(mut json, a.min0)
+            json.push_byte(',')
+            push_json_f64(mut json, a.min1)
+            json.push_byte(',')
+            push_json_f64(mut json, a.min2)
+            json.push_str("],\"max\":[")
+            push_json_f64(mut json, a.max0)
+            json.push_byte(',')
+            push_json_f64(mut json, a.max1)
+            json.push_byte(',')
+            push_json_f64(mut json, a.max2)
+            json.push_str("]}")
+        } else {
+            json.push_str(",\"type\":\"SCALAR\",\"min\":[")
+            push_json_f64(mut json, a.min0)
+            json.push_str("],\"max\":[")
+            push_json_f64(mut json, a.max0)
+            json.push_str("]}")
+        }
+    }
+    json.push_str("]}")
+
+    // 6. Pad chunks to 4-byte alignment (0x20 for JSON, 0x00 for BIN) and assemble GLB
+    bin_pad_4(mut json, 0x20)
+    bin_pad_4(mut bin, 0x00)
+
+    let total_len = 12 + 8 + json.len() + 8 + bin.len()
+    let glb = std.bytes.Bytes.with_capacity(total_len)
+    glb.push_u32_le(GLB_MAGIC)
+    glb.push_u32_le(GLB_VERSION)
+    glb.push_u32_le(total_len.to_u32())
+    glb.push_u32_le(json.len().to_u32())
+    glb.push_u32_le(GLB_JSON_CHUNK_TYPE)
+    glb.push_bytes(json.view_of())
+    glb.push_u32_le(bin.len().to_u32())
+    glb.push_u32_le(GLB_BIN_CHUNK_TYPE)
+    glb.push_bytes(bin.view_of())
+
+    MassingGlbResult {
+        glb: glb.into_vec(),
+        receipt: move receipt,
+    }
+}
+
+test "create_threshold_dwelling_massing_glb round-trips through inspect_glb_bytes" {
+    let plan = threshold_dwelling_rev08_plan()
+    let result = create_threshold_dwelling_massing_glb(plan)?
+    assert result.receipt.horizontal_width_in == 780.0
+    assert result.receipt.horizontal_depth_in == 504.0
+    assert result.receipt.vertical_massing_height_in == 108
+    assert !result.receipt.construction_ready
+    assert result.receipt.rendered_material_ids.len() == 4
+    assert result.receipt.rendered_material_ids[0] == "M-INT-002"
+    assert result.receipt.rendered_material_ids[1] == "M-INT-001"
+    assert result.receipt.rendered_material_ids[2] == "M-ENV-002"
+    assert result.receipt.rendered_material_ids[3] == "M-ENV-001"
+
+    let ins = inspect_glb_bytes(result.glb.view_of())?
+    assert ins.byte_length == result.glb.len()
+    assert ins.generator == .Some("CREATE SOMETHING WorkWay deterministic massing exporter")
+    assert ins.counts.scenes == 1
+    assert ins.counts.meshes >= 4
+    assert ins.counts.textures == 0
+    assert ins.counts.images == 0
+    assert ins.counts.vertices > 0
+    assert ins.counts.triangles > 0
+    assert ins.embedded_image_bytes == 0
+    assert ins.recommendations.len() == 1
+    assert ins.structural_digest.starts_with("fnv1a64:")
+}
+
+test "inspect_glb_bytes rejects malformed headers and handles modes 4/5/6 and embedded images" {
+    let bad: Vec<u8> = [0, 1, 2, 3]
+    assert (try inspect_glb_bytes(bad.view_of())).is_err()
+
+    let json_text = "{\"asset\":{\"version\":\"2.0\",\"generator\":\"test-gen\"},\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{\"mesh\":0}],\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0},\"indices\":1,\"mode\":4},{\"attributes\":{\"POSITION\":2},\"mode\":5},{\"attributes\":{\"POSITION\":2},\"mode\":6}]}],\"accessors\":[{\"count\":3},{\"count\":6},{\"count\":5}],\"bufferViews\":[{\"byteLength\":128}],\"materials\":[{}],\"textures\":[{}],\"images\":[{\"bufferView\":0}],\"animations\":[]}"
+    let jb = std.bytes.Bytes.new()
+    jb.push_str(json_text)
+    bin_pad_4(mut jb, 0x20)
+    let total = 20 + jb.len()
+    let glb = std.bytes.Bytes.with_capacity(total)
+    glb.push_u32_le(GLB_MAGIC)
+    glb.push_u32_le(GLB_VERSION)
+    glb.push_u32_le(total.to_u32())
+    glb.push_u32_le(jb.len().to_u32())
+    glb.push_u32_le(GLB_JSON_CHUNK_TYPE)
+    glb.push_bytes(jb.view_of())
+
+    let ins = inspect_glb_bytes(glb.view_of())?
+    assert ins.generator == .Some("test-gen")
+    assert ins.counts.primitives == 3
+    assert ins.counts.vertices == 13
+    // mode 4: 6/3 = 2; mode 5: 5-2 = 3; mode 6: 5-2 = 3 => 8 triangles
+    assert ins.counts.triangles == 8
+    assert ins.embedded_image_bytes == 128
+    let out_json = serialize_glb_inspection(ins)
+    assert out_json.contains("\"triangles\":8")
+    assert out_json.contains("\"embeddedImageBytes\":128")
+}

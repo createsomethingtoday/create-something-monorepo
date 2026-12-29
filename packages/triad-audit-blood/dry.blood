@@ -1,0 +1,413 @@
+namespace triad_audit
+
+pub const DRY_WINDOW_TOKENS: u64 = 24
+pub const DRY_MIN_BLOCK_LINES: u64 = 5
+
+priv struct CodeToken {
+    text: str,
+    line: u64,
+}
+
+@derive(std.Copy)
+priv struct WindowHit {
+    file_idx: u64,
+    tok_idx: u64,
+}
+
+priv fn is_ident_start(b: u8) -> bool {
+    (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || b == '_' || b == '$'
+}
+
+priv fn is_ident_cont(b: u8) -> bool {
+    is_ident_start(b) || (b >= '0' && b <= '9')
+}
+
+priv fn is_upper_const_char(b: u8) -> bool {
+    (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_'
+}
+
+priv fn is_space(b: u8) -> bool {
+    b == ' ' || b == '\t' || b == '\r' || b == '\n'
+}
+
+/// Tokenize JS/TS/Svelte source into lexical tokens with 1-based line numbers, skipping comments.
+priv fn tokenize_with_lines(content: str) -> Vec<CodeToken> {
+    let tokens: Vec<CodeToken> = []
+    let n = content.len()
+    let i: u64 = 0
+    let line: u64 = 1
+
+    while i < n {
+        let b = content.byte(i)
+        if b == '\n' {
+            line += 1
+            i += 1
+            continue
+        }
+        if is_space(b) {
+            i += 1
+            continue
+        }
+        // Single-line comment //
+        if b == '/' && i + 1 < n && content.byte(i + 1) == '/' {
+            i += 2
+            while i < n && content.byte(i) != '\n' {
+                i += 1
+            }
+            continue
+        }
+        // Block comment /* ... */
+        if b == '/' && i + 1 < n && content.byte(i + 1) == '*' {
+            i += 2
+            while i + 1 < n {
+                if content.byte(i) == '\n' { line += 1 }
+                if content.byte(i) == '*' && content.byte(i + 1) == '/' {
+                    i += 2
+                    break
+                }
+                i += 1
+            }
+            if i + 1 == n { i = n }
+            continue
+        }
+        // String literal ('...', "...", `...`)
+        if b == '\'' || b == '"' || b == '`' {
+            let quote = b
+            let start = i
+            let start_line = line
+            i += 1
+            while i < n {
+                let c = content.byte(i)
+                if c == '\n' { line += 1 }
+                if c == '\\' && i + 1 < n {
+                    i += 2
+                    continue
+                }
+                i += 1
+                if c == quote {
+                    break
+                }
+            }
+            tokens.push(CodeToken { text: content[start..i].clone(), line: start_line })
+            continue
+        }
+        // Identifier or keyword
+        if is_ident_start(b) {
+            let start = i
+            i += 1
+            while i < n && is_ident_cont(content.byte(i)) {
+                i += 1
+            }
+            tokens.push(CodeToken { text: content[start..i].clone(), line: line })
+            continue
+        }
+        // Number literal
+        if b >= '0' && b <= '9' {
+            let start = i
+            i += 1
+            while i < n && (is_ident_cont(content.byte(i)) || content.byte(i) == '.') {
+                i += 1
+            }
+            tokens.push(CodeToken { text: content[start..i].clone(), line: line })
+            continue
+        }
+        // Punctuation / operator byte (ASCII < 128 -> safe 1-byte slice; skip non-ASCII punctuation safely)
+        if b < 128 {
+            tokens.push(CodeToken { text: content[i..(i + 1)].clone(), line: line })
+            i += 1
+        } else {
+            // Advance to next UTF-8 scalar boundary safely
+            i += 1
+            while i < n && !content.is_char_boundary(i) {
+                i += 1
+            }
+        }
+    }
+    tokens
+}
+
+@overflow(wrap)
+priv fn hash_token_window(tokens: Vec<CodeToken>, start: u64, win: u64) -> u64 {
+    let h: u64 = 14695981039346656037
+    let prime: u64 = 1099511628211
+    for k in 0..win {
+        let tok = tokens[start + k].text
+        for j in 0..tok.len() {
+            h = h ^ tok.byte(j).to_u64()
+            h = h * prime
+        }
+        h = h ^ 0x1F
+        h = h * prime
+    }
+    h
+}
+
+priv fn extract_line_snippet(content: str, start_line: u64, end_line: u64) -> str {
+    let lines = content.split("\n")
+    let out = ""
+    let first = if start_line > 0 { start_line - 1 } else { 0 }
+    let last = if end_line < lines.len() { end_line } else { lines.len() }
+    for idx in first..last {
+        if idx > first { out.push("\n") }
+        out.push(lines[idx])
+        if out.len() > 200 {
+            let cut = out.floor_char_boundary(200)
+            return "${out[0..cut]}..."
+        }
+    }
+    out
+}
+
+/// Detect duplicate token windows across files (pure Blood equivalent of jscpd block detection).
+priv fn detect_duplicate_blocks(files: Vec<SourceFile>) -> (Vec<DuplicateBlock>, u64) {
+    let all_tokens: Vec<Vec<CodeToken>> = []
+    for f in files {
+        all_tokens.push(tokenize_with_lines(f.content))
+    }
+
+    // Map FNV-1a window hash -> list of (file_idx, tok_idx).
+    let index: Map<u64, Vec<WindowHit>> = Map.new()
+    for fi in 0..all_tokens.len() {
+        let toks = all_tokens[fi]
+        if toks.len() < DRY_WINDOW_TOKENS { continue }
+        let limit = toks.len() - DRY_WINDOW_TOKENS + 1
+        // Stride by 4 tokens to stay fast on large repos while preserving full overlap detection.
+        let ti: u64 = 0
+        while ti < limit {
+            let h = hash_token_window(toks, ti, DRY_WINDOW_TOKENS)
+            let hit = WindowHit { file_idx: fi, tok_idx: ti }
+            match index.lookup(h) {
+                .Some(existing) => {
+                    let updated = existing
+                    if updated.len() < 16 {
+                        updated.push(move hit)
+                        index.insert(h, move updated)
+                    }
+                }
+                .None => {
+                    index.insert(h, [move hit])
+                }
+            }
+            ti += 1
+        }
+    }
+
+    // Track already-reported (fileA, fileB, lineA_bucket) spans to avoid overlapping duplicate noise.
+    let seen_pairs: Set<str> = Set.new()
+    let blocks: Vec<DuplicateBlock> = []
+    let dup_lines_total: u64 = 0
+
+    for h in index.keys_view() {
+        let .Some(hits) = index.get_view(h) else { continue }
+        if hits.len() < 2 { continue }
+        for a in 0..hits.len() {
+            for b in (a + 1)..hits.len() {
+                let ha = hits[a]
+                let hb = hits[b]
+                if ha.file_idx == hb.file_idx { continue }
+
+                let toks_a = all_tokens[ha.file_idx]
+                let toks_b = all_tokens[hb.file_idx]
+                // Left-maximal check: skip non-initial sub-windows of an already-matched block.
+                if ha.tok_idx > 0 && hb.tok_idx > 0
+                    && toks_a[ha.tok_idx - 1].text == toks_b[hb.tok_idx - 1].text {
+                    continue
+                }
+                // Verify exact token match to rule out hash collisions and extend forward maximally.
+                let matched: u64 = 0
+                while ha.tok_idx + matched < toks_a.len()
+                    && hb.tok_idx + matched < toks_b.len()
+                    && toks_a[ha.tok_idx + matched].text == toks_b[hb.tok_idx + matched].text {
+                    matched += 1
+                }
+                if matched < DRY_WINDOW_TOKENS { continue }
+
+                let start_line_a = toks_a[ha.tok_idx].line
+                let end_line_a = toks_a[ha.tok_idx + matched - 1].line
+                let block_lines = if end_line_a >= start_line_a { end_line_a - start_line_a + 1 } else { 1 }
+                if block_lines < DRY_MIN_BLOCK_LINES { continue }
+
+                let fa = files[ha.file_idx].rel_path
+                let fb = files[hb.file_idx].rel_path
+                let key = if fa <= fb { "$fa|$fb|${start_line_a / 5}" } else { "$fb|$fa|${start_line_a / 5}" }
+                if seen_pairs.contains(key) { continue }
+                let _ = seen_pairs.insert(move key)
+
+                let frag = extract_line_snippet(files[ha.file_idx].content, start_line_a, end_line_a)
+                dup_lines_total += block_lines
+                blocks.push(DuplicateBlock {
+                    files: [fa.clone(), fb.clone()],
+                    lines: block_lines,
+                    fragment: move frag,
+                })
+                if blocks.len() >= 50 {
+                    return (move blocks, dup_lines_total)
+                }
+            }
+        }
+    }
+
+    (move blocks, dup_lines_total)
+}
+
+/// Extract UPPER_SNAKE constant names assigned to `[`, `{`, `'`, `"`, or `` ` ``.
+/// Matches the 3 regex patterns in `packages/triad-audit/src/collectors/dry-collector.ts`.
+pub fn extract_constant_names(content: str) -> Vec<str> {
+    let found: Set<str> = Set.new()
+    let out: Vec<str> = []
+    let n = content.len()
+    let i: u64 = 0
+
+    while i + 6 < n {
+        // Match word boundary + "const" + whitespace
+        let prev_ok = i == 0 || !is_ident_cont(content.byte(i - 1))
+        if prev_ok
+            && content.byte(i) == 'c'
+            && content.byte(i + 1) == 'o'
+            && content.byte(i + 2) == 'n'
+            && content.byte(i + 3) == 's'
+            && content.byte(i + 4) == 't'
+            && is_space(content.byte(i + 5)) {
+            let j = i + 6
+            while j < n && is_space(content.byte(j)) { j += 1 }
+            if j < n && content.byte(j) >= 'A' && content.byte(j) <= 'Z' {
+                let name_start = j
+                j += 1
+                while j < n && is_upper_const_char(content.byte(j)) { j += 1 }
+                let name_end = j
+                // Must have at least 2 chars and not be followed immediately by lowercase ident char
+                if name_end - name_start >= 2 && (j >= n || !is_ident_cont(content.byte(j))) {
+                    while j < n && is_space(content.byte(j)) { j += 1 }
+                    if j < n && content.byte(j) == '=' {
+                        j += 1
+                        while j < n && is_space(content.byte(j)) { j += 1 }
+                        if j < n {
+                            let rhs = content.byte(j)
+                            if rhs == '[' || rhs == '{' || rhs == '\'' || rhs == '"' || rhs == '`' {
+                                let name = content[name_start..name_end].clone()
+                                if found.insert(name.clone()) {
+                                    out.push(move name)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            i += 5
+        } else {
+            i += 1
+        }
+    }
+    out
+}
+
+/// Find constants defined across multiple files.
+priv fn find_duplicate_constants(files: Vec<SourceFile>) -> Vec<DuplicateConstant> {
+    let locations: Map<str, Vec<str>> = Map.new()
+    for f in files {
+        let names = extract_constant_names(f.content)
+        for name in names {
+            match locations.lookup(name) {
+                .Some(existing) => {
+                    let list = existing
+                    if !list.contains(f.rel_path) {
+                        list.push(f.rel_path.clone())
+                        locations.insert(name.clone(), move list)
+                    }
+                }
+                .None => {
+                    locations.insert(name.clone(), [f.rel_path.clone()])
+                }
+            }
+        }
+    }
+
+    let keys: Vec<str> = []
+    for k in locations.keys_view() {
+        keys.push(k.clone())
+    }
+    keys.sort()
+
+    let out: Vec<DuplicateConstant> = []
+    for k in keys {
+        let .Some(locs) = locations.lookup(k) else { continue }
+        if locs.len() > 1 {
+            out.push(DuplicateConstant { name: k.clone(), locations: move locs })
+        }
+    }
+    out
+}
+
+/// Run the DRY (Implementation) collector over walked source files.
+pub fn collect_dry_metrics(files: Vec<SourceFile>) -> DryMetrics {
+    let violations: Vec<Violation> = []
+    let (duplicate_blocks, dup_lines) = detect_duplicate_blocks(files)
+
+    for block in duplicate_blocks {
+        if block.lines >= 10 {
+            let sev = if block.lines >= 50 {
+                "high"
+            } else if block.lines >= 25 {
+                "medium"
+            } else {
+                "low"
+            }
+            violations.push(Violation {
+                kind: "duplicate_block",
+                severity: move sev,
+                message: "${block.lines} lines duplicated across ${block.files.len()} files",
+                files: block.files.clone(),
+                lines: .Some(block.lines),
+                suggestion: "Extract shared logic into a utility function or module",
+            })
+        }
+    }
+
+    let duplicate_constants = find_duplicate_constants(files)
+    for c in duplicate_constants {
+        if c.locations.len() >= 3 {
+            violations.push(Violation {
+                kind: "duplicate_constant",
+                severity: "medium",
+                message: "Constant \"${c.name}\" defined in ${c.locations.len()} locations",
+                files: c.locations.clone(),
+                suggestion: "Move to a shared constants file",
+            })
+        }
+    }
+
+    let total_lines: u64 = 0
+    for f in files {
+        total_lines += f.line_count
+    }
+    let dup_pct = if total_lines == 0 {
+        0.0
+    } else {
+        std.f64.min(100.0, (dup_lines.to_f64() * 100.0) / total_lines.to_f64())
+    }
+    let raw_score = std.f64.clamp(10.0 - (dup_pct / 5.0), 1.0, 10.0)
+
+    DryMetrics {
+        duplicate_blocks: move duplicate_blocks,
+        similar_files: [],
+        duplicate_constants: move duplicate_constants,
+        score: round1(raw_score),
+        violations: move violations,
+    }
+}
+
+test "DRY collector detects duplicate blocks and duplicate constants" {
+    let dup_body = "export function validateOrder(order: any) {\n  if (!order || !order.id) {\n    throw new Error('missing id');\n  }\n  const total = order.items.reduce((acc: number, x: any) => acc + x.price * x.qty, 0);\n  if (total < 0) {\n    throw new Error('negative total');\n  }\n  const tax = Math.round(total * 0.08 * 100) / 100;\n  const grand = total + tax;\n  return { id: order.id, total, tax, grand, valid: true };\n}\nconst API_URL = 'https://api.example.com';\n"
+    let files: Vec<SourceFile> = [
+        SourceFile { abs_path: "a.ts", rel_path: "src/a.ts", content: "const prefixOne = 1;\n${dup_body}", line_count: count_lines(dup_body) + 1 },
+        SourceFile { abs_path: "b.ts", rel_path: "src/b.ts", content: "const x = 1; const y = 2;\n${dup_body}", line_count: count_lines(dup_body) + 1 },
+        SourceFile { abs_path: "c.ts", rel_path: "src/c.ts", content: "const API_URL = 'https://api.example.com';\n", line_count: 2 },
+    ]
+    let m = collect_dry_metrics(files)
+    assert !m.duplicate_blocks.is_empty()
+    assert m.duplicate_constants.len() == 1
+    assert m.duplicate_constants[0].name == "API_URL"
+    assert m.duplicate_constants[0].locations.len() == 3
+    assert m.score >= 1.0 && m.score <= 10.0
+    assert m.violations.len() >= 2
+}

@@ -1,0 +1,9 @@
+Package {
+    name: "simulation_cli"
+    version: "0.1.0"
+    entry: "simulation_cli.main"
+    caps: [.Env, .Stdio]
+    deps: [
+        Dep { name: "simulation", source: .Path { path: "../core" }, caps: [] }
+    ]
+}

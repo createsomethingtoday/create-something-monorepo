@@ -1,0 +1,187 @@
+namespace ascii_renderer
+
+test "precomputed ascii95 table has 95 printable entries and normalizes max to 1.0" {
+    let shapes = get_character_shapes(.Ascii95)
+    assert shapes.len() == 95
+    assert shapes[0].ch == ' '
+    assert shapes[94].ch == '~'
+
+    for d in 0..6 {
+        let max_v: f64 = 0.0
+        for i in 0..shapes.len() {
+            let val = shapes[i].vector.v[d]
+            assert val >= 0.0 && val <= 1.0000001
+            if val > max_v { max_v = val }
+        }
+        assert std.f64.abs(max_v - 1.0) < 0.0000001
+    }
+}
+
+test "distance_squared and custom charset filtering work" {
+    let a = ShapeVector { v: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0] }
+    let b = ShapeVector { v: [1.0, 0.0, 0.0, 0.0, 0.0, 0.0] }
+    assert std.f64.abs(distance_squared(a, b) - 1.0) < 0.0000001
+    assert distance_squared(a, a) == 0.0
+
+    let subset: Vec<u8> = [' ', '.', '#']
+    let shapes = get_character_shapes(.Custom(move subset))
+    assert shapes.len() == 3
+}
+
+test "contrast enhancement preserves identity at exponent <= 1 and boosts edges" {
+    let v = ShapeVector { v: [0.2, 0.4, 0.6, 0.8, 0.5, 0.3] }
+    let unchanged = apply_global_contrast(v, 1.0)
+    assert unchanged == v
+
+    let boosted = apply_global_contrast(v, 2.0)
+    // Max component (0.8) stays 0.8; smaller components darken
+    assert std.f64.abs(boosted.v[3] - 0.8) < 0.0000001
+    assert boosted.v[0] < v.v[0]
+
+    let ext = ExternalVector { v: [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0] }
+    let dir = apply_directional_contrast(v, ext, 3.0)
+    assert dir.v[0] < v.v[0]
+
+    let adaptive = apply_adaptive_contrast(v, 2.5, 0.5)
+    assert adaptive.v[3] <= 0.8000001
+}
+
+test "sunflower sampling generates bounded points and buffers compute luminance" {
+    let pts = generate_sample_points(10.0, 20.0, 4.0, 12)
+    assert pts.len() == 12
+    for i in 0..pts.len() {
+        let dx = pts[i].x - 10.0
+        let dy = pts[i].y - 20.0
+        assert dx * dx + dy * dy <= 16.000001
+    }
+
+    let rgba: Vec<u8> = [255, 255, 255, 255, 0, 0, 0, 255]
+    assert std.f64.abs(buffer_lightness(rgba, 2, 4, 0, 0) - 1.0) < 0.0001
+    assert buffer_lightness(rgba, 2, 4, 1, 0) == 0.0
+
+    let gray: Vec<u8> = [0, 255]
+    assert gray.len() == 2
+    assert std.f64.abs(buffer_lightness(gray, 2, 1, 1, 0) - 1.0) < 0.0001
+}
+
+test "kd-tree matches brute-force on canonical corners and caches quantized lookups" {
+    let shapes = get_character_shapes(.Ascii95)
+    let tree = build_kd_tree(shapes)
+    let lookup = CachedLookup.new(shapes, 5)
+
+    let zero = ShapeVector { v: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0] }
+    let full = ShapeVector { v: [1.0, 1.0, 1.0, 1.0, 1.0, 1.0] }
+
+    assert find_nearest(tree, zero).ch == ' '
+    assert find_nearest(tree, full).ch == '#'
+    assert lookup.find(zero) == ' '
+    assert lookup.find(full) == '#'
+    assert lookup.cache_size() == 2
+    assert lookup.max_possible() == 1073741824
+    lookup.clear()
+    assert lookup.cache_size() == 0
+}
+
+test "renderer renders 3d scenes, gradient, and rgb/rgba/grayscale buffers" {
+    let renderer = AsciiRenderer.default()
+    let sphere = renderer.render_scene_3d(64, 64, .Sphere, Rotation3D { x: 0.2, y: 0.5, z: 0.0 })
+    assert sphere.cols == 8
+    assert sphere.rows == 4
+    assert sphere.text.len() == 8 * 4 + 3
+
+    let cube = renderer.render_scene_3d(64, 64, .Cube, Rotation3D { x: 0.0, y: 0.4, z: 0.0 })
+    assert cube.cols == 8 && cube.rows == 4
+
+    let donut = renderer.render_scene_3d(64, 64, .Donut, Rotation3D { x: 0.0, y: 0.3, z: 0.7 })
+    assert donut.cols == 8 && donut.rows == 4
+
+    let grad = renderer.render_gradient(64, 32)
+    assert grad.cols == 8 && grad.rows == 2
+    assert grad.text.byte(0) == ' '
+
+    let buf: Vec<u8> = Vec.filled(32 * 32 * 3, 255u8)
+    let rgb_res = renderer.render_buffer(buf, 32, 32, 3)
+    assert rgb_res.cols == 4 && rgb_res.rows == 2
+    assert rgb_res.text.byte(0) == '#'
+}
+
+test "property: kd-tree find_nearest matches brute_force_find distance" (seed: u64, mut t: std.Tape) {
+    let _ = seed
+    let shapes = get_character_shapes(.Ascii95)
+    let tree = build_kd_tree(shapes)
+
+    let qv: [f64; 6] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    for i in 0..6 {
+        qv[i] = t.pick(1001).to_f64() / 1000.0
+    }
+    let query = ShapeVector { v: qv }
+
+    let kd = find_nearest(tree, query)
+    let bf_ch = brute_force_find(shapes, query)
+
+    let bf_dist_sq: f64 = std.f64.INFINITY
+    for i in 0..shapes.len() {
+        if shapes[i].ch == bf_ch {
+            bf_dist_sq = distance_squared(shapes[i].vector, query)
+            break
+        }
+    }
+    let kd_dist_sq = kd.distance * kd.distance
+    assert std.f64.abs(kd_dist_sq - bf_dist_sq) < 0.0000000001
+}
+
+test "property: contrast preserves [0, 1] bounds" (seed: u64, mut t: std.Tape) {
+    let _ = seed
+    let iv: [f64; 6] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    for i in 0..6 {
+        iv[i] = t.pick(1001).to_f64() / 1000.0
+    }
+    let ev: [f64; 10] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    for i in 0..10 {
+        ev[i] = t.pick(1001).to_f64() / 1000.0
+    }
+    let g_exp = 1.0 + t.pick(40).to_f64() / 10.0
+    let d_exp = 1.0 + t.pick(40).to_f64() / 10.0
+
+    let internal = ShapeVector { v: iv }
+    let external = ExternalVector { v: ev }
+
+    let g_out = apply_global_contrast(internal, g_exp)
+    let d_out = apply_directional_contrast(internal, external, d_exp)
+    let both = apply_contrast(internal, .Some(move external), g_exp, d_exp)
+
+    for i in 0..6 {
+        assert g_out.v[i] >= 0.0 && g_out.v[i] <= 1.0000001
+        assert d_out.v[i] >= 0.0 && d_out.v[i] <= 1.0000001
+        assert both.v[i] >= 0.0 && both.v[i] <= 1.0000001
+    }
+}
+
+test "property: normalize_shape_vectors maps non-zero dimension max to 1.0" (seed: u64, mut t: std.Tape) {
+    let _ = seed
+    let count = t.pick(12) + 2
+    let raw: Vec<CharacterShape> = Vec.with_capacity(count)
+    for k in 0..count {
+        let v: [f64; 6] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+        for d in 0..6 {
+            v[d] = t.pick(1000).to_f64() / 1000.0
+        }
+        raw.push(CharacterShape { ch: (32 + k).to_u8(), vector: ShapeVector { v } })
+    }
+    let norm = normalize_shape_vectors(raw)
+    assert norm.len() == raw.len()
+
+    for d in 0..6 {
+        let orig_max: f64 = 0.0
+        let norm_max: f64 = 0.0
+        for i in 0..raw.len() {
+            if raw[i].vector.v[d] > orig_max { orig_max = raw[i].vector.v[d] }
+            if norm[i].vector.v[d] > norm_max { norm_max = norm[i].vector.v[d] }
+        }
+        if orig_max > 0.0 {
+            assert std.f64.abs(norm_max - 1.0) < 0.0000001
+        } else {
+            assert norm_max == 0.0
+        }
+    }
+}

@@ -1,0 +1,9 @@
+Package {
+    name: "render_pipeline_cli"
+    version: "0.1.0"
+    entry: "render_pipeline_cli.main"
+    caps: [.Fs, .Env, .Stdio, .Clock]
+    deps: [
+        Dep { name: "render_pipeline_core", source: .Path { path: "../core" }, caps: [] }
+    ]
+}

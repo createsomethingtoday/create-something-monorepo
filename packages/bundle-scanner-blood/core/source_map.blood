@@ -1,0 +1,487 @@
+namespace bundle_scanner_core
+
+priv struct ParsedSourceMap {
+    path: str,
+    file: Option<str>,
+    sources: Vec<str>,
+}
+
+priv enum ParseMapOutcome {
+    Skipped,
+    Valid { map: ParsedSourceMap },
+    Invalid { err: InvalidSourceMap },
+}
+
+priv fn sm_normalize_path(value: str) -> str {
+    let s = normalize_separators(value)
+    let start: u64 = 0
+    while start < s.len() && s.byte(start) == '/' {
+        start += 1
+    }
+    if start + 1 < s.len() && s.byte(start) == '.' && s.byte(start + 1) == '/' {
+        start += 2
+    }
+    s[start..s.len()].clone()
+}
+
+priv fn sm_dirname(path: str) -> str {
+    let norm = sm_normalize_path(path)
+    let idx = std.text.rfind(norm, "/") catch {
+        std.NotFound { .. } => return ""
+    }
+    norm[0..idx].clone()
+}
+
+priv fn sm_basename(path: str) -> str {
+    let norm = sm_normalize_path(path)
+    let idx = std.text.rfind(norm, "/") catch {
+        std.NotFound { .. } => return norm
+    }
+    norm[(idx + 1)..norm.len()].clone()
+}
+
+priv fn sm_join_path(base: str, target: str) -> str {
+    let norm_target = sm_normalize_path(target)
+    if base.is_empty() {
+        return norm_target
+    }
+    sm_normalize_path("$base/$norm_target")
+}
+
+priv fn strip_query_and_hash(value: str) -> str {
+    for i in 0..value.len() {
+        let b = value.byte(i)
+        if b == '?' || b == '#' {
+            return value[0..i].clone()
+        }
+    }
+    value.clone()
+}
+
+priv fn starts_with_ci(s: str, prefix: str) -> bool {
+    if s.len() < prefix.len() {
+        return false
+    }
+    let head: view str = s[0..prefix.len()]
+    std.text.eq_ignore_ascii_case(head, prefix)
+}
+
+priv fn has_uri_scheme(target: str) -> bool {
+    if target.is_empty() {
+        return false
+    }
+    let first = target.byte(0)
+    if !std.text.is_ascii_alpha(first) {
+        return false
+    }
+    for i in 1..target.len() {
+        let b = target.byte(i)
+        if b == ':' {
+            return true
+        }
+        if !(std.text.is_ascii_alnum(b) || b == '+' || b == '.' || b == '-') {
+            return false
+        }
+    }
+    false
+}
+
+priv fn resolve_reference(file_path: str, target: str) -> Option<str> {
+    if starts_with_ci(target, "data:") {
+        return .None
+    }
+    if has_uri_scheme(target) || target.starts_with("//") {
+        return .Some(strip_query_and_hash(target))
+    }
+    .Some(sm_join_path(sm_dirname(file_path), strip_query_and_hash(target)))
+}
+
+/// Extract `sourceMappingURL` comment references from a FileEntry.
+pub fn extract_source_map_references(file: FileEntry) -> Vec<SourceMapReference> {
+    let .Some(content) = file.content else { return [] }
+    if content.is_empty() {
+        return []
+    }
+
+    let re = Regex.compile(
+        "(?:\\/\\/[#@]\\s*sourceMappingURL=|\\/\\*[#@]\\s*sourceMappingURL=)([^\\s*]+)\\s*(?:\\*\\/)?",
+        "i",
+    ) catch { RegexError { .. } => return [] }
+
+    let refs: Vec<SourceMapReference> = []
+    let pos: u64 = 0
+    while pos <= content.len() {
+        let .Some(m) = re.find_from(content, pos) else { break }
+        if m.end == m.start {
+            pos = m.end + 1
+            continue
+        }
+        pos = m.end
+        if m.cap1_start is .Some(cs) && m.cap1_end is .Some(ce) && cs <= ce && ce <= content.len() {
+            let raw_target: view str = content[cs..ce]
+            let target = raw_target.trim()
+            if target.is_empty() {
+                continue
+            }
+            let resolved = resolve_reference(file.path, target)
+            let is_inline = starts_with_ci(target, "data:")
+            refs.push(SourceMapReference {
+                file_path: file.path.clone(),
+                target: move target,
+                resolved_target: move resolved,
+                inline: is_inline,
+            })
+        }
+    }
+    refs
+}
+
+priv fn is_generated_ext(ext: str) -> bool {
+    ext == ".js" || ext == ".mjs" || ext == ".cjs" || ext == ".css"
+}
+
+/// Determine whether a file entry is a generated review candidate needing source maps.
+pub fn is_generated_review_candidate(file: FileEntry) -> bool {
+    if !is_generated_ext(file.ext) {
+        return false
+    }
+    if file.path.ends_with(".map") {
+        return false
+    }
+    let slash_path = std.text.ascii_lower_str("/${file.path}")
+    if slash_path.contains("/node_modules/")
+        || slash_path.contains("/vendor/")
+        || slash_path.contains("/third_party/")
+        || slash_path.contains("/bower_components/") {
+        return false
+    }
+    if file.tags.contains("MINIFIED_FILE") || file.tags.contains("GENERATED_BUNDLE") {
+        return true
+    }
+
+    let min_re = Regex.compile("[._-]min\\.(js|css)$", "i") catch { RegexError { .. } => return false }
+    if min_re.is_match(file.path) {
+        return true
+    }
+
+    let gen_re = Regex.compile("(^|\\/)(bundle|main|runtime|polyfills|vendor)(\\.[\\w-]+)?\\.(js|css)$", "i") catch {
+        RegexError { .. } => return false
+    }
+    if gen_re.is_match(file.path) {
+        return true
+    }
+
+    !extract_source_map_references(file).is_empty()
+}
+
+priv fn parse_source_map(file: UnzippedFile) -> ParseMapOutcome {
+    let norm_path = sm_normalize_path(file.path)
+    if !norm_path.ends_with(".map") {
+        return .Skipped
+    }
+    let .Some(text) = decode_utf8_text(file.data.view_of()) else {
+        return .Invalid {
+            err: InvalidSourceMap {
+                path: move norm_path,
+                error: "Source map is not valid UTF-8 text.",
+            },
+        }
+    }
+
+    let val = std.json.Value.parse(text) catch {
+        std.json.Bad { .. } => {
+            return .Invalid {
+                err: InvalidSourceMap {
+                    path: move norm_path,
+                    error: "Source map is not valid JSON.",
+                },
+            }
+        }
+    }
+
+    // Match JS: JSON.parse("null") throws on `parsed.version` -> caught as invalid JSON.
+    if val.is_null() {
+        return .Invalid {
+            err: InvalidSourceMap {
+                path: move norm_path,
+                error: "Source map is not valid JSON.",
+            },
+        }
+    }
+
+    let valid_version = false
+    if val.get_view("version") is .Some(ver_val) {
+        if ver_val.is_number() {
+            if ver_val.as_u64() is .Some(3) {
+                valid_version = true
+            }
+        }
+    }
+    if !valid_version {
+        return .Invalid {
+            err: InvalidSourceMap {
+                path: move norm_path,
+                error: "Source map version must be 3.",
+            },
+        }
+    }
+
+    let .Some(sources_val) = val.get_view("sources") else {
+        return .Invalid {
+            err: InvalidSourceMap {
+                path: move norm_path,
+                error: "Source map is missing a sources array.",
+            },
+        }
+    }
+    if !sources_val.is_array() {
+        return .Invalid {
+            err: InvalidSourceMap {
+                path: move norm_path,
+                error: "Source map is missing a sources array.",
+            },
+        }
+    }
+
+    let sources: Vec<str> = []
+    for i in 0..sources_val.len() {
+        if sources_val.at_view(i) is .Some(item) {
+            if item.as_str() is .Some(s) {
+                sources.push(sm_normalize_path(s))
+            }
+        }
+    }
+
+    let map_file: Option<str> = .None
+    if val.get_view("file") is .Some(file_val) {
+        if file_val.as_str() is .Some(f) {
+            map_file = .Some(sm_normalize_path(f))
+        }
+    }
+
+    .Valid {
+        map: ParsedSourceMap {
+            path: move norm_path,
+            file: move map_file,
+            sources: move sources,
+        },
+    }
+}
+
+priv fn push_unique(mut out: Vec<str>, move item: str) {
+    if !item.is_empty() && !out.contains(item) {
+        out.push(move item)
+    }
+}
+
+priv fn map_lookup_keys(map: ParsedSourceMap) -> Vec<str> {
+    let keys: Vec<str> = []
+    push_unique(mut keys, map.path.clone())
+    push_unique(mut keys, sm_basename(map.path))
+    if map.path.ends_with(".map") && map.path.len() >= 4 {
+        let gen_owned = map.path[0..(map.path.len() - 4)].clone()
+        let gen_base = sm_basename(gen_owned)
+        push_unique(mut keys, move gen_owned)
+        push_unique(mut keys, move gen_base)
+    }
+    if map.file is .Some(f) {
+        let f_base = sm_basename(f)
+        push_unique(mut keys, f.clone())
+        push_unique(mut keys, f_base.clone())
+        push_unique(mut keys, "$f.map")
+        push_unique(mut keys, "$f_base.map")
+    }
+    keys
+}
+
+priv fn candidate_lookup_keys(file_path: str) -> Vec<str> {
+    let norm = sm_normalize_path(file_path)
+    let base = sm_basename(norm)
+    [norm.clone(), base.clone(), "$norm.map", "$base.map"]
+}
+
+/// Analyze source maps for a bundle inventory and optional private source-map artifacts.
+pub fn analyze_source_maps(
+    bundle_inventory: Vec<FileEntry>,
+    source_map_files: Vec<UnzippedFile>,
+) -> SourceMapSummary {
+    let bundle_source_map_files: Vec<str> = []
+    let source_mapping_url_references: Vec<SourceMapReference> = []
+    let review_candidates: Vec<FileEntry> = []
+
+    for file in bundle_inventory {
+        if file.tags.contains("SOURCE_MAP") || file.path.ends_with(".map") {
+            bundle_source_map_files.push(file.path.clone())
+        }
+        let refs = extract_source_map_references(file)
+        source_mapping_url_references.append_move(move refs)
+        if is_generated_review_candidate(file) {
+            review_candidates.push(file.clone())
+        }
+    }
+
+    let notes: Vec<str> = []
+    if !bundle_source_map_files.is_empty() {
+        notes.push("Production bundle contains source map files.")
+    }
+    if !source_mapping_url_references.is_empty() {
+        notes.push("Production bundle contains sourceMappingURL references.")
+    }
+
+    let public_exposure = !bundle_source_map_files.is_empty() || !source_mapping_url_references.is_empty()
+
+    if source_map_files.is_empty() {
+        let missing: Vec<str> = []
+        for cand in review_candidates {
+            missing.push(cand.path.clone())
+        }
+        let status: SourceMapArtifactStatus = if review_candidates.len() > 0 { .Missing } else { .NotProvided }
+        return SourceMapSummary {
+            status: status,
+            artifact_provided: false,
+            public_exposure: public_exposure,
+            review_candidate_count: review_candidates.len(),
+            source_map_file_count: 0,
+            valid_source_map_count: 0,
+            invalid_source_maps: [],
+            exposed_source_map_files: move bundle_source_map_files,
+            source_mapping_url_references: move source_mapping_url_references,
+            matched_generated_files: [],
+            missing_generated_files: move missing,
+            orphan_source_maps: [],
+            notes: move notes,
+        }
+    }
+
+    let parsed_maps: Vec<ParsedSourceMap> = []
+    let invalid_source_maps: Vec<InvalidSourceMap> = []
+    let sm_file_count: u64 = 0
+
+    for file in source_map_files {
+        if get_extension(file.path) == ".map" {
+            sm_file_count += 1
+        }
+        match parse_source_map(file) {
+            .Skipped => {}
+            .Valid { map } => { parsed_maps.push(move map) }
+            .Invalid { err } => { invalid_source_maps.push(move err) }
+        }
+    }
+
+    // Map normalized lookup key -> index in parsed_maps (last write wins, matching TS Map.set).
+    let lookup: Map<str, u64> = Map.new()
+    for idx in 0..parsed_maps.len() {
+        let keys = map_lookup_keys(parsed_maps[idx])
+        for key in keys {
+            lookup.insert(sm_normalize_path(key), idx)
+        }
+    }
+
+    let matched_map_paths: Set<str> = Set.new()
+    let matched_generated_files: Vec<str> = []
+    let missing_generated_files: Vec<str> = []
+
+    for candidate in review_candidates {
+        let keys = candidate_lookup_keys(candidate.path)
+        let matched_idx: Option<u64> = .None
+        for key in keys {
+            let norm_k = sm_normalize_path(key)
+            if lookup.lookup(norm_k) is .Some(idx) {
+                matched_idx = .Some(idx)
+                break
+            }
+        }
+        if matched_idx is .Some(idx) {
+            push_unique(mut matched_generated_files, candidate.path.clone())
+            let _ = matched_map_paths.insert(parsed_maps[idx].path.clone())
+        } else {
+            missing_generated_files.push(candidate.path.clone())
+        }
+    }
+
+    let missing_ref_targets: Vec<str> = []
+    for reference in source_mapping_url_references {
+        if reference.inline {
+            continue
+        }
+        let keys: Vec<str> = []
+        if reference.resolved_target is .Some(rt) && !rt.is_empty() {
+            keys.push(sm_normalize_path(rt))
+        }
+        if !reference.target.is_empty() {
+            keys.push(sm_normalize_path(reference.target))
+            let base = sm_basename(reference.target)
+            if !base.is_empty() {
+                keys.push(sm_normalize_path(base))
+            }
+        }
+        let matched_idx: Option<u64> = .None
+        for key in keys {
+            if lookup.lookup(key) is .Some(idx) {
+                matched_idx = .Some(idx)
+                break
+            }
+        }
+        if matched_idx is .Some(idx) {
+            let _ = matched_map_paths.insert(parsed_maps[idx].path.clone())
+            push_unique(mut matched_generated_files, reference.file_path.clone())
+        } else {
+            let miss_target = match reference.resolved_target {
+                .Some(rt) => rt.clone()
+                .None => reference.target.clone()
+            }
+            missing_ref_targets.push(move miss_target)
+        }
+    }
+
+    let orphan_source_maps: Vec<str> = []
+    for map in parsed_maps {
+        if !matched_map_paths.contains(map.path) {
+            orphan_source_maps.push(map.path.clone())
+        }
+    }
+
+    if !invalid_source_maps.is_empty() {
+        notes.push("One or more source map files could not be parsed.")
+    }
+    if !missing_ref_targets.is_empty() {
+        let joined = std.text.join(missing_ref_targets, ", ")
+        notes.push("Missing source maps for references: $joined")
+    }
+
+    let status: SourceMapArtifactStatus = if parsed_maps.is_empty() {
+        .Invalid
+    } else if review_candidates.is_empty() && source_mapping_url_references.is_empty() {
+        .NotRequired
+    } else if matched_generated_files.is_empty() {
+        .Mismatch
+    } else if !missing_generated_files.is_empty() || !missing_ref_targets.is_empty() {
+        .Partial
+    } else {
+        .Matched
+    }
+
+    let combined_missing: Vec<str> = []
+    for m in missing_generated_files {
+        push_unique(mut combined_missing, m.clone())
+    }
+    for m in missing_ref_targets {
+        push_unique(mut combined_missing, m.clone())
+    }
+
+    SourceMapSummary {
+        status: status,
+        artifact_provided: true,
+        public_exposure: public_exposure,
+        review_candidate_count: review_candidates.len(),
+        source_map_file_count: sm_file_count,
+        valid_source_map_count: parsed_maps.len(),
+        invalid_source_maps: move invalid_source_maps,
+        exposed_source_map_files: move bundle_source_map_files,
+        source_mapping_url_references: move source_mapping_url_references,
+        matched_generated_files: move matched_generated_files,
+        missing_generated_files: move combined_missing,
+        orphan_source_maps: move orphan_source_maps,
+        notes: move notes,
+    }
+}

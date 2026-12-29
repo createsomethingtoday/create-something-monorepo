@@ -1,0 +1,75 @@
+namespace ascii_renderer_wasm
+
+priv fn write_ascii_into(text: str, mut out: [u8]) -> u32 {
+    let n = text.len()
+    let to_copy = if n < out.len() { n } else { out.len() }
+    for i in 0..to_copy {
+        out[i] = text.byte(i)
+    }
+    n.to_u32()
+}
+
+/// Render a 3D procedural scene (`0=sphere, 1=cube, 2=torus, 3=donut`) into `out`.
+/// Returns total ASCII byte length (`rows * cols + max(0, rows - 1)`), or 0 on invalid scene_id.
+@export("render_scene_3d")
+pub fn render_scene_3d(
+    scene_id: u32,
+    width: u32,
+    height: u32,
+    cell_w: u32,
+    cell_h: u32,
+    samples: u32,
+    global_contrast: f64,
+    directional_contrast: f64,
+    rx: f64,
+    ry: f64,
+    rz: f64,
+    mut out: [u8],
+) -> u32 {
+    let .Some(scene) = ascii_renderer.Scene3D.from_id(scene_id) else {
+        return 0
+    }
+    let cfg = ascii_renderer.AsciiRendererConfig {
+        cell_width: cell_w.to_u64(),
+        cell_height: cell_h.to_u64(),
+        samples_per_circle: samples.to_u64(),
+        global_contrast,
+        directional_contrast,
+    }
+    let renderer = ascii_renderer.AsciiRenderer.new(cfg)
+    let rot = ascii_renderer.Rotation3D { x: rx, y: ry, z: rz }
+    let res = renderer.render_scene_3d(width.to_u64(), height.to_u64(), scene, rot)
+    write_ascii_into(res.text, mut out)
+}
+
+/// Render a 1-, 3-, or 4-channel pixel buffer (`pixels`) into `out`.
+/// Returns total ASCII byte length.
+@export("render_rgba_buffer")
+pub fn render_rgba_buffer(
+    pixels: [u8],
+    width: u32,
+    height: u32,
+    channels: u32,
+    cell_w: u32,
+    cell_h: u32,
+    samples: u32,
+    global_contrast: f64,
+    directional_contrast: f64,
+    mut out: [u8],
+) -> u32 {
+    let cfg = ascii_renderer.AsciiRendererConfig {
+        cell_width: cell_w.to_u64(),
+        cell_height: cell_h.to_u64(),
+        samples_per_circle: samples.to_u64(),
+        global_contrast,
+        directional_contrast,
+    }
+    let renderer = ascii_renderer.AsciiRenderer.new(cfg)
+    let res = renderer.render_buffer(
+        pixels,
+        width.to_u64(),
+        height.to_u64(),
+        channels.to_u64(),
+    )
+    write_ascii_into(res.text, mut out)
+}

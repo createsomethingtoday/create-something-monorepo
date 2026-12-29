@@ -1,0 +1,314 @@
+namespace bundle_scanner_core
+
+/// Replace Windows backslash separators with forward slashes.
+pub fn normalize_separators(path: str) -> str {
+    std.text.replace_ascii_byte(path, '\\', '/')
+}
+
+/// Expand `{a,b,c}` brace groups in a glob pattern.
+pub fn expand_braces(pattern: str) -> Vec<str> {
+    let open_idx: Option<u64> = .None
+    let close_idx: Option<u64> = .None
+    let depth: u64 = 0
+    let has_comma = false
+
+    let i: u64 = 0
+    while i < pattern.len() {
+        let b = pattern.byte(i)
+        if b == '\\' {
+            i += 2
+            continue
+        }
+        if b == '{' {
+            if depth == 0 {
+                open_idx = .Some(i)
+                has_comma = false
+            }
+            depth += 1
+        } else if b == ',' && depth == 1 {
+            has_comma = true
+        } else if b == '}' && depth > 0 {
+            depth -= 1
+            if depth == 0 {
+                if has_comma {
+                    close_idx = .Some(i)
+                    break
+                } else {
+                    open_idx = .None
+                }
+            }
+        }
+        i += 1
+    }
+
+    let .Some(open) = open_idx else { return [pattern.clone()] }
+    let .Some(close) = close_idx else { return [pattern.clone()] }
+
+    let prefix: view str = pattern[0..open]
+    let inner: view str = pattern[(open + 1)..close]
+    let suffix: view str = pattern[(close + 1)..pattern.len()]
+
+    let alts: Vec<str> = []
+    let seg_start: u64 = 0
+    let sub_depth: u64 = 0
+    let j: u64 = 0
+    while j < inner.len() {
+        let b = inner.byte(j)
+        if b == '\\' {
+            j += 2
+            continue
+        }
+        if b == '{' {
+            sub_depth += 1
+        } else if b == '}' && sub_depth > 0 {
+            sub_depth -= 1
+        } else if b == ',' && sub_depth == 0 {
+            alts.push(inner[seg_start..j].clone())
+            seg_start = j + 1
+        }
+        j += 1
+    }
+    alts.push(inner[seg_start..inner.len()].clone())
+
+    let out: Vec<str> = []
+    for alt in alts {
+        let combined = "$prefix$alt$suffix"
+        let expanded = expand_braces(combined)
+        out.append_move(move expanded)
+    }
+    out
+}
+
+/// Match a single path segment (no `/`) against a single glob segment (`*`, `?`, `[...]`, `\x`).
+priv fn match_segment(seg: str, pat: str) -> bool {
+    let si: u64 = 0
+    let pi: u64 = 0
+    match_segment_at(seg, mut si, pat, mut pi)
+}
+
+priv fn match_segment_at(seg: str, mut si: u64, pat: str, mut pi: u64) -> bool {
+    let star_pi: Option<u64> = .None
+    let star_si: u64 = 0
+
+    while si < seg.len() {
+        if pi < pat.len() {
+            let pb = pat.byte(pi)
+            if pb == '*' {
+                star_pi = .Some(pi)
+                star_si = si
+                pi += 1
+                continue
+            }
+            if pb == '?' {
+                si += 1
+                pi += 1
+                continue
+            }
+            if pb == '\\' && pi + 1 < pat.len() {
+                if seg.byte(si) == pat.byte(pi + 1) {
+                    si += 1
+                    pi += 2
+                    continue
+                }
+            } else if pb == '[' {
+                let (matched, next_pi) = match_char_class(seg.byte(si), pat, pi)
+                if matched {
+                    si += 1
+                    pi = next_pi
+                    continue
+                }
+            } else if seg.byte(si) == pb {
+                si += 1
+                pi += 1
+                continue
+            }
+        }
+
+        if star_pi is .Some(sp) {
+            star_si += 1
+            si = star_si
+            pi = sp + 1
+            continue
+        }
+        return false
+    }
+
+    while pi < pat.len() && pat.byte(pi) == '*' {
+        pi += 1
+    }
+    pi == pat.len()
+}
+
+priv fn match_char_class(ch: u8, pat: str, open: u64) -> (bool, u64) {
+    let i = open + 1
+    if i >= pat.len() {
+        return (ch == '[', open + 1)
+    }
+    let negated = false
+    if pat.byte(i) == '!' || pat.byte(i) == '^' {
+        negated = true
+        i += 1
+    }
+    let found = false
+    let first = true
+    while i < pat.len() {
+        let b = pat.byte(i)
+        if b == ']' && !first {
+            let ok = if negated { !found } else { found }
+            return (ok, i + 1)
+        }
+        first = false
+        let lo = b
+        if b == '\\' && i + 1 < pat.len() {
+            i += 1
+            lo = pat.byte(i)
+        }
+        if i + 2 < pat.len() && pat.byte(i + 1) == '-' && pat.byte(i + 2) != ']' {
+            let hi = pat.byte(i + 2)
+            i += 3
+            if ch >= lo && ch <= hi {
+                found = true
+            }
+        } else {
+            if ch == lo {
+                found = true
+            }
+            i += 1
+        }
+    }
+    // Unclosed `[`: treat literally.
+    (ch == '[', open + 1)
+}
+
+priv fn is_dot_segment(s: str) -> bool {
+    s == "." || s == ".."
+}
+
+/// Match path segments against glob pattern segments using memoized DP (no exponential blowup).
+priv fn match_segments(path_segs: Vec<str>, pat_segs: Vec<str>) -> bool {
+    let pn = path_segs.len()
+    let gn = pat_segs.len()
+    let cols = pn + 1
+    // dp[gi * cols + si]: whether pat_segs[gi..] matches path_segs[si..]
+    let dp: Vec<bool> = Vec.filled((gn + 1) * cols, false)
+    dp[gn * cols + pn] = true
+
+    let gi = gn
+    while gi > 0 {
+        gi -= 1
+        let pat_seg = pat_segs[gi]
+        let is_globstar = pat_seg == "**"
+        let is_trailing_globstar = is_globstar && gi > 0 && gi == gn - 1
+
+        let si = pn + 1
+        while si > 0 {
+            si -= 1
+            let ok = false
+            if is_globstar {
+                if is_trailing_globstar {
+                    // Trailing `/**` requires >= 1 remaining non-dot segment (matches minimatch).
+                    if si < pn && !is_dot_segment(path_segs[si]) {
+                        ok = dp[(gi + 1) * cols + (si + 1)] || dp[gi * cols + (si + 1)]
+                    }
+                } else if gn == 1 {
+                    // Bare `**` matches 1+ non-dot segments.
+                    if si < pn && !is_dot_segment(path_segs[si]) {
+                        ok = dp[(gi + 1) * cols + (si + 1)] || dp[gi * cols + (si + 1)]
+                    }
+                } else {
+                    // Leading or interior `**/` matches 0 or more non-dot segments.
+                    if dp[(gi + 1) * cols + si] {
+                        ok = true
+                    } else if si < pn && !is_dot_segment(path_segs[si]) {
+                        ok = dp[gi * cols + (si + 1)]
+                    }
+                }
+            } else if si < pn && match_segment(path_segs[si], pat_seg) {
+                ok = dp[(gi + 1) * cols + (si + 1)]
+            }
+            dp[gi * cols + si] = ok
+        }
+    }
+
+    dp[0]
+}
+
+priv fn path_basename(normalized_path: str) -> str {
+    let idx = std.text.rfind(normalized_path, "/") catch {
+        std.NotFound { .. } => return normalized_path.clone()
+    }
+    normalized_path[(idx + 1)..normalized_path.len()].clone()
+}
+
+/// Match a single normalized file path against a single expanded glob pattern
+/// with minimatch `{ dot: true, matchBase: true }` semantics.
+pub fn match_glob(file_path: str, pattern: str) -> bool {
+    let norm_path = normalize_separators(file_path)
+    let norm_pat = normalize_separators(pattern)
+    let expanded = expand_braces(norm_pat)
+    for pat in expanded {
+        if !pat.contains("/") {
+            // matchBase: true matches against basename as well as single-segment path.
+            let base = path_basename(norm_path)
+            if match_segment(base, pat) || match_segment(norm_path, pat) {
+                return true
+            }
+        } else {
+            let path_segs = norm_path.split("/")
+            let pat_segs = pat.split("/")
+            if match_segments(path_segs, pat_segs) {
+                return true
+            }
+        }
+    }
+    false
+}
+
+/// Check if a file path matches any of the provided glob patterns.
+/// Returns true when patterns is empty (parity with TS `matchesAnyGlob`).
+pub fn matches_any_glob(file_path: str, patterns: Vec<str>) -> bool {
+    if patterns.is_empty() {
+        return true
+    }
+    for pattern in patterns {
+        if match_glob(file_path, pattern) {
+            return true
+        }
+    }
+    false
+}
+
+/// Check if a file should be excluded based on exclusion patterns.
+pub fn should_exclude(file_path: str, exclude_patterns: Vec<str>) -> bool {
+    matches_any_glob(file_path, exclude_patterns)
+}
+
+/// Get the lowercased file extension including leading dot, or empty string if none.
+pub fn get_extension(file_path: str) -> str {
+    let last_dot = std.text.rfind(file_path, ".") catch {
+        std.NotFound { .. } => return ""
+    }
+    let has_fwd = true
+    let fwd = std.text.rfind(file_path, "/") catch {
+        std.NotFound { .. } => {
+            has_fwd = false
+            0
+        }
+    }
+    let has_back = true
+    let back = std.text.rfind(file_path, "\\") catch {
+        std.NotFound { .. } => {
+            has_back = false
+            0
+        }
+    }
+
+    if has_fwd && last_dot <= fwd {
+        return ""
+    }
+    if has_back && last_dot <= back {
+        return ""
+    }
+    let raw = file_path[last_dot..file_path.len()].clone()
+    std.text.ascii_lower_str(raw)
+}

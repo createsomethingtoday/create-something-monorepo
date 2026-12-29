@@ -1,0 +1,341 @@
+namespace bundle_scanner_cli
+
+pub const VERSION: str = "0.1.0-blood"
+
+priv fn write_line(s: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("$s\n")?
+}
+
+priv fn write_err(s: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln(s)
+}
+
+priv fn print_usage() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    write_line("Bundle Scanner (Blood Phase 1 Pilot) - Deterministic Webflow Marketplace bundle analysis")?
+    write_line("")?
+    write_line("Usage: bundle-scanner-blood <command> [options]")?
+    write_line("")?
+    write_line("Commands:")?
+    write_line("  scan <dir-or-manifest-json> [--source-maps <dir>] [--json] [--email]")?
+    write_line("                                Scan extracted bundle directory or JSON manifest")?
+    write_line("  priority <input-json>         Score and sort submission queue JSON")?
+    write_line("  route <input-json>            Run ReviewRouter on single or batch submission JSON")?
+    write_line("  correlate <input-json>        Run CorrelationAnalyzer on recorded submissions JSON")?
+    write_line("  glob <input-json>             Evaluate glob matching cases JSON")?
+    write_line("  ruleset [--json]              Print default ruleset metadata and rule count (or JSON)")?
+    write_line("  version                       Show version")?
+    write_line("  help                          Show this help")?
+}
+
+priv fn collect_dir_files(
+    root: str,
+    rel_prefix: str,
+    mut out: Vec<bundle_scanner_core.UnzippedFile>,
+) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let dir_path = if rel_prefix.is_empty() { root.clone() } else { "$root/$rel_prefix" }
+    let entries = std.sys.Fs.list(dir_path)?
+
+    // Sort entry names deterministically so directory traversal order is reproducible.
+    let names: Vec<str> = Vec.with_capacity(entries.len())
+    let kinds: Map<str, bool> = Map.new()
+    for entry in entries {
+        let is_dir = match entry.kind {
+            .Dir => true
+            _ => false
+        }
+        names.push(entry.name.clone())
+        kinds.insert(entry.name.clone(), is_dir)
+    }
+    names.sort()
+
+    for name in names {
+        let rel = if rel_prefix.is_empty() { name.clone() } else { "$rel_prefix/$name" }
+        let full = "$root/$rel"
+        let is_dir = kinds.lookup(name) ?? false
+        if is_dir {
+            collect_dir_files(root, rel, mut out)?
+        } else {
+            let data = std.sys.Fs.read(full) catch { std.sys.IoError { .. } => continue }
+            out.push(bundle_scanner_core.UnzippedFile {
+                path: move rel,
+                data: move data,
+            })
+        }
+    }
+}
+
+priv fn cmd_scan(args: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio }
+    fails { std.sys.IoError } {
+    let target = ""
+    let source_maps_dir = ""
+    let emit_email = false
+    let include_sm_flag = false
+
+    let i: u64 = 1
+    while i < args.len() {
+        let arg = args[i]
+        if arg == "--source-maps" && i + 1 < args.len() {
+            source_maps_dir = args[i + 1].clone()
+            include_sm_flag = true
+            i += 2
+        } else if arg == "--email" {
+            emit_email = true
+            i += 1
+        } else if arg == "--json" {
+            emit_email = false
+            i += 1
+        } else if !arg.starts_with("--") && target.is_empty() {
+            target = arg.clone()
+            i += 1
+        } else {
+            i += 1
+        }
+    }
+
+    if target.is_empty() {
+        write_err("error: scan requires <dir-or-manifest-json>")
+        return 2
+    }
+
+    let st = std.sys.Fs.stat(target) catch {
+        std.sys.IoError { .. } => {
+            write_err("error: cannot access '$target'")
+            return 1
+        }
+    }
+
+    let now_ns = std.sys.Clock.now()
+    let created_at = std.time.format_rfc3339(std.sys.Clock.wall())
+
+    let extra_source_maps: Vec<bundle_scanner_core.UnzippedFile> = []
+    if !source_maps_dir.is_empty() {
+        collect_dir_files(source_maps_dir, "", mut extra_source_maps) catch {
+            std.sys.IoError { .. } => {
+                write_err("error: cannot read source-maps directory '$source_maps_dir'")
+                return 1
+            }
+        }
+    }
+
+    let is_dir = match st.kind {
+        .Dir => true
+        _ => false
+    }
+
+    let report = if is_dir {
+        let files: Vec<bundle_scanner_core.UnzippedFile> = []
+        collect_dir_files(target, "", mut files)?
+        bundle_scanner_core.scan_files_at(
+            files,
+            extra_source_maps,
+            include_sm_flag,
+            bundle_scanner_core.default_ruleset(),
+            bundle_scanner_core.default_config(),
+            now_ns,
+            created_at,
+        )
+    } else {
+        let text = std.sys.Fs.read_text(target) catch {
+            std.sys.IoError { .. } => {
+                write_err("error: failed reading manifest '$target'")
+                return 1
+            }
+            std.Malformed { .. } => {
+                write_err("error: manifest '$target' is not valid UTF-8")
+                return 1
+            }
+        }
+        let req = std.json.decode<bundle_scanner_core.ScanManifestRequest>(text) catch {
+            std.json.Bad { .. } => {
+                write_err("error: invalid scan manifest JSON in '$target'")
+                return 1
+            }
+        }
+
+        let files: Vec<bundle_scanner_core.UnzippedFile> = Vec.with_capacity(req.files.len())
+        for f in req.files {
+            files.push(bundle_scanner_core.unzipped_text_file(f.path, f.content))
+        }
+
+        let sm_files: Vec<bundle_scanner_core.UnzippedFile> = Vec.with_capacity(req.source_maps.len() + extra_source_maps.len())
+        for sm in req.source_maps {
+            sm_files.push(bundle_scanner_core.unzipped_text_file(sm.path, sm.content))
+        }
+        sm_files.append_move(move extra_source_maps)
+
+        let eff_now = req.now_ns ?? now_ns
+        let eff_created = match req.created_at {
+            .Some(ts) => ts.clone()
+            .None => created_at.clone()
+        }
+
+        bundle_scanner_core.scan_files_at(
+            files,
+            sm_files,
+            req.include_source_map_summary || include_sm_flag,
+            bundle_scanner_core.default_ruleset(),
+            bundle_scanner_core.default_config(),
+            eff_now,
+            eff_created,
+        )
+    }
+
+    if emit_email {
+        let email = if report.verdict == .Pass {
+            bundle_scanner_core.generate_pass_email(report)
+        } else {
+            bundle_scanner_core.generate_rejection_email(report)
+        }
+        write_line(email)?
+    } else {
+        let json = std.json.encode(report)
+        write_line(json)?
+    }
+    0
+}
+
+priv fn read_json_arg(args: Vec<str>, cmd_name: str) -> Option<str>
+    needs { std.sys.Fs, std.sys.Stdio } {
+    if args.len() < 2 {
+        write_err("error: $cmd_name requires <input-json>")
+        return .None
+    }
+    let path = args[1]
+    let text = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } => {
+            write_err("error: failed to read '$path'")
+            return .None
+        }
+        std.Malformed { .. } => {
+            write_err("error: '$path' is not valid UTF-8")
+            return .None
+        }
+    }
+    .Some(move text)
+}
+
+priv fn cmd_priority(args: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Stdio }
+    fails { std.sys.IoError } {
+    let .Some(text) = read_json_arg(args, "priority") else { return 2 }
+    let out = bundle_scanner_core.run_priority_json(text) catch {
+        std.json.Bad { .. } => {
+            write_err("error: invalid priority input JSON")
+            return 1
+        }
+    }
+    write_line(out)?
+    0
+}
+
+priv fn cmd_route(args: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Stdio }
+    fails { std.sys.IoError } {
+    let .Some(text) = read_json_arg(args, "route") else { return 2 }
+    let out = bundle_scanner_core.run_route_json(text) catch {
+        std.json.Bad { .. } => {
+            write_err("error: invalid route input JSON")
+            return 1
+        }
+    }
+    write_line(out)?
+    0
+}
+
+priv fn cmd_correlate(args: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio }
+    fails { std.sys.IoError } {
+    let .Some(text) = read_json_arg(args, "correlate") else { return 2 }
+    let gen_at = std.time.format_rfc3339(std.sys.Clock.wall())
+    let out = bundle_scanner_core.run_correlate_json(text, gen_at) catch {
+        std.json.Bad { .. } => {
+            write_err("error: invalid correlate input JSON")
+            return 1
+        }
+    }
+    write_line(out)?
+    0
+}
+
+priv fn cmd_glob(args: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Stdio }
+    fails { std.sys.IoError } {
+    let .Some(text) = read_json_arg(args, "glob") else { return 2 }
+    let out = bundle_scanner_core.run_glob_cases_json(text) catch {
+        std.json.Bad { .. } => {
+            write_err("error: invalid glob input JSON")
+            return 1
+        }
+    }
+    write_line(out)?
+    0
+}
+
+priv fn cmd_ruleset(args: Vec<str>) -> u8
+    needs { std.sys.Stdio }
+    fails { std.sys.IoError } {
+    let rs = bundle_scanner_core.default_ruleset()
+    let as_json = args.len() >= 2 && args[1] == "--json"
+    if as_json {
+        write_line(std.json.encode(rs))?
+        return 0
+    }
+    let matcher_count: u64 = 0
+    for r in rs.rules {
+        matcher_count += r.matchers.len()
+    }
+    write_line("Ruleset: ${rs.ruleset_version}")?
+    write_line("Schema: ${rs.schema_version}")?
+    if rs.generated_at is .Some(ts) {
+        write_line("Generated: $ts")?
+    }
+    write_line("Rules: ${rs.rules.len()}")?
+    write_line("Matchers: ${matcher_count}")?
+    for r in rs.rules {
+        write_line("  - ${r.rule_id} [${r.category}] ${r.name} (${r.matchers.len()} matchers)")?
+    }
+    0
+}
+
+/// Dispatch CLI args (shared by `main` and `MemFs`/`Clock.Fixed` tests).
+pub fn run_cli(args: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio }
+    fails { std.sys.IoError } {
+    if args.is_empty() {
+        print_usage()?
+        return 0
+    }
+
+    let cmd = args[0]
+    if cmd == "scan" {
+        cmd_scan(args)?
+    } else if cmd == "priority" {
+        cmd_priority(args)?
+    } else if cmd == "route" {
+        cmd_route(args)?
+    } else if cmd == "correlate" {
+        cmd_correlate(args)?
+    } else if cmd == "glob" {
+        cmd_glob(args)?
+    } else if cmd == "ruleset" {
+        cmd_ruleset(args)?
+    } else if cmd == "version" || cmd == "--version" {
+        write_line("bundle-scanner-blood $VERSION")?
+        0
+    } else if cmd == "help" || cmd == "--help" || cmd == "-h" {
+        print_usage()?
+        0
+    } else {
+        write_err("Unknown command: $cmd")
+        print_usage()?
+        1
+    }
+}
+
+pub fn main() -> u8
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock }
+    fails { std.sys.IoError } {
+    let args = std.os.args()
+    run_cli(args)?
+}

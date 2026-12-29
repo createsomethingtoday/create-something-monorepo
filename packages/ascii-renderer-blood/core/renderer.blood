@@ -1,0 +1,277 @@
+namespace ascii_renderer
+
+/// Built-in 3D procedural scenes matching packages/ascii-renderer.
+@derive(std.Copy, std.Eq, std.Show)
+pub enum Scene3D {
+    Sphere,
+    Cube,
+    Torus,
+    Donut,
+}
+
+/// Parse a scene name (`sphere`, `cube`, `torus`, `donut`).
+pub fn Scene3D.parse(name: str) -> Option<Scene3D> {
+    if name == "sphere" {
+        .Some(.Sphere)
+    } else if name == "cube" {
+        .Some(.Cube)
+    } else if name == "torus" {
+        .Some(.Torus)
+    } else if name == "donut" {
+        .Some(.Donut)
+    } else {
+        .None
+    }
+}
+
+/// Decode a numeric scene ID (`0=sphere, 1=cube, 2=torus, 3=donut`).
+pub fn Scene3D.from_id(id: u32) -> Option<Scene3D> {
+    if id == 0 {
+        .Some(.Sphere)
+    } else if id == 1 {
+        .Some(.Cube)
+    } else if id == 2 {
+        .Some(.Torus)
+    } else if id == 3 {
+        .Some(.Donut)
+    } else {
+        .None
+    }
+}
+
+/// 3D Euler rotation angles in radians.
+@derive(std.Copy, std.Eq, std.Show)
+pub struct Rotation3D {
+    pub x: f64 = 0.0,
+    pub y: f64 = 0.0,
+    pub z: f64 = 0.0,
+}
+
+/// Renderer configuration matching TypeScript AsciiRendererConfig defaults.
+@derive(std.Copy, std.Eq, std.Show)
+pub struct AsciiRendererConfig {
+    pub cell_width: u64 = 8,
+    pub cell_height: u64 = 16,
+    pub samples_per_circle: u64 = 12,
+    pub global_contrast: f64 = 2.0,
+    pub directional_contrast: f64 = 3.0,
+}
+
+/// Rendered ASCII frame with dimensions and newline-delimited text.
+@derive(std.Eq, std.Show)
+pub struct AsciiRenderResult {
+    pub cols: u64,
+    pub rows: u64,
+    pub text: str,
+}
+
+/// Shape-aware 6D ASCII renderer with contrast enhancement and quantized lookup cache.
+pub struct AsciiRenderer {
+    pub config: AsciiRendererConfig,
+    priv lookup: CachedLookup,
+}
+
+/// Construct a new renderer with the given configuration (ASCII-95 charset, 5-bit cache).
+pub fn AsciiRenderer.new(config: AsciiRendererConfig) -> AsciiRenderer {
+    let shapes = get_character_shapes(.Ascii95)
+    AsciiRenderer {
+        config,
+        lookup: CachedLookup.new(shapes, 5),
+    }
+}
+
+/// Construct a new renderer with a custom character set.
+pub fn AsciiRenderer.with_charset(config: AsciiRendererConfig, charset: Charset) -> AsciiRenderer {
+    let shapes = get_character_shapes(charset)
+    AsciiRenderer {
+        config,
+        lookup: CachedLookup.new(shapes, 5),
+    }
+}
+
+/// Construct a renderer using default settings (8x16 cells, 12 samples, contrast 2.0/3.0).
+pub fn AsciiRenderer.default() -> AsciiRenderer {
+    AsciiRenderer.new(AsciiRendererConfig {})
+}
+
+/// Clear the quantized shape-vector lookup cache.
+pub fn AsciiRenderer.clear_cache(mut r: AsciiRenderer) {
+    r.lookup.clear()
+}
+
+/// Current number of cached quantized lookup entries.
+pub fn AsciiRenderer.cache_size(r: AsciiRenderer) -> u64 {
+    r.lookup.cache_size()
+}
+
+/// Render an arbitrary lightness callback `(px, py) -> [0.0, 1.0]` to ASCII.
+pub fn AsciiRenderer.render_function(
+    mut r: AsciiRenderer,
+    width: u64,
+    height: u64,
+    get_lightness: (u64, u64) -> f64,
+) -> AsciiRenderResult {
+    let cell_w = r.config.cell_width
+    let cell_h = r.config.cell_height
+    if cell_w == 0 || cell_h == 0 || width == 0 || height == 0 {
+        return AsciiRenderResult { cols: 0, rows: 0, text: "" }
+    }
+
+    let cols = width / cell_w
+    let rows = height / cell_h
+    if cols == 0 || rows == 0 {
+        return AsciiRenderResult { cols, rows, text: "" }
+    }
+
+    let cell_wf = cell_w.to_f64()
+    let cell_hf = cell_h.to_f64()
+    let samples = r.config.samples_per_circle
+    let ext_samples: u64 = if samples > 10 { samples - 4 } else { 6 }
+    let global_c = r.config.global_contrast
+    let dir_c = r.config.directional_contrast
+    let use_dir = dir_c > 1.0
+
+    let total_bytes = rows * cols + (rows - 1)
+    let out = std.bytes.Bytes.with_capacity(total_bytes)
+
+    for row in 0..rows {
+        if row > 0 {
+            out.push_byte('\n')
+        }
+        let cell_y = (row * cell_h).to_f64()
+        for col in 0..cols {
+            let cell_x = (col * cell_w).to_f64()
+
+            let internal = sample_cell_shape_vector(
+                width,
+                height,
+                cell_x,
+                cell_y,
+                cell_wf,
+                cell_hf,
+                samples,
+                get_lightness,
+            )
+
+            let external: Option<ExternalVector> = if use_dir {
+                .Some(sample_external_vector(
+                    width,
+                    height,
+                    cell_x,
+                    cell_y,
+                    cell_wf,
+                    cell_hf,
+                    ext_samples,
+                    get_lightness,
+                ))
+            } else {
+                .None
+            }
+
+            let enhanced = apply_contrast(internal, external, global_c, dir_c)
+            let ch = r.lookup.find(enhanced)
+            out.push_byte(ch)
+        }
+    }
+
+    AsciiRenderResult {
+        cols,
+        rows,
+        text: out.to_str() ?? "",
+    }
+}
+
+/// Render a 1-channel (grayscale), 3-channel (RGB), or 4-channel (RGBA) byte buffer.
+pub fn AsciiRenderer.render_buffer(
+    mut r: AsciiRenderer,
+    buffer: [u8],
+    width: u64,
+    height: u64,
+    channels: u64,
+) -> AsciiRenderResult {
+    let ch: u64 = if channels == 1 || channels == 3 || channels == 4 { channels } else { 4 }
+    r.render_function(width, height) { px, py =>
+        buffer_lightness(buffer, width, ch, px, py)
+    }
+}
+
+/// Evaluate exact scene lightness at pixel `(px, py)` matching TypeScript `renderScene3D`.
+pub fn scene_3d_lightness(
+    width: u64,
+    height: u64,
+    scene: Scene3D,
+    rot: Rotation3D,
+    px: u64,
+    py: u64,
+) -> f64 {
+    let x = (px.to_f64() / width.to_f64()) * 2.0 - 1.0
+    let y = (py.to_f64() / height.to_f64()) * 2.0 - 1.0
+
+    match scene {
+        .Sphere => {
+            let r2 = x * x + y * y
+            if r2 > 0.8 { return 0.0 }
+
+            let z = std.f64.sqrt(0.8 - r2)
+            let nx = x * std.f64.cos(rot.y) - z * std.f64.sin(rot.y)
+            let ny = y * std.f64.cos(rot.x) - z * std.f64.sin(rot.x)
+            let nz = z * std.f64.cos(rot.y) * std.f64.cos(rot.x)
+            let raw = nx * 0.3 + ny * -0.3 + nz * 0.9
+            if raw > 0.0 { raw } else { 0.0 }
+        }
+        .Cube => {
+            let cx = x * std.f64.cos(rot.y) - y * std.f64.sin(rot.y)
+            let cy = x * std.f64.sin(rot.y) + y * std.f64.cos(rot.y)
+
+            let size = 0.5
+            if std.f64.abs(cx) > size || std.f64.abs(cy) > size { return 0.0 }
+
+            let edge_x = std.f64.abs(cx) > size - 0.05
+            let edge_y = std.f64.abs(cy) > size - 0.05
+            if edge_x || edge_y { return 0.9 }
+
+            if cx > 0.0 { 0.6 } else { 0.4 }
+        }
+        .Torus | .Donut => {
+            let major_r = 0.5
+            let minor_r = 0.2
+
+            let d = std.f64.sqrt(x * x + y * y)
+            let ring = std.f64.abs(d - major_r)
+            if ring > minor_r { return 0.0 }
+
+            let h = std.f64.sqrt(minor_r * minor_r - ring * ring)
+            let angle = std.f64.atan2(y, x) + rot.z
+            let nx = std.f64.cos(angle) * (d - major_r) / minor_r
+            let nz = h / minor_r
+
+            let raw = nx * std.f64.sin(rot.y) + nz * std.f64.cos(rot.y)
+            if raw > 0.0 { raw } else { 0.0 }
+        }
+    }
+}
+
+/// Render one of the built-in 3D procedural scenes (`sphere`, `cube`, `torus`, `donut`).
+pub fn AsciiRenderer.render_scene_3d(
+    mut r: AsciiRenderer,
+    width: u64,
+    height: u64,
+    scene: Scene3D,
+    rot: Rotation3D,
+) -> AsciiRenderResult {
+    r.render_function(width, height) { px, py =>
+        scene_3d_lightness(width, height, scene, rot, px, py)
+    }
+}
+
+/// Render a smooth horizontal lightness gradient from 0.0 (left) to 1.0 (right).
+pub fn AsciiRenderer.render_gradient(
+    mut r: AsciiRenderer,
+    width: u64,
+    height: u64,
+) -> AsciiRenderResult {
+    let denom = if width > 1 { (width - 1).to_f64() } else { 1.0 }
+    r.render_function(width, height) { px, _py =>
+        px.to_f64() / denom
+    }
+}

@@ -1,0 +1,197 @@
+namespace ascii_renderer_cli
+
+pub const VERSION: str = "0.1.0-blood"
+
+priv fn write_line(s: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("$s\n")?
+}
+
+priv fn print_usage() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    write_line("ASCII Renderer (Blood Parity Port) - Shape-aware 6D ASCII rendering")?
+    write_line("")?
+    write_line("Usage: ascii-render <command> [options]")?
+    write_line("")?
+    write_line("Commands:")?
+    write_line("  scene <sphere|cube|torus|donut> --width W --height H [options]")?
+    write_line("  gradient --width W --height H [options]")?
+    write_line("  buffer --width W --height H [--channels 4] [options]  (reads raw pixels from stdin)")?
+    write_line("  version                                               Show version")?
+    write_line("  help                                                  Show this help")?
+    write_line("")?
+    write_line("Options:")?
+    write_line("  --cell-w N               Cell width in pixels (default: 8)")?
+    write_line("  --cell-h N               Cell height in pixels (default: 16)")?
+    write_line("  --samples N              Samples per circle (default: 12)")?
+    write_line("  --global-contrast F      Global contrast exponent (default: 2.0)")?
+    write_line("  --directional-contrast F Directional contrast exponent (default: 3.0)")?
+    write_line("  --rx F --ry F --rz F     3D scene rotation in radians (default: 0.0)")?
+}
+
+priv struct RenderFlags {
+    width: u64 = 0,
+    has_width: bool = false,
+    height: u64 = 0,
+    has_height: bool = false,
+    channels: u64 = 4,
+    cell_width: u64 = 8,
+    cell_height: u64 = 16,
+    samples: u64 = 12,
+    global_contrast: f64 = 2.0,
+    directional_contrast: f64 = 3.0,
+    rx: f64 = 0.0,
+    ry: f64 = 0.0,
+    rz: f64 = 0.0,
+}
+
+priv fn parse_u64_flag(flag: str, raw: str) -> Option<u64> needs { std.sys.Stdio } {
+    let v = std.num.parse_u64(raw) catch {
+        std.Malformed { .. } | std.Overflow { .. } => {
+            std.sys.Stdio.eprintln("Invalid $flag value: $raw")
+            return .None
+        }
+    }
+    .Some(v)
+}
+
+priv fn parse_f64_flag(flag: str, raw: str) -> Option<f64> needs { std.sys.Stdio } {
+    let v = std.num.parse_f64(raw) catch {
+        std.Malformed { .. } => {
+            std.sys.Stdio.eprintln("Invalid $flag value: $raw")
+            return .None
+        }
+    }
+    .Some(v)
+}
+
+priv fn parse_flags(args: Vec<str>, start_idx: u64) -> Option<RenderFlags> needs { std.sys.Stdio } {
+    let flags = RenderFlags {}
+    let i = start_idx
+    while i < args.len() {
+        let arg = args[i]
+        if i + 1 >= args.len() {
+            std.sys.Stdio.eprintln("Missing value for flag: $arg")
+            return .None
+        }
+        let val = args[i + 1]
+        if arg == "--width" {
+            let .Some(v) = parse_u64_flag(arg, val) else { return .None }
+            flags.width = v
+            flags.has_width = true
+        } else if arg == "--height" {
+            let .Some(v) = parse_u64_flag(arg, val) else { return .None }
+            flags.height = v
+            flags.has_height = true
+        } else if arg == "--channels" {
+            let .Some(v) = parse_u64_flag(arg, val) else { return .None }
+            flags.channels = v
+        } else if arg == "--cell-w" {
+            let .Some(v) = parse_u64_flag(arg, val) else { return .None }
+            flags.cell_width = v
+        } else if arg == "--cell-h" {
+            let .Some(v) = parse_u64_flag(arg, val) else { return .None }
+            flags.cell_height = v
+        } else if arg == "--samples" {
+            let .Some(v) = parse_u64_flag(arg, val) else { return .None }
+            flags.samples = v
+        } else if arg == "--global-contrast" {
+            let .Some(v) = parse_f64_flag(arg, val) else { return .None }
+            flags.global_contrast = v
+        } else if arg == "--directional-contrast" {
+            let .Some(v) = parse_f64_flag(arg, val) else { return .None }
+            flags.directional_contrast = v
+        } else if arg == "--rx" {
+            let .Some(v) = parse_f64_flag(arg, val) else { return .None }
+            flags.rx = v
+        } else if arg == "--ry" {
+            let .Some(v) = parse_f64_flag(arg, val) else { return .None }
+            flags.ry = v
+        } else if arg == "--rz" {
+            let .Some(v) = parse_f64_flag(arg, val) else { return .None }
+            flags.rz = v
+        } else {
+            std.sys.Stdio.eprintln("Unknown flag: $arg")
+            return .None
+        }
+        i += 2
+    }
+    .Some(move flags)
+}
+
+priv fn make_renderer(flags: RenderFlags) -> ascii_renderer.AsciiRenderer {
+    let cfg = ascii_renderer.AsciiRendererConfig {
+        cell_width: flags.cell_width,
+        cell_height: flags.cell_height,
+        samples_per_circle: flags.samples,
+        global_contrast: flags.global_contrast,
+        directional_contrast: flags.directional_contrast,
+    }
+    ascii_renderer.AsciiRenderer.new(cfg)
+}
+
+pub fn main() -> u8
+    needs { std.sys.Env, std.sys.Stdio }
+    fails { std.sys.IoError } {
+    let args = std.os.args()
+    if args.is_empty() {
+        print_usage()?
+        return 0
+    }
+
+    let cmd = args[0]
+    if cmd == "version" || cmd == "--version" {
+        write_line("ascii-renderer-cli $VERSION")?
+        return 0
+    }
+    if cmd == "help" || cmd == "--help" || cmd == "-h" {
+        print_usage()?
+        return 0
+    }
+
+    if cmd == "scene" {
+        if args.len() < 2 {
+            std.sys.Stdio.eprintln("scene requires <sphere|cube|torus|donut>")
+            return 1
+        }
+        let .Some(scene) = ascii_renderer.Scene3D.parse(args[1]) else {
+            std.sys.Stdio.eprintln("Unknown scene: ${args[1]}")
+            return 1
+        }
+        let .Some(flags) = parse_flags(args, 2) else { return 1 }
+        if !flags.has_width || !flags.has_height {
+            std.sys.Stdio.eprintln("scene requires --width W --height H")
+            return 1
+        }
+        let renderer = make_renderer(flags)
+        let rot = ascii_renderer.Rotation3D { x: flags.rx, y: flags.ry, z: flags.rz }
+        let res = renderer.render_scene_3d(flags.width, flags.height, scene, rot)
+        std.sys.Stdio.write_out(res.text)?
+        0
+    } else if cmd == "gradient" {
+        let .Some(flags) = parse_flags(args, 1) else { return 1 }
+        if !flags.has_width || !flags.has_height {
+            std.sys.Stdio.eprintln("gradient requires --width W --height H")
+            return 1
+        }
+        let renderer = make_renderer(flags)
+        let res = renderer.render_gradient(flags.width, flags.height)
+        std.sys.Stdio.write_out(res.text)?
+        0
+    } else if cmd == "buffer" {
+        let .Some(flags) = parse_flags(args, 1) else { return 1 }
+        if !flags.has_width || !flags.has_height {
+            std.sys.Stdio.eprintln("buffer requires --width W --height H")
+            return 1
+        }
+        let expected = flags.width * flags.height * flags.channels
+        let raw = std.bytes.Bytes.with_capacity(expected)
+        while std.sys.Stdio.read_in(mut raw)? > 0 {}
+        let renderer = make_renderer(flags)
+        let res = renderer.render_buffer(raw.view_of(), flags.width, flags.height, flags.channels)
+        std.sys.Stdio.write_out(res.text)?
+        0
+    } else {
+        std.sys.Stdio.eprintln("Unknown command: $cmd")
+        print_usage()?
+        1
+    }
+}

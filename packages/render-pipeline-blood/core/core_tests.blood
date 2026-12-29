@@ -1,0 +1,51 @@
+namespace render_pipeline_core
+
+test "property: fnv1a_64_str is deterministic and agrees with fnv1a_64_bytes" (seed: u64, mut t: std.Tape) {
+    let _ = seed
+    let s = t.ascii(120)
+    let raw = std.bytes.of_str(s)
+    assert fnv1a_64_str(s) == fnv1a_64_bytes(raw.view_of())
+    assert structural_digest_str(s) == structural_digest_bytes(raw.view_of())
+}
+
+test "property: format_js_number round-trips finite f64 integers and decimals" (seed: u64, mut t: std.Tape) {
+    let _ = seed
+    let whole = t.pick(20000).to_f64() - 10000.0
+    let frac = t.pick(1000).to_f64() / 1000.0
+    let val = whole + frac
+    let formatted = format_js_number(val)
+    let parsed: f64 = std.num.parse_f64(formatted) catch {
+        std.Malformed { .. } => {
+            assert false
+            0.0
+        }
+    }
+    assert std.f64.abs(parsed - val) < 1.0e-12
+    // Must not emit "-0"
+    assert formatted != "-0"
+}
+
+test "property: normalize_and_serialize_recipe_json is idempotent" (seed: u64, mut t: std.Tape) {
+    let _ = seed
+    let w = 64 + t.pick(4000)
+    let h = 64 + t.pick(4000)
+    let focal = 12.0 + t.pick(280).to_f64()
+    let exposure = 0.2 + (t.pick(35).to_f64() / 10.0)
+    let json = "{\"version\":1,\"id\":\"  prop-${w}x${h}  \",\"asset\":{\"id\":\"a1\",\"browserUri\":\"/a.glb\",\"sourceSha256\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"provenance\":{\"creator\":\"Tester\",\"sourceUrl\":\"https://example.com/a\",\"licenseStatus\":\"local\",\"aiUse\":\"prohibited\",\"externalUploadAllowed\":false}},\"shot\":{\"focalLengthMm\":${format_js_number(focal)},\"position\":[1,2,3],\"target\":[0,0,0],\"focusDistance\":5,\"aperture\":0.00009},\"style\":{\"background\":\"#030404\",\"court\":\"#111414\",\"line\":\"#D8D3C6\",\"structure\":\"#0754cf\",\"proof\":\"#176f43\",\"exposure\":${format_js_number(exposure)}},\"output\":{\"format\":\"png\",\"width\":${w},\"height\":${h},\"pixelRatioCap\":1.5},\"budgets\":{\"maxSourceBytes\":1000000,\"maxTriangles\":50000,\"maxDrawCalls\":32,\"maxTextures\":8}}"
+    let once = normalize_and_serialize_recipe_json(json)?
+    let twice = normalize_and_serialize_recipe_json(once)?
+    assert once == twice
+}
+
+test "property: inspect_glb_bytes safely rejects arbitrary non-GLB byte buffers" (seed: u64, mut t: std.Tape) {
+    let _ = seed
+    let n = t.pick(64)
+    let data: Vec<u8> = []
+    for _ in 0..n {
+        data.push(t.pick(256).to_u8())
+    }
+    if data.len() > 0 && data[0] == 0x67 {
+        data[0] = 0x00
+    }
+    assert (try inspect_glb_bytes(data.view_of())).is_err()
+}

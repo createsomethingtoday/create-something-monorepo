@@ -1,0 +1,286 @@
+namespace triad_audit
+
+/// Format an AuditResult as pretty-printed JSON matching `json-reporter.ts`.
+pub fn format_as_json(result: AuditResult) -> str {
+    std.json.encode_pretty(result)
+}
+
+priv fn score_status_label(score: f64) -> str {
+    if score >= 8.0 {
+        "Excellent"
+    } else if score >= 6.0 {
+        "Good"
+    } else if score >= 4.0 {
+        "Needs Work"
+    } else {
+        "Critical"
+    }
+}
+
+priv fn title_case_kind(kind: str) -> str {
+    let out = ""
+    let cap_next = true
+    for i in 0..kind.len() {
+        let b = kind.byte(i)
+        if b == '_' || b == '-' {
+            out.push(" ")
+            cap_next = true
+        } else if cap_next && b >= 'a' && b <= 'z' {
+            let up = b - 32
+            std.text.push_scalar(mut out, up.to_u32())
+            cap_next = false
+        } else {
+            std.text.push_scalar(mut out, b.to_u32())
+            cap_next = false
+        }
+    }
+    out
+}
+
+priv fn push_priority_group(mut out: str, label: str, sev_key: str, violations: Vec<Violation>) {
+    let matched: Vec<Violation> = []
+    for v in violations {
+        if v.severity == sev_key {
+            matched.push(Violation {
+                kind: v.kind.clone(),
+                severity: v.severity.clone(),
+                message: v.message.clone(),
+                file: v.file.clone(),
+                files: v.files.clone(),
+                lines: v.lines,
+                suggestion: v.suggestion.clone(),
+            })
+        }
+    }
+    if matched.is_empty() { return }
+    out.push("### ${label} Priority\n\n")
+    for v in matched {
+        out.push("#### ${title_case_kind(v.kind)}\n\n")
+        if v.file is .Some(f) {
+            out.push("**File:** `${f}`\n")
+        }
+        if !v.files.is_empty() {
+            let formatted: Vec<str> = []
+            for f in v.files { formatted.push("`${f}`") }
+            out.push("**Files:** ${std.text.join(formatted, ", ")}\n")
+        }
+        out.push("\n${v.message}\n\n")
+        out.push("> **Suggestion:** ${v.suggestion}\n\n")
+    }
+}
+
+priv fn push_violations_section(mut out: str, violations: Vec<Violation>) {
+    push_priority_group(mut out, "Critical", "critical", violations)
+    push_priority_group(mut out, "High", "high", violations)
+    push_priority_group(mut out, "Medium", "medium", violations)
+    push_priority_group(mut out, "Low", "low", violations)
+}
+
+/// Format an AuditResult as Markdown matching `packages/triad-audit/src/reporters/markdown-reporter.ts`.
+pub fn format_as_markdown(result: AuditResult) -> str {
+    let out = ""
+    let date_part = if result.timestamp.len() >= 10 {
+        result.timestamp[0..10].clone()
+    } else {
+        result.timestamp.clone()
+    }
+
+    out.push("# Subtractive Triad Audit: ${result.project}\n\n")
+    out.push("**Date:** ${date_part}\n")
+    out.push("**Overall Score:** ${format_score_1(result.scores.overall)}/10\n\n")
+
+    out.push("## Score Summary\n\n")
+    out.push("| Level | Score | Status |\n")
+    out.push("|-------|-------|--------|\n")
+    out.push("| DRY (Implementation) | ${format_score_1(result.scores.dry)}/10 | ${score_status_label(result.scores.dry)} |\n")
+    out.push("| Rams (Artifact) | ${format_score_1(result.scores.rams)}/10 | ${score_status_label(result.scores.rams)} |\n")
+    out.push("| Heidegger (System) | ${format_score_1(result.scores.heidegger)}/10 | ${score_status_label(result.scores.heidegger)} |\n\n")
+
+    out.push("## Violation Summary\n\n")
+    out.push("- **Critical:** ${result.summary.critical_count}\n")
+    out.push("- **High:** ${result.summary.high_count}\n")
+    out.push("- **Medium:** ${result.summary.medium_count}\n")
+    out.push("- **Low:** ${result.summary.low_count}\n\n")
+
+    if !result.dry.violations.is_empty() {
+        out.push("## DRY Violations\n\n")
+        out.push("*\"Have I built this before?\" → Unify*\n\n")
+        push_violations_section(mut out, result.dry.violations)
+    }
+
+    if !result.rams.violations.is_empty() {
+        out.push("## Rams Violations\n\n")
+        out.push("*\"Does this earn its existence?\" → Remove*\n\n")
+        push_violations_section(mut out, result.rams.violations)
+    }
+
+    if !result.heidegger.violations.is_empty() {
+        out.push("## Heidegger Violations\n\n")
+        out.push("*\"Does this serve the whole?\" → Reconnect*\n\n")
+        push_violations_section(mut out, result.heidegger.violations)
+    }
+
+    if !result.commendations.is_empty() {
+        out.push("## Commendations\n\n")
+        for comm in result.commendations {
+            out.push("- **${comm.component}** (${comm.level}): ${comm.reason}\n")
+        }
+        out.push("\n")
+    }
+
+    out.push("---\n\n")
+    out.push("*Audit conducted using the Subtractive Triad methodology.*\n")
+    out.push("*Reference: createsomething.ltd/ethos*\n")
+    out
+}
+
+/// Generated actionable Subtractive Triad rule derived from observed audit violations.
+@derive(std.Eq, std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct TriadRule {
+    pub rule_id: str,
+    pub rule_name: str,
+    pub level: str,
+    pub violation_type: str,
+    pub severity: str,
+    pub occurrences: u64,
+    pub config_entry: str,
+    pub guidance: str,
+}
+
+@derive(std.Eq, std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct RuleReport {
+    pub project: str,
+    pub overall_score: f64,
+    pub rules: Vec<TriadRule>,
+    pub eslint_config: str,
+}
+
+priv fn slug_for_violation(kind: str) -> str {
+    if kind == "duplicate_block" {
+        "no-duplicate-blocks"
+    } else if kind == "duplicate_constant" {
+        "no-duplicate-constants"
+    } else if kind == "dead_export" {
+        "no-dead-exports"
+    } else if kind == "unused_dependency" {
+        "no-unused-dependencies"
+    } else if kind == "large_file" {
+        "max-module-lines"
+    } else if kind == "empty_file" {
+        "no-empty-source-files"
+    } else if kind == "circular_dependency" {
+        "no-circular-imports"
+    } else if kind == "orphaned_file" {
+        "no-orphaned-modules"
+    } else if kind == "incomplete_package" {
+        "require-complete-package"
+    } else {
+        "require-export-jsdoc"
+    }
+}
+
+priv fn collect_level_rules(level: str, violations: Vec<Violation>, mut rules: Vec<TriadRule>) {
+    let counts: Map<str, u64> = Map.new()
+    let sevs: Map<str, str> = Map.new()
+    let guides: Map<str, str> = Map.new()
+    let order: Vec<str> = []
+
+    for v in violations {
+        match counts.lookup(v.kind) {
+            .Some(c) => counts.insert(v.kind.clone(), c + 1)
+            .None => {
+                counts.insert(v.kind.clone(), 1)
+                sevs.insert(v.kind.clone(), v.severity.clone())
+                guides.insert(v.kind.clone(), v.suggestion.clone())
+                order.push(v.kind.clone())
+            }
+        }
+    }
+
+    for kind in order {
+        let count = counts.lookup(kind) ?? 1
+        let sev = sevs.lookup(kind) ?? "medium"
+        let guide = guides.lookup(kind) ?? "Follow Subtractive Triad discipline"
+        let slug = slug_for_violation(kind)
+        let rule_name = "create-something/${slug}"
+        let eslint_sev = if sev == "critical" || sev == "high" { "error" } else { "warn" }
+        rules.push(TriadRule {
+            rule_id: move slug,
+            rule_name: rule_name.clone(),
+            level: level.clone(),
+            violation_type: kind.clone(),
+            severity: move sev,
+            occurrences: count,
+            config_entry: "    '${rule_name}': '${eslint_sev}',",
+            guidance: move guide,
+        })
+    }
+}
+
+/// Generate actionable ESLint / Canon Triad rules from an AuditResult.
+pub fn generate_rules(result: AuditResult) -> RuleReport {
+    let rules: Vec<TriadRule> = []
+    collect_level_rules("dry", result.dry.violations, mut rules)
+    collect_level_rules("rams", result.rams.violations, mut rules)
+    collect_level_rules("heidegger", result.heidegger.violations, mut rules)
+
+    let cfg = "// Auto-generated Subtractive Triad rules\n"
+    cfg.push("// Generated by triad-audit-blood\n\n")
+    cfg.push("module.exports = {\n")
+    cfg.push("  rules: {\n")
+    for r in rules {
+        cfg.push("    // [${r.level}] ${r.violation_type} (${r.occurrences} occurrence(s))\n")
+        cfg.push("${r.config_entry}\n")
+    }
+    cfg.push("  },\n")
+    cfg.push("};\n")
+
+    RuleReport {
+        project: result.project.clone(),
+        overall_score: result.scores.overall,
+        rules: move rules,
+        eslint_config: move cfg,
+    }
+}
+
+/// Format generated rules as Markdown.
+pub fn format_rules_markdown(report: RuleReport) -> str {
+    let out = "# Subtractive Triad Rules: ${report.project}\n\n"
+    out.push("**Overall Audit Score:** ${format_score_1(report.overall_score)}/10\n")
+    out.push("**Generated Rules:** ${report.rules.len()}\n\n")
+    if report.rules.is_empty() {
+        out.push("No violations found — no additional enforcement rules required.\n")
+        return out
+    }
+    out.push("| Rule | Level | Severity | Occurrences | Guidance |\n")
+    out.push("|------|-------|----------|-------------|----------|\n")
+    for r in report.rules {
+        out.push("| `${r.rule_name}` | ${r.level} | ${r.severity} | ${r.occurrences} | ${r.guidance} |\n")
+    }
+    out.push("\n## ESLint Configuration Snippet\n\n```js\n")
+    out.push(report.eslint_config)
+    out.push("```\n")
+    out
+}
+
+test "markdown reporter and rule generator emit expected structure" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        std.sys.Fs.make_dir_all("sample/src")?
+        std.sys.write_text("sample/package.json", "{\"name\":\"sample\",\"dependencies\":{\"ghost\":\"1.0.0\"}}")?
+        std.sys.write_text("sample/src/empty.ts", "// empty\n")?
+        let res = run_audit("sample")
+        let md = format_as_markdown(res)
+        assert md.contains("# Subtractive Triad Audit: sample")
+        assert md.contains("## Score Summary")
+        assert md.contains("## Violation Summary")
+        assert md.contains("## Rams Violations")
+        assert md.contains("createsomething.ltd/ethos")
+
+        let rules = generate_rules(res)
+        assert !rules.rules.is_empty()
+        let rules_md = format_rules_markdown(rules)
+        assert rules_md.contains("create-something/no-unused-dependencies")
+    }
+}

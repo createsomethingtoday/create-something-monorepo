@@ -1,0 +1,836 @@
+namespace bundle_scanner_core
+
+/// Linear-time Pike VM regex engine in pure Blood std.
+/// Supports JavaScript RegExp subset used by bundle-scanner rules, allowlists,
+/// overrides, and source-map parsing with exact leftmost-first and greedy/lazy semantics.
+@derive(std.Copy, std.Eq, std.Show)
+pub struct RegexMatch {
+    pub start: u64,
+    pub end: u64,
+    pub cap1_start: Option<u64>,
+    pub cap1_end: Option<u64>,
+}
+
+@derive(std.Copy, std.Show)
+priv enum Inst {
+    Byte { b: u8, icase: bool },
+    Any { dotall: bool },
+    Class { b0: u64, b1: u64, b2: u64, b3: u64 },
+    WordBoundary { negated: bool },
+    Start,
+    End,
+    Jump { target: u64 },
+    Split { first: u64, second: u64 },
+    Save { slot: u64 },
+    Match,
+}
+
+@derive(std.Show)
+pub struct Regex {
+    priv prog: Vec<Inst>,
+    priv icase: bool,
+    priv dotall: bool,
+}
+
+@derive(std.Eq, std.Show)
+pub struct RegexError {
+    pub msg: str,
+}
+
+@derive(std.Copy)
+priv struct Bitmap256 {
+    w0: u64,
+    w1: u64,
+    w2: u64,
+    w3: u64,
+}
+
+priv fn bm_empty() -> Bitmap256 {
+    Bitmap256 { w0: 0, w1: 0, w2: 0, w3: 0 }
+}
+
+priv fn bm_set(mut bm: Bitmap256, b: u8) {
+    let idx = b.to_u64()
+    if idx < 64 {
+        bm.w0 = bm.w0 | (1u64 << idx)
+    } else if idx < 128 {
+        bm.w1 = bm.w1 | (1u64 << (idx - 64))
+    } else if idx < 192 {
+        bm.w2 = bm.w2 | (1u64 << (idx - 128))
+    } else {
+        bm.w3 = bm.w3 | (1u64 << (idx - 192))
+    }
+}
+
+priv fn bm_set_ci(mut bm: Bitmap256, b: u8, icase: bool) {
+    bm_set(mut bm, b)
+    if icase {
+        bm_set(mut bm, std.text.ascii_lower(b))
+        bm_set(mut bm, std.text.ascii_upper(b))
+    }
+}
+
+priv fn bm_set_range(mut bm: Bitmap256, lo: u8, hi: u8, icase: bool) {
+    let c = lo.to_u64()
+    let end = hi.to_u64()
+    while c <= end {
+        bm_set_ci(mut bm, c.to_u8(), icase)
+        c += 1
+    }
+}
+
+priv fn bm_set_space(mut bm: Bitmap256) {
+    bm_set(mut bm, ' ')
+    bm_set(mut bm, '\t')
+    bm_set(mut bm, '\n')
+    bm_set(mut bm, '\r')
+    bm_set(mut bm, 11u8)
+    bm_set(mut bm, 12u8)
+}
+
+priv fn bm_set_digit(mut bm: Bitmap256) {
+    bm_set_range(mut bm, '0', '9', false)
+}
+
+priv fn bm_set_word(mut bm: Bitmap256) {
+    bm_set_range(mut bm, 'a', 'z', false)
+    bm_set_range(mut bm, 'A', 'Z', false)
+    bm_set_range(mut bm, '0', '9', false)
+    bm_set(mut bm, '_')
+}
+
+priv fn bm_invert(bm: Bitmap256) -> Bitmap256 {
+    Bitmap256 {
+        w0: bm.w0 ^ std.u64.MAX,
+        w1: bm.w1 ^ std.u64.MAX,
+        w2: bm.w2 ^ std.u64.MAX,
+        w3: bm.w3 ^ std.u64.MAX,
+    }
+}
+
+priv fn bm_or(a: Bitmap256, b: Bitmap256) -> Bitmap256 {
+    Bitmap256 {
+        w0: a.w0 | b.w0,
+        w1: a.w1 | b.w1,
+        w2: a.w2 | b.w2,
+        w3: a.w3 | b.w3,
+    }
+}
+
+priv fn bm_contains(b0: u64, b1: u64, b2: u64, b3: u64, ch: u8) -> bool {
+    let idx = ch.to_u64()
+    if idx < 64 {
+        (b0 & (1u64 << idx)) != 0
+    } else if idx < 128 {
+        (b1 & (1u64 << (idx - 64))) != 0
+    } else if idx < 192 {
+        (b2 & (1u64 << (idx - 128))) != 0
+    } else {
+        (b3 & (1u64 << (idx - 192))) != 0
+    }
+}
+
+priv fn is_word_byte(b: u8) -> bool {
+    (b >= 'a' && b <= 'z')
+        || (b >= 'A' && b <= 'Z')
+        || (b >= '0' && b <= '9')
+        || b == '_'
+}
+
+// ============================================================================
+// AST & PARSER
+// ============================================================================
+
+priv enum Expr {
+    Empty,
+    Lit { b: u8 },
+    Any,
+    Class { bm: Bitmap256 },
+    WordBoundary { negated: bool },
+    Start,
+    End,
+    Seq { items: Vec<Expr> },
+    Alt { branches: Vec<Expr> },
+    Repeat { inner: Box<Expr>, min: u64, max: Option<u64>, greedy: bool },
+    Group { index: u64, inner: Box<Expr> },
+}
+
+priv struct Parser {
+    pat: str,
+    pos: u64,
+    icase: bool,
+    group_count: u64,
+}
+
+priv fn parser_peek(p: Parser) -> Option<u8> {
+    if p.pos < p.pat.len() {
+        .Some(p.pat.byte(p.pos))
+    } else {
+        .None
+    }
+}
+
+priv fn parse_hex_digit(b: u8) -> Option<u8> {
+    if b >= '0' && b <= '9' {
+        .Some(b - '0')
+    } else if b >= 'a' && b <= 'f' {
+        .Some(b - 'a' + 10)
+    } else if b >= 'A' && b <= 'F' {
+        .Some(b - 'A' + 10)
+    } else {
+        .None
+    }
+}
+
+priv fn parse_escape_atom(mut p: Parser) -> Expr fails { RegexError } {
+    let .Some(ch) = parser_peek(p) else {
+        fail RegexError { msg: "trailing backslash" }
+    }
+    p.pos += 1
+    if ch == 'b' {
+        return .WordBoundary { negated: false }
+    }
+    if ch == 'B' {
+        return .WordBoundary { negated: true }
+    }
+    if ch == 's' {
+        let bm = bm_empty()
+        bm_set_space(mut bm)
+        return .Class { bm: bm }
+    }
+    if ch == 'S' {
+        let bm = bm_empty()
+        bm_set_space(mut bm)
+        return .Class { bm: bm_invert(bm) }
+    }
+    if ch == 'd' {
+        let bm = bm_empty()
+        bm_set_digit(mut bm)
+        return .Class { bm: bm }
+    }
+    if ch == 'D' {
+        let bm = bm_empty()
+        bm_set_digit(mut bm)
+        return .Class { bm: bm_invert(bm) }
+    }
+    if ch == 'w' {
+        let bm = bm_empty()
+        bm_set_word(mut bm)
+        return .Class { bm: bm }
+    }
+    if ch == 'W' {
+        let bm = bm_empty()
+        bm_set_word(mut bm)
+        return .Class { bm: bm_invert(bm) }
+    }
+    if ch == 'n' { return .Lit { b: '\n' } }
+    if ch == 'r' { return .Lit { b: '\r' } }
+    if ch == 't' { return .Lit { b: '\t' } }
+    if ch == 'x' && p.pos + 1 < p.pat.len() {
+        let h1 = parse_hex_digit(p.pat.byte(p.pos))
+        let h2 = parse_hex_digit(p.pat.byte(p.pos + 1))
+        if h1 is .Some(a) && h2 is .Some(b) {
+            p.pos += 2
+            return .Lit { b: (a * 16 + b) }
+        }
+    }
+    .Lit { b: ch }
+}
+
+priv fn parse_class(mut p: Parser) -> Expr fails { RegexError } {
+    let negated = false
+    if parser_peek(p) is .Some('^') {
+        negated = true
+        p.pos += 1
+    }
+    let bm = bm_empty()
+    let first = true
+    while p.pos < p.pat.len() {
+        let ch = p.pat.byte(p.pos)
+        if ch == ']' && !first {
+            p.pos += 1
+            let final_bm = if negated { bm_invert(bm) } else { bm }
+            return .Class { bm: final_bm }
+        }
+        first = false
+        let (is_single, single_byte, sub_bm) = parse_class_item(mut p)?
+        if is_single && p.pos + 1 < p.pat.len() && p.pat.byte(p.pos) == '-' && p.pat.byte(p.pos + 1) != ']' {
+            p.pos += 1
+            let (hi_single, hi_byte, hi_bm) = parse_class_item(mut p)?
+            if hi_single && single_byte <= hi_byte {
+                bm_set_range(mut bm, single_byte, hi_byte, p.icase)
+            } else {
+                bm_set_ci(mut bm, single_byte, p.icase)
+                bm_set_ci(mut bm, '-', p.icase)
+                if hi_single {
+                    bm_set_ci(mut bm, hi_byte, p.icase)
+                } else {
+                    bm = bm_or(bm, hi_bm)
+                }
+            }
+        } else if is_single {
+            bm_set_ci(mut bm, single_byte, p.icase)
+        } else {
+            bm = bm_or(bm, sub_bm)
+        }
+    }
+    fail RegexError { msg: "unclosed character class" }
+}
+
+priv fn parse_class_item(mut p: Parser) -> (bool, u8, Bitmap256) fails { RegexError } {
+    let ch = p.pat.byte(p.pos)
+    p.pos += 1
+    if ch != '\\' {
+        return (true, ch, bm_empty())
+    }
+    let .Some(esc) = parser_peek(p) else {
+        fail RegexError { msg: "trailing backslash in class" }
+    }
+    p.pos += 1
+    if esc == 's' {
+        let bm = bm_empty()
+        bm_set_space(mut bm)
+        return (false, 0, bm)
+    }
+    if esc == 'S' {
+        let bm = bm_empty()
+        bm_set_space(mut bm)
+        return (false, 0, bm_invert(bm))
+    }
+    if esc == 'd' {
+        let bm = bm_empty()
+        bm_set_digit(mut bm)
+        return (false, 0, bm)
+    }
+    if esc == 'D' {
+        let bm = bm_empty()
+        bm_set_digit(mut bm)
+        return (false, 0, bm_invert(bm))
+    }
+    if esc == 'w' {
+        let bm = bm_empty()
+        bm_set_word(mut bm)
+        return (false, 0, bm)
+    }
+    if esc == 'W' {
+        let bm = bm_empty()
+        bm_set_word(mut bm)
+        return (false, 0, bm_invert(bm))
+    }
+    if esc == 'n' { return (true, '\n', bm_empty()) }
+    if esc == 'r' { return (true, '\r', bm_empty()) }
+    if esc == 't' { return (true, '\t', bm_empty()) }
+    if esc == 'x' && p.pos + 1 < p.pat.len() {
+        let h1 = parse_hex_digit(p.pat.byte(p.pos))
+        let h2 = parse_hex_digit(p.pat.byte(p.pos + 1))
+        if h1 is .Some(a) && h2 is .Some(b) {
+            p.pos += 2
+            return (true, a * 16 + b, bm_empty())
+        }
+    }
+    (true, esc, bm_empty())
+}
+
+priv fn try_parse_counted_quant(mut p: Parser) -> Option<(u64, Option<u64>)> {
+    let saved = p.pos
+    if !(parser_peek(p) is .Some('{')) {
+        return .None
+    }
+    p.pos += 1
+    let min_val: u64 = 0
+    let has_min = false
+    while p.pos < p.pat.len() && std.text.is_ascii_digit(p.pat.byte(p.pos)) {
+        min_val = min_val * 10 + (p.pat.byte(p.pos) - '0').to_u64()
+        has_min = true
+        p.pos += 1
+    }
+    if !has_min || min_val > 256 {
+        p.pos = saved
+        return .None
+    }
+    if parser_peek(p) is .Some('}') {
+        p.pos += 1
+        return .Some((min_val, .Some(min_val)))
+    }
+    if !(parser_peek(p) is .Some(',')) {
+        p.pos = saved
+        return .None
+    }
+    p.pos += 1
+    if parser_peek(p) is .Some('}') {
+        p.pos += 1
+        return .Some((min_val, .None))
+    }
+    let max_val: u64 = 0
+    let has_max = false
+    while p.pos < p.pat.len() && std.text.is_ascii_digit(p.pat.byte(p.pos)) {
+        max_val = max_val * 10 + (p.pat.byte(p.pos) - '0').to_u64()
+        has_max = true
+        p.pos += 1
+    }
+    if !has_max || max_val < min_val || max_val > 256 || !(parser_peek(p) is .Some('}')) {
+        p.pos = saved
+        return .None
+    }
+    p.pos += 1
+    .Some((min_val, .Some(max_val)))
+}
+
+priv fn parse_atom(mut p: Parser) -> Expr fails { RegexError } {
+    let .Some(ch) = parser_peek(p) else {
+        fail RegexError { msg: "unexpected end of pattern" }
+    }
+    if ch == '(' {
+        p.pos += 1
+        let is_non_capturing = false
+        if p.pos + 1 < p.pat.len() && p.pat.byte(p.pos) == '?' && p.pat.byte(p.pos + 1) == ':' {
+            is_non_capturing = true
+            p.pos += 2
+        }
+        let group_idx: u64 = 0
+        if !is_non_capturing {
+            p.group_count += 1
+            group_idx = p.group_count
+        }
+        let inner = parse_alt(mut p)?
+        if !(parser_peek(p) is .Some(')')) {
+            fail RegexError { msg: "unclosed group" }
+        }
+        p.pos += 1
+        if is_non_capturing {
+            return inner
+        }
+        return .Group { index: group_idx, inner: Box.new(move inner) }
+    }
+    if ch == '[' {
+        p.pos += 1
+        return parse_class(mut p)?
+    }
+    if ch == '\\' {
+        p.pos += 1
+        return parse_escape_atom(mut p)?
+    }
+    if ch == '.' {
+        p.pos += 1
+        return .Any
+    }
+    if ch == '^' {
+        p.pos += 1
+        return .Start
+    }
+    if ch == '$' {
+        p.pos += 1
+        return .End
+    }
+    p.pos += 1
+    .Lit { b: ch }
+}
+
+priv fn parse_quantified(mut p: Parser) -> Expr fails { RegexError } {
+    let atom = parse_atom(mut p)?
+    let .Some(next) = parser_peek(p) else { return atom }
+    if next == '*' {
+        p.pos += 1
+        let greedy = true
+        if parser_peek(p) is .Some('?') {
+            greedy = false
+            p.pos += 1
+        }
+        return .Repeat { inner: Box.new(move atom), min: 0, max: .None, greedy: greedy }
+    }
+    if next == '+' {
+        p.pos += 1
+        let greedy = true
+        if parser_peek(p) is .Some('?') {
+            greedy = false
+            p.pos += 1
+        }
+        return .Repeat { inner: Box.new(move atom), min: 1, max: .None, greedy: greedy }
+    }
+    if next == '?' {
+        p.pos += 1
+        let greedy = true
+        if parser_peek(p) is .Some('?') {
+            greedy = false
+            p.pos += 1
+        }
+        return .Repeat { inner: Box.new(move atom), min: 0, max: .Some(1), greedy: greedy }
+    }
+    if next == '{' {
+        if try_parse_counted_quant(mut p) is .Some((min_v, max_v)) {
+            let greedy = true
+            if parser_peek(p) is .Some('?') {
+                greedy = false
+                p.pos += 1
+            }
+            return .Repeat { inner: Box.new(move atom), min: min_v, max: max_v, greedy: greedy }
+        }
+    }
+    atom
+}
+
+priv fn parse_seq(mut p: Parser) -> Expr fails { RegexError } {
+    let items: Vec<Expr> = []
+    while p.pos < p.pat.len() {
+        let ch = p.pat.byte(p.pos)
+        if ch == '|' || ch == ')' {
+            break
+        }
+        let item = parse_quantified(mut p)?
+        items.push(move item)
+    }
+    if items.is_empty() {
+        .Empty
+    } else if items.len() == 1 {
+        items.pop() catch { std.NotFound { .. } => .Empty }
+    } else {
+        .Seq { items: move items }
+    }
+}
+
+priv fn parse_alt(mut p: Parser) -> Expr fails { RegexError } {
+    let first = parse_seq(mut p)?
+    if !(parser_peek(p) is .Some('|')) {
+        return first
+    }
+    let branches: Vec<Expr> = [move first]
+    while parser_peek(p) is .Some('|') {
+        p.pos += 1
+        let branch = parse_seq(mut p)?
+        branches.push(move branch)
+    }
+    .Alt { branches: move branches }
+}
+
+// ============================================================================
+// COMPILER (AST -> FLAT NFA BYTECODE)
+// ============================================================================
+
+priv fn emit_expr(expr: Expr, icase: bool, dotall: bool, mut prog: Vec<Inst>) {
+    match expr {
+        .Empty => {}
+        .Lit { b } => {
+            prog.push(.Byte { b: if icase { std.text.ascii_lower(b) } else { b }, icase: icase })
+        }
+        .Any => {
+            prog.push(.Any { dotall: dotall })
+        }
+        .Class { bm } => {
+            prog.push(.Class { b0: bm.w0, b1: bm.w1, b2: bm.w2, b3: bm.w3 })
+        }
+        .WordBoundary { negated } => {
+            prog.push(.WordBoundary { negated: negated })
+        }
+        .Start => {
+            prog.push(.Start)
+        }
+        .End => {
+            prog.push(.End)
+        }
+        .Seq { items } => {
+            for item in items {
+                emit_expr(item, icase, dotall, mut prog)
+            }
+        }
+        .Alt { branches } => {
+            emit_alt(branches, icase, dotall, mut prog)
+        }
+        .Group { index, inner } => {
+            if index == 1 {
+                prog.push(.Save { slot: 2 })
+                emit_expr(inner.view(), icase, dotall, mut prog)
+                prog.push(.Save { slot: 3 })
+            } else {
+                emit_expr(inner.view(), icase, dotall, mut prog)
+            }
+        }
+        .Repeat { inner, min, max, greedy } => {
+            let sub = inner.view()
+            // Emit `min` mandatory copies
+            for _ in 0..min {
+                emit_expr(sub, icase, dotall, mut prog)
+            }
+            match max {
+                .Some(max_v) => {
+                    let opt_count = max_v - min
+                    for _ in 0..opt_count {
+                        let split_idx = prog.len()
+                        prog.push(.Split { first: 0, second: 0 })
+                        let body_start = prog.len()
+                        emit_expr(sub, icase, dotall, mut prog)
+                        let after = prog.len()
+                        if greedy {
+                            prog[split_idx] = .Split { first: body_start, second: after }
+                        } else {
+                            prog[split_idx] = .Split { first: after, second: body_start }
+                        }
+                    }
+                }
+                .None => {
+                    let split_idx = prog.len()
+                    prog.push(.Split { first: 0, second: 0 })
+                    let body_start = prog.len()
+                    emit_expr(sub, icase, dotall, mut prog)
+                    prog.push(.Jump { target: split_idx })
+                    let after = prog.len()
+                    if greedy {
+                        prog[split_idx] = .Split { first: body_start, second: after }
+                    } else {
+                        prog[split_idx] = .Split { first: after, second: body_start }
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn emit_alt(branches: Vec<Expr>, icase: bool, dotall: bool, mut prog: Vec<Inst>) {
+    let n = branches.len()
+    if n == 0 { return }
+    if n == 1 {
+        emit_expr(branches[0], icase, dotall, mut prog)
+        return
+    }
+    let jump_patches: Vec<u64> = []
+    let i: u64 = 0
+    while i + 1 < n {
+        let split_idx = prog.len()
+        prog.push(.Split { first: 0, second: 0 })
+        let b_start = prog.len()
+        emit_expr(branches[i], icase, dotall, mut prog)
+        let jmp_idx = prog.len()
+        prog.push(.Jump { target: 0 })
+        jump_patches.push(jmp_idx)
+        let next_branch = prog.len()
+        prog[split_idx] = .Split { first: b_start, second: next_branch }
+        i += 1
+    }
+    emit_expr(branches[n - 1], icase, dotall, mut prog)
+    let end_pc = prog.len()
+    for jp in jump_patches {
+        prog[jp] = .Jump { target: end_pc }
+    }
+}
+
+/// Compile a JavaScript-compatible regex pattern with flags (`i`, `s`, `g`).
+pub fn Regex.compile(pattern: str, flags: str) -> Regex fails { RegexError } {
+    let icase = flags.contains("i")
+    let dotall = flags.contains("s")
+    let parser = Parser {
+        pat: pattern.clone(),
+        pos: 0,
+        icase: icase,
+        group_count: 0,
+    }
+    let ast = parse_alt(mut parser)?
+    if parser.pos < parser.pat.len() {
+        fail RegexError { msg: "unexpected trailing character" }
+    }
+    let prog: Vec<Inst> = []
+    prog.push(.Save { slot: 0 })
+    emit_expr(ast, icase, dotall, mut prog)
+    prog.push(.Save { slot: 1 })
+    prog.push(.Match)
+    Regex { prog: move prog, icase: icase, dotall: dotall }
+}
+
+// ============================================================================
+// PIKE VM EXECUTION
+// ============================================================================
+
+@derive(std.Copy)
+priv struct Thread {
+    pc: u64,
+    s0: i64,
+    s1: i64,
+    s2: i64,
+    s3: i64,
+}
+
+priv fn add_thread(
+    prog: Vec<Inst>,
+    mut list: Vec<Thread>,
+    mut visited: Vec<u64>,
+    gen: u64,
+    t: Thread,
+    input: str,
+    sp: u64,
+) {
+    // Iterative epsilon-closure stack (preserves exact priority order without deep recursion).
+    let stack: Vec<Thread> = [t]
+    while stack.len() > 0 {
+        let cur = stack.pop() catch { std.NotFound { .. } => break }
+        if visited[cur.pc] == gen {
+            continue
+        }
+        visited[cur.pc] = gen
+        match prog[cur.pc] {
+            .Jump { target } => {
+                stack.push(Thread { pc: target, s0: cur.s0, s1: cur.s1, s2: cur.s2, s3: cur.s3 })
+            }
+            .Split { first, second } => {
+                // Push second first so first is popped and explored first (exact priority).
+                stack.push(Thread { pc: second, s0: cur.s0, s1: cur.s1, s2: cur.s2, s3: cur.s3 })
+                stack.push(Thread { pc: first, s0: cur.s0, s1: cur.s1, s2: cur.s2, s3: cur.s3 })
+            }
+            .Save { slot } => {
+                let pos = sp.to_i64()
+                let nt = if slot == 0 {
+                    Thread { pc: cur.pc + 1, s0: pos, s1: cur.s1, s2: cur.s2, s3: cur.s3 }
+                } else if slot == 1 {
+                    Thread { pc: cur.pc + 1, s0: cur.s0, s1: pos, s2: cur.s2, s3: cur.s3 }
+                } else if slot == 2 {
+                    Thread { pc: cur.pc + 1, s0: cur.s0, s1: cur.s1, s2: pos, s3: cur.s3 }
+                } else {
+                    Thread { pc: cur.pc + 1, s0: cur.s0, s1: cur.s1, s2: cur.s2, s3: pos }
+                }
+                stack.push(nt)
+            }
+            .Start => {
+                if sp == 0 {
+                    stack.push(Thread { pc: cur.pc + 1, s0: cur.s0, s1: cur.s1, s2: cur.s2, s3: cur.s3 })
+                }
+            }
+            .End => {
+                if sp == input.len() {
+                    stack.push(Thread { pc: cur.pc + 1, s0: cur.s0, s1: cur.s1, s2: cur.s2, s3: cur.s3 })
+                }
+            }
+            .WordBoundary { negated } => {
+                let left_word = sp > 0 && is_word_byte(input.byte(sp - 1))
+                let right_word = sp < input.len() && is_word_byte(input.byte(sp))
+                let is_boundary = left_word != right_word
+                if is_boundary != negated {
+                    stack.push(Thread { pc: cur.pc + 1, s0: cur.s0, s1: cur.s1, s2: cur.s2, s3: cur.s3 })
+                }
+            }
+            _ => {
+                list.push(cur)
+            }
+        }
+    }
+}
+
+/// Find the leftmost match starting at or after `from` in `input`.
+pub fn Regex.find_from(re: Regex, input: str, from: u64) -> Option<RegexMatch> {
+    let n = input.len()
+    if from > n {
+        return .None
+    }
+    let plen = re.prog.len()
+    let visited: Vec<u64> = Vec.filled(plen, 0)
+    let gen: u64 = 0
+    let curr: Vec<Thread> = []
+    let next: Vec<Thread> = []
+
+    let best: Option<RegexMatch> = .None
+    let sp = from
+
+    while sp <= n {
+        if best is .None {
+            gen += 1
+            // Re-mark existing threads in curr as visited for this gen? No, curr was already deduped
+            // on the previous step, and spawning a new start thread only needs dedup against curr.
+            for t in curr {
+                visited[t.pc] = gen
+            }
+            add_thread(
+                re.prog,
+                mut curr,
+                mut visited,
+                gen,
+                Thread { pc: 0, s0: -1, s1: -1, s2: -1, s3: -1 },
+                input,
+                sp,
+            )
+        }
+
+        if curr.is_empty() {
+            if best is .Some(_) {
+                break
+            }
+            sp += 1
+            continue
+        }
+
+        next.clear()
+        gen += 1
+        let has_byte = sp < n
+        let ch: u8 = if has_byte { input.byte(sp) } else { 0 }
+
+        for t in curr {
+            match re.prog[t.pc] {
+                .Match => {
+                    let m_start = if t.s0 >= 0 { t.s0.to_u64() } else { sp }
+                    let m_end = if t.s1 >= 0 { t.s1.to_u64() } else { sp }
+                    let c1s: Option<u64> = if t.s2 >= 0 { .Some(t.s2.to_u64()) } else { .None }
+                    let c1e: Option<u64> = if t.s3 >= 0 { .Some(t.s3.to_u64()) } else { .None }
+                    best = .Some(RegexMatch {
+                        start: m_start,
+                        end: m_end,
+                        cap1_start: c1s,
+                        cap1_end: c1e,
+                    })
+                    // Exact leftmost-first: drop all lower-priority threads in curr.
+                    break
+                }
+                .Byte { b, icase } => {
+                    if has_byte {
+                        let cmp = if icase { std.text.ascii_lower(ch) } else { ch }
+                        if cmp == b {
+                            add_thread(
+                                re.prog,
+                                mut next,
+                                mut visited,
+                                gen,
+                                Thread { pc: t.pc + 1, s0: t.s0, s1: t.s1, s2: t.s2, s3: t.s3 },
+                                input,
+                                sp + 1,
+                            )
+                        }
+                    }
+                }
+                .Any { dotall } => {
+                    if has_byte && (dotall || (ch != '\n' && ch != '\r')) {
+                        add_thread(
+                            re.prog,
+                            mut next,
+                            mut visited,
+                            gen,
+                            Thread { pc: t.pc + 1, s0: t.s0, s1: t.s1, s2: t.s2, s3: t.s3 },
+                            input,
+                            sp + 1,
+                        )
+                    }
+                }
+                .Class { b0, b1, b2, b3 } => {
+                    if has_byte && bm_contains(b0, b1, b2, b3, ch) {
+                        add_thread(
+                            re.prog,
+                            mut next,
+                            mut visited,
+                            gen,
+                            Thread { pc: t.pc + 1, s0: t.s0, s1: t.s1, s2: t.s2, s3: t.s3 },
+                            input,
+                            sp + 1,
+                        )
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        std.mem.swap(mut curr, mut next)
+        if curr.is_empty() && best is .Some(_) {
+            break
+        }
+        sp += 1
+    }
+
+    best
+}
+
+/// Test whether `input` matches anywhere.
+pub fn Regex.is_match(re: Regex, input: str) -> bool {
+    re.find_from(input, 0) is .Some(_)
+}

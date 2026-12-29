@@ -1,0 +1,100 @@
+namespace bundle_scanner_cli
+
+test "cli scan directory runs deterministically on MemFs, Clock.Fixed, and Stdio.Capture" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Stdio.Capture } {
+        std.sys.Fs.make_dir_all("bundle/src")?
+        std.sys.write_text("bundle/src/app.js", "const k = 'AKIA1234567890ABCDEF';\nparent.document.title = 'x';\n")?
+        std.sys.write_text("bundle/src/clean.js", "export const ok = 1;\n")?
+
+        let code = run_cli(["scan", "bundle", "--json"])?
+        assert code == 0
+
+        let out = std.sys.Stdio.Capture.stdout_text()?
+        let report = std.json.decode<bundle_scanner_core.ScanReport>(out)?
+        assert report.verdict == .Rejected
+        assert report.scan_report_version == "1.1.0"
+        assert report.bundle_summary.file_count == 2
+        assert report.bundle_summary.scanned_file_count == 2
+        assert report.findings.contains("SEC-NO-CLIENT-SECRETS")
+        assert report.findings.contains("SEC-NO-HOST-DOM")
+        let .Some(sec_grp) = report.findings.get_view("SEC-NO-CLIENT-SECRETS") else {
+            assert false
+            return
+        }
+        assert sec_grp.items[0].snippet.contains("AKIA***CDEF")
+        assert !sec_grp.items[0].snippet.contains("AKIA1234567890ABCDEF")
+    }
+}
+
+test "cli scan manifest with --source-maps and --email runs on MemFs and Clock.Fixed" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Stdio.Capture } {
+        std.sys.Fs.make_dir_all("maps/dist")?
+        std.sys.write_text(
+            "maps/dist/app.min.js.map",
+            "{\"version\":3,\"file\":\"app.min.js\",\"sources\":[\"../src/app.ts\"],\"mappings\":\"\"}",
+        )?
+        std.sys.write_text(
+            "manifest.json",
+            "{\"files\":[{\"path\":\"dist/app.min.js\",\"content\":\"function app(){return 1}\"}]}",
+        )?
+
+        let code = run_cli(["scan", "manifest.json", "--source-maps", "maps", "--json"])?
+        assert code == 0
+
+        let out = std.sys.Stdio.Capture.stdout_text()?
+        let report = std.json.decode<bundle_scanner_core.ScanReport>(out)?
+        assert report.verdict == .Pass
+        let .Some(sm) = report.source_map_summary else {
+            assert false
+            return
+        }
+        assert sm.status == .Matched
+        assert sm.matched_generated_files.len() == 1
+
+        std.sys.Stdio.Capture.clear_stdout()
+        let email_code = run_cli(["scan", "manifest.json", "--email"])?
+        assert email_code == 0
+        let email = std.sys.Stdio.Capture.stdout_text()?
+        assert email.contains("Subject: App Bundle Review - Approved")
+        assert email.contains("Verdict:** PASS")
+    }
+}
+
+test "cli priority, route, correlate, and ruleset commands run on MemFs" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Stdio.Capture } {
+        std.sys.write_text(
+            "queue.json",
+            "[{\"submissionId\":\"fresh\",\"assetType\":\"template\",\"creatorTier\":\"returning\",\"daysInQueue\":0,\"previousRejections\":0},{\"submissionId\":\"stale\",\"assetType\":\"app\",\"creatorTier\":\"partner\",\"daysInQueue\":12,\"previousRejections\":1}]",
+        )?
+        let p_code = run_cli(["priority", "queue.json"])?
+        assert p_code == 0
+        let p_out = std.sys.Stdio.Capture.stdout_text()?
+        let sorted = std.json.decode<Vec<bundle_scanner_core.PrioritizedSubmission>>(p_out)?
+        assert sorted.len() == 2
+        assert sorted[0].submission_id == "stale"
+        assert sorted[0].priority.suggested_reviewer == .Specialist
+
+        std.sys.Stdio.Capture.clear_stdout()
+        std.sys.write_text("route.json", "{\"id\":\"s1\",\"assetType\":\"app\"}")?
+        let r_code = run_cli(["route", "route.json"])?
+        assert r_code == 0
+        let r_out = std.sys.Stdio.Capture.stdout_text()?
+        let dec = std.json.decode<bundle_scanner_core.RoutingDecision>(r_out)?
+        assert dec.reviewer_id == "pablo"
+
+        std.sys.Stdio.Capture.clear_stdout()
+        std.sys.write_text("corr.json", "[]")?
+        let c_code = run_cli(["correlate", "corr.json"])?
+        assert c_code == 0
+        let c_out = std.sys.Stdio.Capture.stdout_text()?
+        let corr = std.json.decode<bundle_scanner_core.CorrelationReport>(c_out)?
+        assert corr.submission_count == 0
+
+        std.sys.Stdio.Capture.clear_stdout()
+        let rs_code = run_cli(["ruleset"])?
+        assert rs_code == 0
+        let rs_out = std.sys.Stdio.Capture.stdout_text()?
+        assert rs_out.contains("1.3.0-checklist-complete")
+        assert rs_out.contains("Rules: 18")
+    }
+}

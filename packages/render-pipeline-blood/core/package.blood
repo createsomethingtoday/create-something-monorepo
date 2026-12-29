@@ -1,0 +1,5 @@
+Package {
+    name: "render_pipeline_core"
+    version: "0.1.0"
+    caps: []
+}
