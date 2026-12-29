@@ -1426,6 +1426,19 @@ describe('Draw WebMCP tools', () => {
     expect(document.title).toBe('After title');
   });
 
+  it('advertises durable replacement and history operations as destructive writes', () => {
+    const registered: Array<Record<string, unknown>> = [];
+    const context = { registerTool: (tool: unknown) => registered.push(tool as Record<string, unknown>) };
+    registerDrawWebMcpTools(createDrawWebMcpTools(harness()), { documentContext: context });
+    for (const name of [
+      'draw_edit_note', 'draw_patch_objects', 'draw_layout', 'draw_auto_layout',
+      'draw_revert_change', 'draw_undo', 'draw_redo'
+    ]) {
+      expect(registered.find(tool => tool.name === name)?.annotations, name)
+        .toMatchObject({ readOnlyHint: false, destructiveHint: true });
+    }
+  });
+
   it('prefers document registerTool and returns structured site-tool results', async () => {
     const registered: Array<Record<string, unknown>> = [];
     const modelContext = { registerTool: vi.fn((tool) => registered.push(tool as Record<string, unknown>)) };

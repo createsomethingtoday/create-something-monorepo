@@ -47,7 +47,7 @@ fn schema(name:&str)->Value{
     }
     json!({"type":"object","properties":properties,"required":required,"additionalProperties":false})
 }
-pub fn catalog()->Vec<Value>{TOOLS.iter().map(|(name,_,read,description)|json!({"name":name,"description":description,"inputSchema":schema(name),"annotations":{"readOnlyHint":*read&&!name.contains("connection")&&!name.contains("media_validate")&&!name.contains("receipt"),"destructiveHint":false,"openWorldHint":name.contains("connection")||name.contains("media_validate")||name.contains("publication")||name.contains("receipt")}})).collect()}
+pub fn catalog()->Vec<Value>{TOOLS.iter().map(|(name,_,read,description)|json!({"name":name,"description":description,"inputSchema":schema(name),"annotations":{"readOnlyHint":*read&&!name.contains("connection")&&!name.contains("media_validate")&&!name.contains("receipt"),"destructiveHint":matches!(*name,"gigi_instagram_draft_update"|"gigi_instagram_publish_receipt"),"openWorldHint":name.contains("connection")||name.contains("media_validate")||name.contains("publication")||name.contains("receipt")}})).collect()}
 pub fn dispatch(resources:&Path,root:&Path,name:&str,input:Value)->Result<Value,String>{
     dispatch_with(root,name,input,|operation,input|crate::integrations::dispatch(resources,root,operation,input))
 }

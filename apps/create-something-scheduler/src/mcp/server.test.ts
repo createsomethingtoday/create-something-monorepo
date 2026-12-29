@@ -201,11 +201,25 @@ describe('scheduler MCP contract', () => {
         ])
       );
       const commitTool = tools.tools.find((tool) => tool.name === 'scheduler_commit_booking');
+      expect(tools.tools.find((tool) => tool.name === 'scheduler_upsert_availability_override')?.annotations)
+        .toMatchObject({
+          readOnlyHint: false,
+          destructiveHint: true,
+          idempotentHint: true,
+          openWorldHint: false
+        });
       expect(tools.tools.map((tool) => tool.name)).toEqual(expect.arrayContaining([
         'scheduler_list_availability_overrides',
         'scheduler_upsert_availability_override',
         'scheduler_delete_availability_override'
       ]));
+      expect(tools.tools.find((tool) => tool.name === 'scheduler_reschedule_booking')?.annotations)
+        .toMatchObject({
+          readOnlyHint: false,
+          destructiveHint: true,
+          idempotentHint: true,
+          openWorldHint: true
+        });
       expect(commitTool?.annotations).toMatchObject({
         readOnlyHint: false,
         destructiveHint: false,

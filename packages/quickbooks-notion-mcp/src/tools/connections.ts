@@ -54,9 +54,9 @@ Multiple QuickBooks companies can be connected simultaneously. Each gets its own
         user_id: z.string().min(1).describe("A unique identifier for this user (e.g., email address or name). Used to track their connection."),
       }).strict(),
       annotations: {
-        readOnlyHint: true,
+        readOnlyHint: false,
         destructiveHint: false,
-        idempotentHint: true,
+        idempotentHint: false,
         openWorldHint: true,
       },
     },
@@ -152,7 +152,7 @@ Multiple QuickBooks companies can be connected simultaneously. Each gets its own
       title: "Complete QuickBooks Connection",
       description: `Use after the user has completed Step 1 (OAuth authorization via qbo_connect) and provided their Company ID.
 
-This tool pulls the OAuth tokens from the auth provider and stores the connection with the correct Company ID. After this completes, all QBO tools will work for this user's company.
+This tool pulls the OAuth tokens from the auth provider and stores the connection with the correct Company ID. This replaces any stored connection for the same company and makes it the default.
 
 The company_id should be the number the user copied from QuickBooks (e.g., "9341456366994696"). Strip any spaces. If qbo_connect returned a connected_account_id, pass it here to bind the exact Composio account without guessing.`,
       inputSchema: z.object({
@@ -162,8 +162,8 @@ The company_id should be the number the user copied from QuickBooks (e.g., "9341
       }).strict(),
       annotations: {
         readOnlyHint: false,
-        destructiveHint: false,
-        idempotentHint: true,
+        destructiveHint: true,
+        idempotentHint: false,
         openWorldHint: true,
       },
     },

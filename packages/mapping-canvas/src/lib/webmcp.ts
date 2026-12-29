@@ -1213,7 +1213,7 @@ export function createDrawWebMcpTools(controller: DrawController): DrawWebMcpToo
       name: 'draw_edit_note', title: 'Edit Draw note content',
       description: 'Update one note independently from its geometry using plain text or a safe bounded structured-content AST. Structured content preserves an exact canonical plain-text projection.',
       inputSchema: { type: 'object', required: ['id'], additionalProperties: false, properties: { expectedRevision: { type: 'string' }, id: { type: 'string', minLength: 1, maxLength: 240 }, text: { type: 'string', maxLength: 32000 }, content: { type: 'object' } } },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
       execute: async (input) => {
         assertRevision(controller, input.expectedRevision);
         const before = controller.getState().document, id = requiredId(input.id, 'id');
@@ -1259,7 +1259,7 @@ export function createDrawWebMcpTools(controller: DrawController): DrawWebMcpToo
       name: 'draw_patch_objects', title: 'Patch Draw objects',
       description: 'Partially update text, labels, position, size, named color, or layer arrangement without reconstructing stored objects. Group translation moves descendants as a unit.',
       inputSchema: { type: 'object', required: ['patches'], additionalProperties: false, properties: { expectedRevision: { type: 'string' }, patches: { type: 'array', minItems: 1, maxItems: 100, items: { type: 'object', required: ['id'], additionalProperties: false, properties: { id: { type: 'string' }, text: { type: 'string', maxLength: 4000 }, label: { type: 'string', maxLength: 240 }, color: { type: 'string', enum: DRAWING_PALETTE.map(({ id }) => id) }, translate: { type: 'object', required: ['dx', 'dy'], additionalProperties: false, properties: { dx: { type: 'number' }, dy: { type: 'number' } } }, size: { type: 'object', additionalProperties: false, properties: { width: { type: 'number', minimum: 1 }, height: { type: 'number', minimum: 1 } } }, arrange: { type: 'string', enum: ['front', 'back', 'forward', 'backward'] } } } } } },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
       execute: async (input) => {
         assertRevision(controller, input.expectedRevision);
         const patches = asRecords(input.patches, 'patches', 100);
@@ -1341,7 +1341,7 @@ export function createDrawWebMcpTools(controller: DrawController): DrawWebMcpToo
       name: 'draw_layout', title: 'Lay out Draw objects',
       description: 'Arrange existing objects deterministically in a row, column, or grid. Groups move with their descendants.',
       inputSchema: { type: 'object', required: ['ids', 'direction'], additionalProperties: false, properties: { expectedRevision: { type: 'string' }, ids: { type: 'array', minItems: 1, maxItems: 100, uniqueItems: true, items: { type: 'string' } }, direction: { type: 'string', enum: ['row', 'column', 'grid'] }, gap: { type: 'number', minimum: 0, maximum: 400, default: 48 }, columns: { type: 'integer', minimum: 1, maximum: 12 } } },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
       execute: async (input) => {
         assertRevision(controller, input.expectedRevision);
         const requestedIds = Array.isArray(input.ids) ? input.ids.map(String) : [];
@@ -1383,7 +1383,7 @@ export function createDrawWebMcpTools(controller: DrawController): DrawWebMcpToo
       name: 'draw_auto_layout', title: 'Automatically lay out a Draw graph',
       description: 'Arrange independent object or group roots as a topology-aware flow, hierarchy, loop, orbit, or swimlane. Existing connectors determine directed flow; cycles and disconnected components are handled deterministically.',
       inputSchema: { type: 'object', required: ['ids', 'mode'], additionalProperties: false, properties: { expectedRevision: { type: 'string' }, ids: { type: 'array', minItems: 1, maxItems: 100, uniqueItems: true, items: { type: 'string', minLength: 1, maxLength: 240 } }, mode: { type: 'string', enum: ['flow', 'hierarchy', 'loop', 'orbit', 'swimlane'] }, orientation: { type: 'string', enum: ['horizontal', 'vertical'] }, gap: { type: 'number', minimum: 16, maximum: 400, default: 64 }, lanes: { type: 'array', maxItems: 100, items: { type: 'object', required: ['id', 'lane'], additionalProperties: false, properties: { id: { type: 'string', minLength: 1, maxLength: 240 }, lane: { type: 'string', minLength: 1, maxLength: 120 } } } } } },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
       execute: async (input) => {
         assertRevision(controller, input.expectedRevision);
         if (!Array.isArray(input.ids) || !input.ids.length || input.ids.length > 100 || input.ids.some((id) => typeof id !== 'string' || !id.length || id.length > 240) || new Set(input.ids).size !== input.ids.length) throw new Error('ids must contain 1 to 100 unique existing root IDs.');
@@ -1444,7 +1444,7 @@ export function createDrawWebMcpTools(controller: DrawController): DrawWebMcpToo
       name: 'draw_revert_change', title: 'Revert an agent change',
       description: 'Revert one change from a prior mutation receipt. The revert refuses to run if any object touched by that change has since changed.',
       inputSchema: { type: 'object', required: ['changeId'], additionalProperties: false, properties: { changeId: { type: 'string' }, expectedRevision: { type: 'string' } } },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
       execute: async (input) => {
         assertRevision(controller, input.expectedRevision);
         const changeId = requiredText(input.changeId, 'changeId'), change = changes.get(changeId);
@@ -1589,12 +1589,12 @@ export function createDrawWebMcpTools(controller: DrawController): DrawWebMcpToo
     },
     {
       name: 'draw_undo', title: 'Undo Draw change', description: 'Undo the most recent durable canvas change.', inputSchema: emptySchema,
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
       execute: async () => { const before = controller.getState().document; await controller.undo(); return receipt(controller, 'history', changedObjectIds(before, controller.getState().document)); }
     },
     {
       name: 'draw_redo', title: 'Redo Draw change', description: 'Redo the next available canvas change.', inputSchema: emptySchema,
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
       execute: async () => { const before = controller.getState().document; await controller.redo(); return receipt(controller, 'history', changedObjectIds(before, controller.getState().document)); }
     },
     {

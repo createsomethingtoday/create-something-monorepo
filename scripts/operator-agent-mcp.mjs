@@ -75,7 +75,7 @@ const tools = [
   {
     name: 'operator_agent_pattern_review',
     description:
-      'Run all-scope pattern review for CREATE SOMETHING. Defaults to deterministic/no-model because repo-wide pattern review should stay stable even when local models vary.',
+      'Run a pattern review and save a local receipt. Defaults to deterministic/no-model because repo-wide pattern review should stay stable even when local models vary.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -93,7 +93,7 @@ const tools = [
       },
       additionalProperties: false,
     },
-    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   },
   {
     name: 'operator_agent_model_probe',
@@ -111,7 +111,7 @@ const tools = [
       },
       additionalProperties: false,
     },
-    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   },
   {
     name: 'operator_agent_model_benchmark',
@@ -132,7 +132,7 @@ const tools = [
       },
       additionalProperties: false,
     },
-    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   },
   {
     name: 'operator_agent_batch_eval',
@@ -148,12 +148,12 @@ const tools = [
       },
       additionalProperties: false,
     },
-    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   },
   {
     name: 'operator_agent_memory_proposal',
     description:
-      'Synthesize durable-context update proposals from recent operator-agent receipts. Does not mutate Codex memory or expose write authority.',
+      'Synthesize durable-context update proposals from recent operator-agent receipts and save a local receipt. Does not mutate Codex memory or expose write authority.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -161,7 +161,7 @@ const tools = [
       },
       additionalProperties: false,
     },
-    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   },
   {
     name: 'operator_agent_schedule_once',
@@ -177,7 +177,7 @@ const tools = [
       },
       additionalProperties: false,
     },
-    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   },
   {
     name: 'operator_agent_runtime_status',
@@ -326,10 +326,10 @@ function contentFor(result) {
 function buildToolRun(name, input) {
   const args = input && typeof input === 'object' ? input : {};
   if (name === 'operator_agent_readiness') {
-    return runScript(SYSTEM_SCRIPT, ['readiness', '--json']);
+    return runScript(SYSTEM_SCRIPT, ['readiness', '--no-receipt', '--json']);
   }
   if (name === 'operator_agent_doctor') {
-    const commandArgs = [];
+    const commandArgs = ['--no-receipt'];
     if (args.public === true) commandArgs.push('--public');
     if (args.strictPublic === true) commandArgs.push('--strict-public');
     if (args.strictModel === true) commandArgs.push('--strict-model');
@@ -337,7 +337,7 @@ function buildToolRun(name, input) {
     return runScript(DOCTOR_SCRIPT, commandArgs, 240_000);
   }
   if (name === 'operator_agent_completion_audit') {
-    const commandArgs = [];
+    const commandArgs = ['--no-receipt'];
     if (args.public === true) commandArgs.push('--public');
     if (args.strictPublic === true) commandArgs.push('--strict-public');
     if (args.strictModel === true) commandArgs.push('--strict-model');
@@ -345,7 +345,7 @@ function buildToolRun(name, input) {
     return runScript(DOCTOR_SCRIPT, commandArgs, 240_000);
   }
   if (name === 'operator_agent_capabilities') {
-    return runScript(SYSTEM_SCRIPT, ['capabilities', '--json']);
+    return runScript(SYSTEM_SCRIPT, ['capabilities', '--no-receipt', '--json']);
   }
   if (name === 'operator_agent_pattern_review') {
     const commandArgs = ['pattern-review', '--pattern-scope', args.patternScope || 'all'];

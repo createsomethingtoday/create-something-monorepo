@@ -30,7 +30,7 @@ pub fn catalog() -> Vec<Value> {
   "alt"=>json!({"type":"string","minLength":1,"maxLength":500}),
   "expectedSha256"=>json!({"type":"string","pattern":"^[a-f0-9]{64}$"}),
   _=>json!({"type":"string","format":"uuid"})})).collect();
- json!({"name":name,"description":description,"inputSchema":{"type":"object","additionalProperties":false,"properties":properties,"required":required},"annotations":{"readOnlyHint":read,"destructiveHint":false,"openWorldHint":false}})
+ json!({"name":name,"description":description,"inputSchema":{"type":"object","additionalProperties":false,"properties":properties,"required":required},"annotations":{"readOnlyHint":read,"destructiveHint":matches!(*op,"media.import"|"media.attach"),"openWorldHint":false}})
  }).collect()
 }
 pub fn dispatch(root: &Path, name: &str, input: Value) -> Result<Value, String> {

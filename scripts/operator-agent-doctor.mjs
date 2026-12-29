@@ -27,6 +27,7 @@ export function parseArgs(argv) {
     const arg = args.shift();
     if (arg === '--') continue;
     if (arg === '--json') options.json = true;
+    else if (arg === '--no-receipt') options.noReceipt = true;
     else if (arg === '--public') options.public = true;
     else if (arg === '--strict-public') {
       options.strictPublic = true;
@@ -450,7 +451,7 @@ function buildCompletionAudit({
 
 function runChecks(options) {
   const checks = {
-    readiness: runNodeScript(SYSTEM_SCRIPT, ['readiness', '--json']),
+    readiness: runNodeScript(SYSTEM_SCRIPT, ['readiness', '--json', ...(options.noReceipt ? ['--no-receipt'] : [])]),
     runtime: runNodeScript(RUNTIME_SCRIPT, ['status', '--json']),
     schedule: runNodeScript(SCHEDULE_SCRIPT, ['launchd-status', '--json']),
     accessLocal: runNodeScript(ACCESS_SCRIPT, ['preflight', '--json']),

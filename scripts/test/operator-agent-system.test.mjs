@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
@@ -146,6 +146,24 @@ test('operator-agent patch applies one low-risk docs candidate and writes receip
   assert.equal(output.sourceGate.ok, true);
   assert.ok(output.preReceiptPath);
   assert.ok(output.receiptPath);
+});
+
+test('only readiness and capabilities can opt out of local receipts', () => {
+  const workspace = makeWorkspace();
+  const outDir = path.join(workspace, 'receipts');
+  for (const mode of ['readiness', 'capabilities']) {
+    const result = run('node', [scriptPath, mode, '--json', '--no-receipt', '--out-dir', outDir], workspace);
+    const report = JSON.parse(result.stdout);
+    assert.equal(report.mode, mode);
+    assert.equal(report.receiptPath, undefined);
+    assert.equal(existsSync(outDir), false);
+  }
+  const denied = run('node', [scriptPath, 'memory-proposal', '--no-receipt', '--out-dir', outDir], workspace);
+  assert.notEqual(denied.status, 0);
+  assert.match(denied.stderr, /--no-receipt is limited/);
+  const normal = run('node', [scriptPath, 'capabilities', '--json', '--out-dir', outDir], workspace);
+  const { receiptPath } = JSON.parse(normal.stdout);
+  assert.equal(JSON.parse(readFileSync(receiptPath, 'utf8')).mode, 'capabilities');
 });
 
 test('operator-agent capabilities expose only the declared no-write local profile', () => {

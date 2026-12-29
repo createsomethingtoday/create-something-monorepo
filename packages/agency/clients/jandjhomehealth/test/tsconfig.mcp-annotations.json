@@ -1,0 +1,16 @@
+{
+  "compilerOptions": {
+    "baseUrl": "..",
+    "paths": {
+      "$lib/*": [
+        "src/lib/*"
+      ],
+      "@create-something/arc/model": [
+        "../../../arc/src/lib/model.ts"
+      ],
+      "@create-something/atlas-composition": [
+        "../../../atlas-composition/src/index.ts"
+      ]
+    }
+  }
+}

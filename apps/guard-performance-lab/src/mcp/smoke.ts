@@ -13,6 +13,7 @@ try {
   const client = new Client({ name: 'guard-lab-smoke', version: '1.0.0' }, { capabilities: {} });
   await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
   const tools = await client.listTools();
+  if (tools.tools.find((tool) => tool.name === 'guard_update_player_profile')?.annotations?.destructiveHint !== true) throw new Error('Profile replacement must advertise destructiveHint=true.');
   const resources = await client.listResources();
   const guidance = await client.callTool({ name: 'guard_next_interaction', arguments: { stage: 'help', helpSource: 'nail', observation: 'Nail helper stepped early' } });
   const created = await client.callTool({ name: 'guard_create_player', arguments: { name: 'Codex Managed Player', profile: { age: 12, gender: 'male', primaryPosition: 'guard' } } });
@@ -24,6 +25,9 @@ try {
   const playerTools = await playerClient.listTools();
   const playerWorkspace = await playerClient.callTool({ name: 'guard_get_workspace', arguments: {} });
   const playerProfile = await playerClient.callTool({ name: 'guard_update_player_profile', arguments: { profile: { preferredName: 'My name', dominantHand: 'left', goals: 'See the helper early.' } } });
+  const replacedProfile = await playerClient.callTool({ name: 'guard_update_player_profile', arguments: { profile: { preferredName: 'Replacement name' } } });
+  const replacementPayload = replacedProfile.structuredContent as { workspace?: { players?: Array<{ profile?: { preferredName?: string; dominantHand?: string } }> } };
+  if (replacedProfile.isError || replacementPayload.workspace?.players?.[0]?.profile?.preferredName !== 'Replacement name' || replacementPayload.workspace.players[0].profile?.dominantHand !== 'left') throw new Error('Profile replacement did not replace supplied fields while preserving omitted fields.');
   const playerEvidence = await playerClient.callTool({ name: 'guard_register_evidence', arguments: { kind: 'stat-line', title: 'Official collegiate guard stat profile', sourceLabel: 'Official NCAA statistics', sourceUrl: 'https://www.ncaa.com/stats/basketball-men/d1', level: 'college', observation: 'Source retained for a later film-and-stat review; no player ranking inferred.' } });
   const playerEngagement = await playerClient.callTool({ name: 'guard_record_engagement', arguments: { stage: 'help', status: 'active', source: 'coach', note: 'Player requested another look at the nail read.' } });
   if (playerTools.tools.some((tool) => ['guard_create_player','guard_reset_workspace'].includes(tool.name))) throw new Error('Player scope exposed operator-only tools.');
