@@ -10,10 +10,10 @@
  *   5. Source-map analysis cases (`missing`, `matched`, `partial`, `invalid`, `mismatch`, `not_required`, `not_provided`)
  *   6. Glob & extension edge cases (32 cases)
  *   7. Analytics parity: Priority scoring/sorting/filtering, CorrelationAnalyzer + scoreSubmissionPriority, ReviewRouter single + batch
- *   8. Optional WASM parity check when `--wasm <path>` (or `/tmp/bundle-scanner.wasm`) is provided
+ *   8. Optional WASM parity check when `--wasm <path>` (or `path.join(os.tmpdir(), 'bundle-scanner.wasm')`) is provided
  *
  * Usage:
- *   node tools/compare-oracle.mjs [--bin /tmp/bundle-scanner-blood] [--wasm /tmp/bundle-scanner.wasm]
+ *   node tools/compare-oracle.mjs [--bin <cli-path>] [--wasm <wasm-path>]
  */
 
 import { execFileSync } from 'node:child_process';

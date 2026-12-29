@@ -60,6 +60,15 @@ jobs:
             --filter @create-something/bundle-scanner-core \
             --filter @create-something/render-pipeline
 
+      - name: Install Homebrew LLVM/LLD for macOS Wasm32 builds
+        if: runner.os == 'macOS'
+        run: |
+          if [ ! -x /opt/homebrew/opt/llvm/bin/clang ] || [ ! -x /opt/homebrew/opt/lld/bin/wasm-ld ]; then
+            brew install llvm lld
+          fi
+          echo "BLOOD_CC=/opt/homebrew/opt/llvm/bin/clang" >> "$GITHUB_ENV"
+          echo "BLOOD_WASM_LD=/opt/homebrew/opt/lld/bin/wasm-ld" >> "$GITHUB_ENV"
+
       - name: Install Blood
         run: |
           curl --proto '=https' --tlsv1.2 -fsSLo "$RUNNER_TEMP/blood-install.sh" \
