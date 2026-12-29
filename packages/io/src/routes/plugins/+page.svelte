@@ -314,7 +314,7 @@
 		min-width: 0;
 		overflow-wrap: anywhere;
 		white-space: normal;
-		font-family: 'Monaco', 'Menlo', monospace;
+		font-family: var(--font-performance-mono);
 		font-size: var(--text-performance-body-sm);
 		color: var(--color-performance-fg-primary);
 		background: none;

@@ -21,9 +21,9 @@ export const performanceEmailTokens = {
   },
   font: {
     display:
-      'Arial, "Helvetica Neue", Helvetica, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+      '"OpenMono", "SFMono-Regular", "SF Mono", Menlo, Monaco, Consolas, ui-monospace, monospace',
     mono:
-      '"IBM Plex Mono", "SFMono-Regular", "SF Mono", Menlo, Monaco, Consolas, monospace'
+      '"OpenMono", "SFMono-Regular", "SF Mono", Menlo, Monaco, Consolas, ui-monospace, monospace'
   },
   layout: {
     maxWidth: '640px',

@@ -82,7 +82,7 @@ describe('newsletter archive publication contract', () => {
     expect(archive).toContain('/styles/newsletters-v1.css');
     expect(reader).toContain('$lib/styles/newsletter-readers.css');
     expect(reader).toContain('newsletter-editorial newsletter-reader');
-    expect(styles).toContain('"Newsletter Serif"');
+    expect(styles).toContain('var(--font-performance-display)');
     expect(styles).toContain('var(--newsletter-paper)');
   });
 });

@@ -44,7 +44,7 @@ h1 {
   letter-spacing: var(--tracking-performance-tighter);
   font-family: var(--font-performance-heading, var(--font-performance-display, var(--font-performance-sans)));
   font-optical-sizing: auto;
-  font-feature-settings: "kern" 1, "liga" 1, "calt" 1, "ss01" 1;
+  font-feature-settings: "kern" 1, "liga" 1, "calt" 1;
 }
 
 h2 {
@@ -54,7 +54,7 @@ h2 {
   letter-spacing: var(--tracking-performance-tighter);
   font-family: var(--font-performance-heading, var(--font-performance-display, var(--font-performance-sans)));
   font-optical-sizing: auto;
-  font-feature-settings: "kern" 1, "liga" 1, "calt" 1, "ss01" 1;
+  font-feature-settings: "kern" 1, "liga" 1, "calt" 1;
 }
 
 h3 {
@@ -64,7 +64,7 @@ h3 {
   letter-spacing: var(--tracking-performance-tight);
   font-family: var(--font-performance-heading, var(--font-performance-display, var(--font-performance-sans)));
   font-optical-sizing: auto;
-  font-feature-settings: "kern" 1, "liga" 1, "calt" 1, "ss01" 1;
+  font-feature-settings: "kern" 1, "liga" 1, "calt" 1;
 }
 
 h4 {
@@ -73,7 +73,7 @@ h4 {
   line-height: var(--leading-performance-snug);
   font-family: var(--font-performance-heading, var(--font-performance-display, var(--font-performance-sans)));
   font-optical-sizing: auto;
-  font-feature-settings: "kern" 1, "liga" 1, "calt" 1, "ss01" 1;
+  font-feature-settings: "kern" 1, "liga" 1, "calt" 1;
 }
 
 /* ==========================================================================

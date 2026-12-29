@@ -366,7 +366,6 @@
   </div>
 {/snippet}
 
-<svelte:head><link rel="stylesheet" href="/agency/fonts/fonts.css" /></svelte:head>
 <LayoutSEO property="agency" />
 <AgencyHeroBackground />
 <PageAnnotations pathname={$page.url.pathname} />

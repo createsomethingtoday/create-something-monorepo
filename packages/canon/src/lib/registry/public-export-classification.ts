@@ -287,6 +287,13 @@ const PACKAGE_EXPORT_PATH_POLICIES: CanonPublicExportClassificationRule[] = [
     rationale: 'Animation CSS is a support artifact governed by motion contracts.'
   },
   {
+    exportPath: './styles/openmono.css',
+    classification: 'style-artifact',
+    registryPolicy: 'classified-out',
+    rationale:
+      'Self-hosted OpenMono @font-face stylesheet supports Canon typography without separate registry discovery.'
+  },
+  {
     exportPath: './styles/performance.css',
     classification: 'style-artifact',
     registryPolicy: 'classified-out',

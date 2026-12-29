@@ -748,7 +748,7 @@ export const GET: RequestHandler = async ({ platform }) => {
 		background: var(--color-performance-bg-surface);
 		padding: 0.125rem 0.5rem;
 		border-radius: var(--radius-performance-scale-sm);
-		font-family: monospace;
+		font-family: var(--font-performance-mono);
 	}
 
 	/* Comparison Cards */

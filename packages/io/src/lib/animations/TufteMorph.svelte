@@ -220,14 +220,14 @@
 	}
 
 	.value {
-		font-family: Inter, system-ui, sans-serif;
+		font-family: var(--font-performance-sans);
 		font-weight: 600;
 		color: #fff;
 		line-height: 1;
 	}
 
 	.label {
-		font-family: Inter, system-ui, sans-serif;
+		font-family: var(--font-performance-sans);
 		font-weight: 500;
 		color: rgba(255, 255, 255, 0.5);
 		margin-top: 6px;
@@ -253,7 +253,7 @@
 		padding: 4px 10px;
 		border-radius: 12px;
 		background: rgba(68, 170, 68, 0.2);
-		font-family: 'JetBrains Mono', monospace;
+		font-family: var(--font-performance-mono);
 		font-size: 11px;
 		font-weight: 600;
 		color: #44aa44;
@@ -274,7 +274,7 @@
 	}
 
 	.change-inline {
-		font-family: 'JetBrains Mono', monospace;
+		font-family: var(--font-performance-mono);
 		font-size: 12px;
 		font-weight: 500;
 		color: #44aa44;
@@ -285,7 +285,7 @@
 		bottom: 16px;
 		left: 50%;
 		transform: translateX(-50%);
-		font-family: 'JetBrains Mono', monospace;
+		font-family: var(--font-performance-mono);
 		font-size: 11px;
 		color: rgba(255, 255, 255, 0.3);
 		letter-spacing: 0.1em;
@@ -304,7 +304,7 @@
 	}
 
 	.play-btn, .reset-btn {
-		font-family: 'JetBrains Mono', monospace;
+		font-family: var(--font-performance-mono);
 		font-size: 12px;
 		padding: 8px 16px;
 		border-radius: 6px;

@@ -73,7 +73,7 @@
 <style>
   .report { margin: 0 auto; max-width: 72rem; padding: clamp(1rem, 4vw, 3.5rem); }
   header { display: flex; flex-wrap: wrap; gap: 1rem; justify-content: space-between; align-items: flex-end; border-bottom: 1px solid var(--newsletter-line); padding-bottom: 1.5rem; }
-  h1, h2 { font-family: "Newsletter Serif", Georgia, serif; font-weight: 400; letter-spacing: -.045em; text-wrap: balance; color: var(--newsletter-ink); }
+  h1, h2 { font-family: var(--font-performance-display); font-weight: 400; letter-spacing: -.045em; text-wrap: balance; color: var(--newsletter-ink); }
   h1 { margin: 0; font-size: clamp(2.75rem, 6vw, 5rem); line-height: 1; }
   h2 { margin: 3rem 0 1rem; font-size: clamp(1.8rem, 3.3vw, 2.75rem); line-height: 1.08; }
   p { margin-block: .9rem; max-width: 72ch; color: var(--newsletter-muted); line-height: 1.55; }
@@ -84,7 +84,7 @@
   .audience { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); margin: 1.8rem 0 .5rem; gap: .75rem 2rem; }
   .audience div { padding: .8rem 0; border-block: 1px solid var(--newsletter-line); }
   dt, th { font-size: .875rem; color: var(--newsletter-muted); }
-  dd { font: 400 3rem/1.1 "Newsletter Serif", Georgia, serif; margin: .3rem 0 0; }
+  dd { font: 400 3rem/1.1 var(--font-performance-display); margin: .3rem 0 0; }
   .table-wrap { overflow-x: auto; }
   table { width: 100%; border-collapse: collapse; text-align: left; font-variant-numeric: tabular-nums; }
   th, td { padding: .75rem .85rem; border-bottom: 1px solid var(--newsletter-line); vertical-align: top; }

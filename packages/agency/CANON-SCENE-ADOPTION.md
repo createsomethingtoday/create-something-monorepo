@@ -1,6 +1,6 @@
 # Canon scene adoption in Agency
 
-CRE-2452 brings the approved Canon identity into the actual Agency homepage and shared measured public hero/invitation owners. The black foundation, locally loaded Geist, chapter ruler, square frames, actual HTML copy/actions and evidence boundaries remain. Hero and CTA artwork is a CSS background. Full phone portraits and tablet-wide compositions keep the character, hands and task clear; inline concept imagery belongs below the opening.
+CRE-2452 brings the approved Canon identity into the actual Agency homepage and shared measured public hero/invitation owners. The black foundation, locally loaded OpenMono, chapter ruler, square frames, actual HTML copy/actions and evidence boundaries remain. Hero and CTA artwork is a CSS background. Full phone portraits and tablet-wide compositions keep the character, hands and task clear; inline concept imagery belongs below the opening.
 
 ## Scope and boundaries
 

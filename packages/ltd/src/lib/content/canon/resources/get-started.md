@@ -23,7 +23,7 @@ For a SvelteKit application, import the complete system in global CSS:
 @import '@create-something/canon/styles/canon.css';
 ```
 
-This supplies shared base styles and local Geist loading. `@create-something/canon/styles/tokens.css` supplies custom properties only; token-only consumers own resets, fonts and any required style modules. Standard controls own their sizes and padding without requiring Tailwind utilities.
+This supplies shared base styles and local OpenMono loading. `@create-something/canon/styles/tokens.css` supplies custom properties only; token-only consumers own resets, fonts and any required style modules. Standard controls own their sizes and padding without requiring Tailwind utilities.
 
 ## Use shared components
 
@@ -45,7 +45,7 @@ This example is local interface markup; it does not submit, subscribe or grant c
 
 ## Start from the foundation
 
-The default canvas is black, with solid neutral surfaces, local Geist and soft-square controls. Use `data-theme="light"` for an explicit light work surface. Meaningful records and code use mono; artwork frames remain square. Hero and CTA scenes use CSS backgrounds behind HTML copy; inline imagery belongs in later editorial sections.
+The default canvas is black, with solid neutral surfaces, local OpenMono and soft-square controls. Use `data-theme="light"` for an explicit light work surface. Artwork frames remain square. Hero and CTA scenes use CSS backgrounds behind HTML copy; inline imagery belongs in later editorial sections.
 
 Import component families through their published subpaths when that keeps the consuming graph narrow. Verify the current export and prop contract rather than guessing a package symbol.
 

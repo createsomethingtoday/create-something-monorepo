@@ -53,7 +53,7 @@
 
 /* ASCII Art */
 .ascii-art {
-	font-family: monospace;
+	font-family: var(--font-performance-mono);
 	font-size: 0.65rem;
 	line-height: 1.2;
 	color: var(--color-performance-fg-tertiary);
@@ -114,7 +114,7 @@ em {
 }
 
 code {
-	font-family: monospace;
+	font-family: var(--font-performance-mono);
 	font-size: 0.875em;
 	background: var(--color-performance-bg-subtle);
 	padding: 0.125rem 0.375rem;

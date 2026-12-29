@@ -828,7 +828,7 @@ codex exec --full-auto --model gpt-4o "Apply voice audit..."
 	}
 
 	.table-cost {
-		font-family: monospace;
+		font-family: var(--font-performance-mono);
 		color: var(--color-performance-fg-tertiary);
 	}
 
@@ -841,7 +841,7 @@ codex exec --full-auto --model gpt-4o "Apply voice audit..."
 		background: var(--color-performance-bg-surface);
 		border-radius: var(--radius-performance-scale-sm);
 		font-size: 0.9em;
-		font-family: monospace;
+		font-family: var(--font-performance-mono);
 		color: var(--color-performance-fg-primary);
 	}
 

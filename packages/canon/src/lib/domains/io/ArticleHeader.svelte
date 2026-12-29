@@ -178,7 +178,7 @@
 	}
 
 	.ascii-art {
-		font-family: monospace;
+		font-family: var(--font-performance-mono);
 		tab-size: 2;
 		user-select: none;
 		white-space: pre;

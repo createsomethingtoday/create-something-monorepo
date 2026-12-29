@@ -140,7 +140,7 @@
 		background: var(--color-performance-bg-pure);
 		border: 1px solid var(--color-performance-border-default);
 		border-radius: var(--radius-performance-scale-sm);
-		font-family: monospace;
+		font-family: var(--font-performance-mono);
 		font-size: 0.78rem;
 	}
 

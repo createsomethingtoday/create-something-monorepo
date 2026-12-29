@@ -185,7 +185,7 @@ ${section ? `**Section**: ${section}\n` : ''}
 		background: var(--color-performance-bg-subtle);
 		padding: 0.2em 0.4em;
 		border-radius: var(--radius-performance-scale-sm);
-		font-family: 'Stack Sans Mono', monospace;
+		font-family: var(--font-performance-mono);
 		font-size: 0.9em;
 		color: var(--color-performance-fg-primary);
 	}

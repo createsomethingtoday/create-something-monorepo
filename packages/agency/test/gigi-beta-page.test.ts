@@ -26,6 +26,9 @@ test('beta stays unlisted and has no active content or tracking shell', () => {
   assert.equal(gigiBetaHeaders['X-Robots-Tag'], 'noindex, nofollow');
   assert.match(gigiBetaHtml, /<meta http-equiv="Content-Security-Policy" content="script-src 'none'">/);
   assert.match(gigiBetaHeaders['Content-Security-Policy'], /default-src 'none'/);
+  assert.match(gigiBetaHeaders['Content-Security-Policy'], /style-src 'self' 'unsafe-inline'/);
+  assert.match(gigiBetaHeaders['Content-Security-Policy'], /font-src 'self'/);
+  assert.match(gigiBetaHtml, /<link rel="stylesheet" href="\/agency\/fonts\/fonts\.css">/);
   assert.match(gigiBetaHeaders['Content-Security-Policy'], /form-action 'none'/);
   assert.doesNotMatch(gigiBetaHtml, /<script|<iframe|<form|<img|@import|url\(|on(click|load)=/i);
   assert.equal(gigiBetaHeaders['Referrer-Policy'], 'no-referrer');

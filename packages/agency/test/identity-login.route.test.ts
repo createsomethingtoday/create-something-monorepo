@@ -118,7 +118,7 @@ test('agency presents first-party sign-in in the Agency editorial shell', () => 
 	assert.match(source, /CREATE SOMETHING Identity/);
 	assert.match(source, /LoginForm/);
 	assert.match(source, /SignupForm/);
-	assert.match(source, /STIX Two Text/);
+	assert.match(source, /var\(--font-performance-display\)/);
 	assert.match(source, /class="identity"/);
 	assert.match(source, /class="auth-form-panel"/);
 	assert.doesNotMatch(source, /theme-light/);

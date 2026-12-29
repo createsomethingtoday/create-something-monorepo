@@ -706,7 +706,7 @@
 	}
 
 	.ascii-output pre {
-		font-family: 'SF Mono', 'Monaco', 'Menlo', monospace;
+		font-family: var(--font-performance-mono);
 		font-size: 10px;
 		line-height: 1.0;
 		color: var(--color-performance-fg-primary);

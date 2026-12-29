@@ -543,7 +543,7 @@
 	}
 
 	.time-display {
-		font-family: 'SF Mono', 'Menlo', monospace;
+		font-family: var(--font-performance-mono);
 		font-size: var(--text-performance-body-sm);
 		color: var(--color-performance-fg-secondary);
 	}

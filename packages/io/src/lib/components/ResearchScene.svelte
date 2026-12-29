@@ -11,5 +11,5 @@
 <style>
   figure { margin: 1.5rem 0 0; min-width: 0; }
   img { display: block; width: 100%; height: auto; border-radius: 3px; }
-  figcaption { padding-block: .75rem; font: 11px/1.6 'IO Switzer',Arial,sans-serif; color: var(--color-performance-muted); }
+  figcaption { padding-block: .75rem; font: 11px/1.6 var(--font-performance-sans); color: var(--color-performance-muted); }
 </style>

@@ -190,7 +190,7 @@
 
 	.domain {
 		color: var(--color-performance-fg-primary);
-		font-family: monospace;
+		font-family: var(--font-performance-mono);
 	}
 
 	.property-status {

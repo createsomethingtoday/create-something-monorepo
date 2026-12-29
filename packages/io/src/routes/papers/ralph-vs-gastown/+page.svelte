@@ -857,7 +857,7 @@ gt sling worker-3 "cd /project && ./ralph.sh --prd api-prd.json"
 	}
 
 	.body-text code {
-		font-family: 'Stack Sans', monospace;
+		font-family: var(--font-performance-mono);
 		background: var(--color-performance-bg-subtle);
 		padding: 0.125rem 0.375rem;
 		border-radius: var(--radius-performance-scale-sm);
@@ -927,7 +927,7 @@ gt sling worker-3 "cd /project && ./ralph.sh --prd api-prd.json"
 	}
 
 	:global(.metric-table code) {
-		font-family: 'Stack Sans', monospace;
+		font-family: var(--font-performance-mono);
 		background: var(--color-performance-bg-subtle);
 		padding: 0.125rem 0.375rem;
 		border-radius: var(--radius-performance-scale-sm);
@@ -1034,6 +1034,6 @@ gt sling worker-3 "cd /project && ./ralph.sh --prd api-prd.json"
 		background: var(--color-performance-bg-surface);
 		padding: 0.125rem 0.5rem;
 		border-radius: var(--radius-performance-scale-sm);
-		font-family: monospace;
+		font-family: var(--font-performance-mono);
 	}
 </style>

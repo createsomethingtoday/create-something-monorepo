@@ -157,7 +157,7 @@
 	}
 
 	.article-content :global(code) {
-		font-family: monospace;
+		font-family: var(--font-performance-mono);
 		font-size: var(--text-performance-body-sm);
 	}
 

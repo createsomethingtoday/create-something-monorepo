@@ -983,7 +983,7 @@
 		border-radius: var(--radius-performance-scale-sm);
 		font-size: var(--text-performance-caption);
 		color: var(--color-performance-data-2);
-		font-family: monospace;
+		font-family: var(--font-performance-mono);
 	}
 
 	/* Legend */
@@ -1454,7 +1454,7 @@
 		border-radius: var(--radius-performance-scale-sm);
 		font-size: var(--text-performance-caption);
 		color: var(--color-performance-fg-secondary);
-		font-family: monospace;
+		font-family: var(--font-performance-mono);
 	}
 
 	/* Header Controls */

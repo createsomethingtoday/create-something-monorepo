@@ -503,7 +503,7 @@ class ProviderResult:
 
 	/* Header styles */
 	.paper-id {
-		font-family: monospace;
+		font-family: var(--font-performance-mono);
 		font-size: var(--text-performance-body-sm);
 		color: var(--color-performance-fg-muted);
 		letter-spacing: 0.05em;
@@ -633,7 +633,7 @@ class ProviderResult:
 	}
 
 	.code-block code {
-		font-family: monospace;
+		font-family: var(--font-performance-mono);
 		font-size: var(--text-performance-body-sm);
 		color: var(--color-performance-fg-secondary);
 	}

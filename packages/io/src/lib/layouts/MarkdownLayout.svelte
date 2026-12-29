@@ -220,7 +220,7 @@ ${abstract ? `### Abstract\n${abstract}\n\n` : ''}
 		padding: 0.125rem 0.25rem;
 		border-radius: var(--radius-performance-scale-sm);
 		font-size: 0.9em;
-		font-family: 'Stack Sans', monospace;
+		font-family: var(--font-performance-mono);
 	}
 
 	:global(.prose pre) {

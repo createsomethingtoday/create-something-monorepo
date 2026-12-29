@@ -243,7 +243,7 @@
 			}
 
 			case 'text': {
-				ctx.font = `${shape.fontWeight ?? 'normal'} ${shape.fontSize ?? 14}px ${shape.fontFamily ?? 'system-ui, sans-serif'}`;
+				ctx.font = `${shape.fontWeight ?? 'normal'} ${shape.fontSize ?? 14}px ${shape.fontFamily ?? 'OpenMono, monospace'}`;
 				ctx.textAlign = shape.textAlign ?? 'center';
 				ctx.textBaseline = 'middle';
 				if (shape.fill) {
@@ -464,7 +464,7 @@
 					svg += `<line x1="0" y1="0" x2="${shape.x2 - shape.x}" y2="${shape.y2 - shape.y}" transform="${transform}" style="${style}"/>`;
 					break;
 				case 'text':
-					svg += `<text x="0" y="0" transform="${transform}" style="${style};font-size:${shape.fontSize ?? 14}px;font-family:${shape.fontFamily ?? 'system-ui'};text-anchor:middle;dominant-baseline:middle">${shape.text}</text>`;
+					svg += `<text x="0" y="0" transform="${transform}" style="${style};font-size:${shape.fontSize ?? 14}px;font-family:${shape.fontFamily ?? 'OpenMono, monospace'};text-anchor:middle;dominant-baseline:middle">${shape.text}</text>`;
 					break;
 				case 'path':
 					svg += `<path d="${shape.path}" transform="${transform}" style="${style}"/>`;

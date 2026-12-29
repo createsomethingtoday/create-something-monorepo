@@ -8,7 +8,7 @@ Database: fictional task records and canonical semantic tokens. Automation: the 
 
 `Workbench` is a deliberately fictional, per-instance composition. It resets on unmount and sends no data. Preparation advances only when the visitor clicks Continue simulation. Drafts vary by selected task. Review starts read-only; Edit draft opens and focuses that instance's TextArea. Empty approval is guarded, recovery preserves the prepared sample, and Discard sample resets draft and scope.
 
-`theme.css` imports Canon's owning token stylesheet and locally bundled Geist. Its `--cn-*` names are layout aliases, not a parallel palette. Sky and apricot are illustrative composition colors only. Shared controls own their sizing, focus, error, loading, typography and appearance. The route adds no global control reset or compatibility bridge. Nested theme specimens exercise the actual canonical palette rebinding.
+`theme.css` imports Canon's owning token stylesheet and locally bundled OpenMono. Its `--cn-*` names are layout aliases, not a parallel palette. Sky and apricot are illustrative composition colors only. Shared controls own their sizing, focus, error, loading, typography and appearance. The route adds no global control reset or compatibility bridge. Nested theme specimens exercise the actual canonical palette rebinding.
 
 The original pilot Button, Field, Notice and Surface files, compatibility stylesheet and public `./vnext*` exports were removed during integration. Do not recreate them or ask consumers to migrate to a second set of primitive APIs. The initial handoff records an earlier implementation checkpoint; this document describes the current composition.
 

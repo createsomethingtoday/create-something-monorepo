@@ -503,7 +503,7 @@ const result = content.filter(...);`}</pre>
 	.ascii-art {
 		color: var(--color-performance-fg-secondary);
 		font-size: clamp(0.6rem, 1.5vw, 0.9rem);
-		font-family: 'IBM Plex Mono', 'Courier New', monospace;
+		font-family: var(--font-performance-mono);
 		line-height: 1.3;
 	}
 
@@ -680,7 +680,7 @@ const result = content.filter(...);`}</pre>
 		padding: var(--space-performance-sm);
 		border-radius: var(--radius-performance-scale-sm);
 		font-size: var(--text-performance-body-sm);
-		font-family: 'IBM Plex Mono', 'Courier New', monospace;
+		font-family: var(--font-performance-mono);
 		margin-top: var(--space-performance-sm);
 		overflow-x: auto;
 	}
@@ -734,7 +734,7 @@ const result = content.filter(...);`}</pre>
 		background: var(--color-performance-bg-pure);
 		border-radius: var(--radius-performance-scale-md);
 		color: var(--color-performance-fg-primary);
-		font-family: 'IBM Plex Mono', 'Courier New', monospace;
+		font-family: var(--font-performance-mono);
 		font-size: var(--text-performance-body-sm);
 		resize: vertical;
 	}
@@ -950,7 +950,7 @@ const result = content.filter(...);`}</pre>
 		padding: var(--space-performance-sm);
 		border-radius: var(--radius-performance-scale-sm);
 		font-size: var(--text-performance-body-sm);
-		font-family: 'IBM Plex Mono', 'Courier New', monospace;
+		font-family: var(--font-performance-mono);
 		overflow-x: auto;
 	}
 
