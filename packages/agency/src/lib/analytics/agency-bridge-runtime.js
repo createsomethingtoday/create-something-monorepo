@@ -217,6 +217,8 @@ export function createAgencyPrivacyBridge(options = {}) {
   let version = 0;
   let pageViewSent = false;
   let sessionEndSent = false;
+  /** @type {{ id: string; startedAt: number; lastActivityAt: number; sourceProperty?: string } | null} */
+  let memorySession = null;
   /** @type {number | null} */
   let hiddenAt = null;
   let destroyed = false;
@@ -271,6 +273,7 @@ export function createAgencyPrivacyBridge(options = {}) {
   }
 
   function clearSessionAndAttribution() {
+    memorySession = null;
     if (!session) return;
     try {
       session.removeItem(SESSION_KEY);
@@ -281,11 +284,15 @@ export function createAgencyPrivacyBridge(options = {}) {
   }
 
   /**
-   * @returns {{ id: string; startedAt: number; sourceProperty?: string }}
+   * @returns {{ id: string; startedAt: number; lastActivityAt: number; sourceProperty?: string }}
    */
   function ensureSession() {
     const now = nowFn();
-    const existing = readValidSession(session, now);
+    const validMemory =
+      memorySession && now - memorySession.lastActivityAt < SESSION_TIMEOUT_MS
+        ? memorySession
+        : null;
+    const existing = readValidSession(session, now) ?? validMemory;
     const refSource = detectSourceProperty(doc?.referrer ?? '');
     if (existing) {
       const updated = {
@@ -293,10 +300,11 @@ export function createAgencyPrivacyBridge(options = {}) {
         lastActivityAt: now,
         ...(refSource && !existing.sourceProperty ? { sourceProperty: refSource } : {})
       };
+      memorySession = updated;
       try {
         session?.setItem(SESSION_KEY, JSON.stringify(updated));
       } catch {
-        // Ignore storage write errors.
+        // Ignore storage write errors; memorySession preserves per-page continuity.
       }
       return updated;
     }
@@ -306,10 +314,11 @@ export function createAgencyPrivacyBridge(options = {}) {
       lastActivityAt: now,
       ...(refSource ? { sourceProperty: refSource } : {})
     };
+    memorySession = created;
     try {
       session?.setItem(SESSION_KEY, JSON.stringify(created));
     } catch {
-      // Ignore storage write errors.
+      // Ignore storage write errors; memorySession preserves per-page continuity.
     }
     return created;
   }
@@ -643,9 +652,12 @@ export function createAgencyPrivacyBridge(options = {}) {
     pendingEvents = [];
     if (state.analyticsAllowed && pageViewSent && !sessionEndSent) {
       sessionEndSent = true;
-      const existing = readValidSession(session, nowFn());
+      const now = nowFn();
+      const existing =
+        readValidSession(session, now) ??
+        (memorySession && now - memorySession.lastActivityAt < SESSION_TIMEOUT_MS ? memorySession : null);
       const duration = existing
-        ? Math.min(Math.max(0, Math.round((nowFn() - existing.startedAt) / 1000)), MAX_SESSION_DURATION_S)
+        ? Math.min(Math.max(0, Math.round((now - existing.startedAt) / 1000)), MAX_SESSION_DURATION_S)
         : 0;
       enqueue({ category: 'navigation', action: 'session_end', value: duration });
       flush(true);

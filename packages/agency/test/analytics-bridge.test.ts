@@ -21,8 +21,8 @@ function createEnv(opts: {
   doNotTrack?: string;
   globalPrivacyControl?: boolean;
   visibilityState?: 'visible' | 'hidden';
-  local?: MemoryStorage;
-  session?: MemoryStorage;
+  local?: Storage;
+  session?: Storage;
   now?: () => number;
 } = {}) {
   const winListeners = new Map<string, Set<Listener>>();
@@ -555,6 +555,49 @@ test('opting out then opting back in resets pageViewSent so the replacement sess
     assert.deepEqual(events.map((e: { action: string }) => e.action), ['page_view', 'session_end']);
     assert.equal(events[0].sessionId, secondSession);
     assert.equal(events[1].sessionId, secondSession);
+  } finally {
+    bridge.destroy();
+  }
+});
+
+test('retains a consistent in-memory sessionId when sessionStorage writes fail and clears it on opt-out', async () => {
+  const throwingSession = {
+    length: 0,
+    clear() {},
+    key: () => null,
+    getItem: () => null,
+    removeItem() {},
+    setItem() { throw new Error('QuotaExceededError'); }
+  } as Storage;
+  const env = createEnv({ href: 'https://createsomething.agency/', session: throwingSession });
+  const bridge = createAgencyPrivacyBridge({
+    ...env,
+    fetch: async (url) => {
+      if (url === '/api/marketing/consent') {
+        return Response.json({
+          marketing: false, available: true, blocked: false, analyticsOptInRequired: false
+        });
+      }
+      return Response.json({ success: true });
+    }
+  });
+  try {
+    await new Promise((r) => setTimeout(r, 10));
+    env.fireDoc('click', makeClickTarget({ href: '/book' }));
+    env.fireWin('pagehide');
+    await new Promise((r) => setTimeout(r, 10));
+    const events = JSON.parse(env.beacons[0].payload).events;
+    assert.deepEqual(events.map((e: { action: string }) => e.action), ['page_view', 'booking_cta_click', 'session_end']);
+    assert.equal(new Set(events.map((e: { sessionId: string }) => e.sessionId)).size, 1);
+
+    // Opt-out clears the in-memory session fallback too.
+    const firstId = events[0].sessionId;
+    await bridge.setAnalytics(false);
+    await bridge.setAnalytics(true);
+    env.fireWin('pagehide');
+    await new Promise((r) => setTimeout(r, 10));
+    const secondEvents = JSON.parse(env.beacons[1].payload).events;
+    assert.notEqual(secondEvents[0].sessionId, firstId);
   } finally {
     bridge.destroy();
   }
