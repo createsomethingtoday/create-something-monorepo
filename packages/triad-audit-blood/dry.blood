@@ -2,7 +2,7 @@ namespace triad_audit
 
 pub const DRY_WINDOW_TOKENS: u64 = 24
 pub const DRY_MIN_BLOCK_LINES: u64 = 5
-pub const DRY_MAX_HITS_PER_FILE: u64 = 2
+pub const DRY_MAX_RUNS_PER_FILE: u64 = 16
 pub const DRY_MAX_FILES_PER_BUCKET: u64 = 16
 
 priv struct CodeToken {
@@ -11,9 +11,14 @@ priv struct CodeToken {
 }
 
 @derive(std.Copy)
-priv struct WindowHit {
+priv struct WindowRun {
+    start_tok: u64,
+    last_tok: u64,
+}
+
+priv struct FileBucket {
     file_idx: u64,
-    tok_idx: u64,
+    runs: Vec<WindowRun>,
 }
 
 priv fn is_ident_start(b: u8) -> bool {
@@ -162,6 +167,97 @@ priv fn extract_line_snippet(content: str, start_line: u64, end_line: u64) -> st
     out
 }
 
+priv fn push_run_hit(move runs: Vec<WindowRun>, ti: u64) -> Vec<WindowRun> {
+    let out = move runs
+    if !out.is_empty() {
+        let last = out[out.len() - 1]
+        if ti <= last.last_tok + DRY_WINDOW_TOKENS {
+            let _ = out.pop() catch { std.NotFound { .. } => return move out }
+            out.push(WindowRun { start_tok: last.start_tok, last_tok: ti })
+            return move out
+        }
+    }
+    // Previous run (if any) is now finalized. When above capacity, evict the shortest
+    // finalized run so long shared blocks survive arbitrarily many shorter repeats.
+    if out.len() > DRY_MAX_RUNS_PER_FILE {
+        let min_idx: u64 = 0
+        let min_span = out[0].last_tok - out[0].start_tok
+        for idx in 1..out.len() {
+            let span = out[idx].last_tok - out[idx].start_tok
+            if span < min_span {
+                min_span = span
+                min_idx = idx
+            }
+        }
+        let kept: Vec<WindowRun> = []
+        for idx in 0..out.len() {
+            if idx != min_idx {
+                kept.push(out[idx])
+            }
+        }
+        out = move kept
+    }
+    out.push(WindowRun { start_tok: ti, last_tok: ti })
+    move out
+}
+
+priv fn try_record_match(
+    files: Vec<SourceFile>,
+    all_tokens: Vec<Vec<CodeToken>>,
+    file_a: u64,
+    file_b: u64,
+    pos_a: u64,
+    pos_b: u64,
+    allow_back_extend: bool,
+    mut seen_pairs: Set<str>,
+    mut blocks: Vec<DuplicateBlock>,
+    dup_lines_total: u64,
+) -> u64 {
+    let toks_a = all_tokens[file_a]
+    let toks_b = all_tokens[file_b]
+    let start_a = pos_a
+    let start_b = pos_b
+
+    if allow_back_extend {
+        while start_a > 0 && start_b > 0
+            && toks_a[start_a - 1].text == toks_b[start_b - 1].text {
+            start_a -= 1
+            start_b -= 1
+        }
+    } else if start_a > 0 && start_b > 0
+        && toks_a[start_a - 1].text == toks_b[start_b - 1].text {
+        return dup_lines_total
+    }
+
+    // Verify exact token match to rule out hash collisions and extend forward maximally.
+    let matched: u64 = 0
+    while start_a + matched < toks_a.len()
+        && start_b + matched < toks_b.len()
+        && toks_a[start_a + matched].text == toks_b[start_b + matched].text {
+        matched += 1
+    }
+    if matched < DRY_WINDOW_TOKENS { return dup_lines_total }
+
+    let start_line_a = toks_a[start_a].line
+    let end_line_a = toks_a[start_a + matched - 1].line
+    let block_lines = if end_line_a >= start_line_a { end_line_a - start_line_a + 1 } else { 1 }
+    if block_lines < DRY_MIN_BLOCK_LINES { return dup_lines_total }
+
+    let fa = files[file_a].rel_path
+    let fb = files[file_b].rel_path
+    let key = if fa <= fb { "$fa|$fb|${start_line_a / 5}" } else { "$fb|$fa|${start_line_a / 5}" }
+    if seen_pairs.contains(key) { return dup_lines_total }
+    let _ = seen_pairs.insert(move key)
+
+    let frag = extract_line_snippet(files[file_a].content, start_line_a, end_line_a)
+    blocks.push(DuplicateBlock {
+        files: [fa.clone(), fb.clone()],
+        lines: block_lines,
+        fragment: move frag,
+    })
+    dup_lines_total + block_lines
+}
+
 /// Detect duplicate token windows across files (pure Blood equivalent of jscpd block detection).
 priv fn detect_duplicate_blocks(files: Vec<SourceFile>) -> (Vec<DuplicateBlock>, u64) {
     let all_tokens: Vec<Vec<CodeToken>> = []
@@ -169,50 +265,37 @@ priv fn detect_duplicate_blocks(files: Vec<SourceFile>) -> (Vec<DuplicateBlock>,
         all_tokens.push(tokenize_with_lines(f.content))
     }
 
-    // Map FNV-1a window hash -> list of (file_idx, tok_idx).
-    let index: Map<u64, Vec<WindowHit>> = Map.new()
+    // Map FNV-1a window hash -> per-file list of collapsed non-overlapping runs.
+    let index: Map<u64, Vec<FileBucket>> = Map.new()
     for fi in 0..all_tokens.len() {
         let toks = all_tokens[fi]
         if toks.len() < DRY_WINDOW_TOKENS { continue }
         let limit = toks.len() - DRY_WINDOW_TOKENS + 1
-        // Index every window; cap hits per file and distinct files per bucket so a
-        // repetitive single file cannot starve cross-file duplicate detection.
         let ti: u64 = 0
         while ti < limit {
             let h = hash_token_window(toks, ti, DRY_WINDOW_TOKENS)
-            let hit = WindowHit { file_idx: fi, tok_idx: ti }
-            match index.lookup(h) {
+            match index.remove(h) {
                 .Some(existing) => {
-                    let updated = existing
-                    let same_file_hits: u64 = 0
-                    let distinct_files: u64 = 0
-                    let prev_file: Option<u64> = .None
-                    for entry in updated {
-                        if entry.file_idx == fi {
-                            same_file_hits += 1
+                    let buckets = move existing
+                    if !buckets.is_empty() && buckets[buckets.len() - 1].file_idx == fi {
+                        let last_fb = buckets.pop() catch {
+                            std.NotFound { .. } => FileBucket { file_idx: fi, runs: [] }
                         }
-                        let is_new_file = if prev_file is .Some(pf) {
-                            pf != entry.file_idx
-                        } else {
-                            true
-                        }
-                        if is_new_file {
-                            distinct_files += 1
-                            prev_file = .Some(entry.file_idx)
-                        }
+                        let updated_runs = push_run_hit(move last_fb.runs, ti)
+                        buckets.push(FileBucket { file_idx: fi, runs: move updated_runs })
+                    } else if buckets.len() < DRY_MAX_FILES_PER_BUCKET {
+                        buckets.push(FileBucket {
+                            file_idx: fi,
+                            runs: [WindowRun { start_tok: ti, last_tok: ti }],
+                        })
                     }
-                    let allow = if same_file_hits == 0 {
-                        distinct_files < DRY_MAX_FILES_PER_BUCKET
-                    } else {
-                        same_file_hits < DRY_MAX_HITS_PER_FILE
-                    }
-                    if allow {
-                        updated.push(move hit)
-                        index.insert(h, move updated)
-                    }
+                    index.insert(h, move buckets)
                 }
                 .None => {
-                    index.insert(h, [move hit])
+                    index.insert(h, [FileBucket {
+                        file_idx: fi,
+                        runs: [WindowRun { start_tok: ti, last_tok: ti }],
+                    }])
                 }
             }
             ti += 1
@@ -225,50 +308,72 @@ priv fn detect_duplicate_blocks(files: Vec<SourceFile>) -> (Vec<DuplicateBlock>,
     let dup_lines_total: u64 = 0
 
     for h in index.keys_view() {
-        let .Some(hits) = index.get_view(h) else { continue }
-        if hits.len() < 2 { continue }
-        for a in 0..hits.len() {
-            for b in (a + 1)..hits.len() {
-                let ha = hits[a]
-                let hb = hits[b]
-                if ha.file_idx == hb.file_idx { continue }
-
-                let toks_a = all_tokens[ha.file_idx]
-                let toks_b = all_tokens[hb.file_idx]
-                // Left-maximal check: skip non-initial sub-windows of an already-matched block.
-                if ha.tok_idx > 0 && hb.tok_idx > 0
-                    && toks_a[ha.tok_idx - 1].text == toks_b[hb.tok_idx - 1].text {
-                    continue
+        let .Some(buckets) = index.get_view(h) else { continue }
+        if buckets.len() < 2 { continue }
+        for a in 0..buckets.len() {
+            for b in (a + 1)..buckets.len() {
+                let file_a = buckets[a].file_idx
+                let file_b = buckets[b].file_idx
+                let runs_a = buckets[a].runs.clone()
+                let runs_b = buckets[b].runs.clone()
+                runs_a.sort_by { x, y =>
+                    let sx = x.last_tok - x.start_tok
+                    let sy = y.last_tok - y.start_tok
+                    if sx > sy {
+                        .Less
+                    } else if sx < sy {
+                        .Greater
+                    } else if x.start_tok < y.start_tok {
+                        .Less
+                    } else if x.start_tok > y.start_tok {
+                        .Greater
+                    } else {
+                        .Equal
+                    }
                 }
-                // Verify exact token match to rule out hash collisions and extend forward maximally.
-                let matched: u64 = 0
-                while ha.tok_idx + matched < toks_a.len()
-                    && hb.tok_idx + matched < toks_b.len()
-                    && toks_a[ha.tok_idx + matched].text == toks_b[hb.tok_idx + matched].text {
-                    matched += 1
+                runs_b.sort_by { x, y =>
+                    let sx = x.last_tok - x.start_tok
+                    let sy = y.last_tok - y.start_tok
+                    if sx > sy {
+                        .Less
+                    } else if sx < sy {
+                        .Greater
+                    } else if x.start_tok < y.start_tok {
+                        .Less
+                    } else if x.start_tok > y.start_tok {
+                        .Greater
+                    } else {
+                        .Equal
+                    }
                 }
-                if matched < DRY_WINDOW_TOKENS { continue }
-
-                let start_line_a = toks_a[ha.tok_idx].line
-                let end_line_a = toks_a[ha.tok_idx + matched - 1].line
-                let block_lines = if end_line_a >= start_line_a { end_line_a - start_line_a + 1 } else { 1 }
-                if block_lines < DRY_MIN_BLOCK_LINES { continue }
-
-                let fa = files[ha.file_idx].rel_path
-                let fb = files[hb.file_idx].rel_path
-                let key = if fa <= fb { "$fa|$fb|${start_line_a / 5}" } else { "$fb|$fa|${start_line_a / 5}" }
-                if seen_pairs.contains(key) { continue }
-                let _ = seen_pairs.insert(move key)
-
-                let frag = extract_line_snippet(files[ha.file_idx].content, start_line_a, end_line_a)
-                dup_lines_total += block_lines
-                blocks.push(DuplicateBlock {
-                    files: [fa.clone(), fb.clone()],
-                    lines: block_lines,
-                    fragment: move frag,
-                })
-                if blocks.len() >= 50 {
-                    return (move blocks, dup_lines_total)
+                for ra in runs_a {
+                    for rb in runs_b {
+                        let is_collapsed = ra.last_tok > ra.start_tok || rb.last_tok > rb.start_tok
+                        if is_collapsed {
+                            dup_lines_total = try_record_match(
+                                files, all_tokens, file_a, file_b,
+                                ra.last_tok, rb.last_tok, true,
+                                mut seen_pairs, mut blocks, dup_lines_total,
+                            )
+                            if blocks.len() >= 50 {
+                                return (move blocks, dup_lines_total)
+                            }
+                            dup_lines_total = try_record_match(
+                                files, all_tokens, file_a, file_b,
+                                ra.start_tok, rb.start_tok, true,
+                                mut seen_pairs, mut blocks, dup_lines_total,
+                            )
+                        } else {
+                            dup_lines_total = try_record_match(
+                                files, all_tokens, file_a, file_b,
+                                ra.start_tok, rb.start_tok, false,
+                                mut seen_pairs, mut blocks, dup_lines_total,
+                            )
+                        }
+                        if blocks.len() >= 50 {
+                            return (move blocks, dup_lines_total)
+                        }
+                    }
                 }
             }
         }
@@ -455,4 +560,26 @@ test "DRY collector preserves cross-file hits on repetitive identical files" {
     assert m.duplicate_blocks[0].lines >= 95
     assert m.score < 10.0
     assert !m.violations.is_empty()
+}
+
+test "DRY collector preserves long shared block after many short separated repeats" {
+    let short_run = "console.log(1);\nconsole.log(1);\nconsole.log(1);\nconsole.log(1);\n"
+    let shared_block = ""
+    for _ in 0..34 {
+        shared_block.push("console.log(1);\n")
+    }
+    let a_content = ""
+    for i in 0..20 {
+        a_content.push(short_run)
+        a_content.push("sep_${i}();\n")
+    }
+    a_content.push(shared_block)
+    let files: Vec<SourceFile> = [
+        SourceFile { abs_path: "a.js", rel_path: "src/a.js", content: move a_content, line_count: 135 },
+        SourceFile { abs_path: "b.js", rel_path: "src/b.js", content: move shared_block, line_count: 35 },
+    ]
+    let m = collect_dry_metrics(files)
+    assert !m.duplicate_blocks.is_empty()
+    assert m.duplicate_blocks[0].lines == 34
+    assert m.score < 10.0
 }
