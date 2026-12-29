@@ -1,0 +1,82 @@
+namespace openprose_cli
+
+// Substrate Operating Bundle v1, intentionally limited to declared topology.
+// No workflow execution, fabricated evidence graphs or inferred run gates.
+@derive(std.Json)
+struct Provenance { kind: str = "declared", verification: str = "unverified" }
+@derive(std.Json)
+struct Node {
+    id: str, title: str, owner: str, path: str, tier: str, surface: str, summary: str,
+    status: str = "mapped", gate: str = "wait", protected: bool = false,
+    @std.Json(omit_empty)
+    subgraphRef: Option<str> = .None,
+}
+@derive(std.Json)
+struct Edge { id: str, source: str, target: str, relation: str, evidence: str }
+@derive(std.Json)
+struct Gate { state: str = "wait", owner: str, policyRef: str, requiredReceipts: Vec<str> }
+@derive(std.Json)
+struct Graph {
+    id: str, title: str, rootNodeIds: Vec<str>, nodes: Vec<Node>, edges: Vec<Edge>,
+    @std.Json(omit_empty)
+    policyGate: Option<Gate> = .None,
+}
+@derive(std.Json)
+struct Bundle {
+    schemaVersion: str = "create-something/operating-bundle.v1",
+    id: str = "bundle:create-something:openprose", title: str = "OpenProse workflows",
+    client: str = "CREATE SOMETHING", owner: str = "Playbook owners",
+    provenance: Provenance = Provenance {},
+    root: Graph, subgraphs: Map<str, Graph>, protectedNodeIds: Vec<str>,
+}
+
+fn tier(play: Play, c: openprose_core.Contract) -> str {
+    if c.kind == "test" || play.judgment.contains(c.name) { return "Judgment" }
+    if play.database.contains(c.name) { return "Database" }
+    "Automation"
+}
+
+fn export_bundle(plays: Vec<Play>, contracts: Vec<openprose_core.Contract>, links: Vec<Link>) -> Bundle {
+    let root = Graph { id: "graph:openprose", title: "OpenProse workflows", rootNodeIds: [], nodes: [], edges: [] }
+    let subgraphs = Map.new<str, Graph>()
+    let protected_ids: Vec<str> = []
+    for play in plays {
+        let group = "package:${play.name}"
+        let title = play.name.replace("-", " ")
+        root.rootNodeIds.push(group.clone())
+        root.nodes.push(Node {
+            id: group.clone(), title: title.clone(), owner: play.owner.clone(), path: play.source.clone(),
+            tier: "Mixed", surface: "guide", subgraphRef: .Some(play.name.clone()),
+            summary: "Entry: ${play.entry}. Review: ${play.reviewer}."
+        })
+        let gate = Gate { owner: play.reviewer.clone(), policyRef: play.source.clone(), requiredReceipts: play.receipts.clone() }
+        let graph = Graph {
+            id: "graph:${play.name}", title: title.clone(), rootNodeIds: ["${play.name}/${play.entry}"],
+            nodes: [], edges: [], policyGate: .Some(move gate)
+        }
+        for c in contracts {
+            if c.package != play.name { continue }
+            let protected = play.protected_steps.contains(c.name)
+            if protected { protected_ids.push(key(c)) }
+            let role = tier(play, c)
+            graph.nodes.push(Node {
+                id: key(c), title: c.name.replace("-", " "), owner: play.owner.clone(),
+                path: ".agents/prose/src/${c.path}", tier: role.clone(),
+                surface: if role == "Judgment" { "policy" } else { "agent" },
+                summary: "Declared ${c.kind}. Required evidence: ${std.text.join(play.receipts, ", ")}.",
+                protected: protected
+            })
+        }
+        for link in links {
+            if !link.source.starts_with("${play.name}/") { continue }
+            graph.edges.push(Edge {
+                id: "${link.source}:${link.kind}:${link.label}",
+                source: link.source.clone(), target: link.target.clone(),
+                relation: if link.kind == "calls" { "runs" } else { "depends_on" },
+                evidence: "Declared ${link.kind}: ${link.label}"
+            })
+        }
+        subgraphs.insert(play.name.clone(), move graph)
+    }
+    Bundle { root: move root, subgraphs: move subgraphs, protectedNodeIds: move protected_ids }
+}

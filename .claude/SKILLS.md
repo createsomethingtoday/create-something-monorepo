@@ -6,6 +6,16 @@ The [Claude skill directory](./skills/) also includes `css-canon`, `rlm-patterns
 
 Claude Code loads a skill only from a folder with a `SKILL.md` file. `css-canon` and `voice-validator` have that form. The other flat files in the directory are reference documents until they move to a folder. The retired `prd-to-ralph` and `orchestration-worker` entries are in [docs/archive/claude-skills](../docs/archive/claude-skills/).
 
+For reusable orchestration and `*.prose.md` contracts, use the pinned
+[`open-prose`](skills/open-prose/SKILL.md) runtime. Codex discovers a
+[repository shim](../.agents/skills/open-prose/SKILL.md) that routes to that same
+vendor directory. Hosts scanning both
+directories must register it once. Resolve paths from the repository root and
+use `.agents/prose/` for project source and state. Start with the
+[repository guide](../docs/openprose/README.md). Discovery does not authorize
+execution or external actions. Existing sessions may retain an older skill list.
+Start a new session rooted in this checkout to discover new entries.
+
 ## Quick Reference
 
 | Skill | Category | Priority | Composable |

@@ -34,13 +34,14 @@ external-driven
 ### Maintains
 
 - `run_request`: `{ run_started_at, mode, version_ids, max_versions,
-  pickup_new }` where `run_started_at` is one UTC timestamp captured once,
+  pickup_new, dry_run }` where `run_started_at` is one UTC timestamp captured once,
   `mode` is one of `scheduled`, `manual`, `targeted`, `version_ids` is empty
   unless targeted, `max_versions` defaults to 12, and `pickup_new` is 0
-  unless the reviewer asked to pick up New submissions.
+  unless the reviewer asked to pick up New submissions. A true `dry_run`
+  forces zero pickup and prohibits external writes.
 
 **Canonicalization spec**: `run_started_at`, `mode`, `version_ids`, and
-`pickup_new` are material. Transport ids are immaterial.
+`pickup_new` and `dry_run` are material. Transport ids are immaterial.
 
 ### Emits
 

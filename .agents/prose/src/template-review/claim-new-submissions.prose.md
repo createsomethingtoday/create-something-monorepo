@@ -31,6 +31,10 @@ version: 0.1.0
 - Candidates come from `template_review_list_queue` with `assigned:
   unassigned`, `status: ready_to_review`, `sort: submittedDate_asc`. Nothing
   assigned to another reviewer is ever touched.
+- Immediately before each attempt, call `template_review_get_review_context`
+  for the same version. Require `canAssign` and no current owner. Skip any
+  stale selection, missing permission or ambiguous result without replacing
+  it. Reconcile a timeout with a fresh read before considering another run.
 - `template_review_assign_self` is called once per claimed version and is the
   only write. No status change: the version stays 🆕Ready for Review until a
   verdict is applied.
@@ -48,4 +52,4 @@ version: 0.1.0
 ### Tools
 
 - `mcp:claude_ai_Template_Review_MCP`: `template_review_list_queue`,
-  `template_review_assign_self`
+  `template_review_get_review_context`, `template_review_assign_self`

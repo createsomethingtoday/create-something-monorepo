@@ -1,0 +1,6 @@
+.blood/
+/openprose
+/staging-policy
+*.o
+*.pdb
+/.openprose-build.*/

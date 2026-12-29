@@ -58,12 +58,16 @@ immaterial.
 - `mcp:claude_ai_Template_Review_MCP`: `template_review_run_published_site_validation`,
   `template_review_capture_published_site_screenshots`,
   `template_review_fetch_published_site_stylesheet`,
-  `template_review_run_published_site_sandbox`
-- `cli:curl`: static HTML fetches for `href="#"`, label, and heading checks
+  `template_review_run_published_site_sandbox`,
+  `template_review_get_published_page_text`
 
 ### Invariants
 
 - Read-only. No template_review write tool is called.
+- Supply the asset id with validation. Record the submission gate. Treat
+  stale, failed, partial, absent or mismatched results as incomplete.
+- If the host lacks Designer access, return the missing checks as errors.
+  Never replace a required visual check with text extraction.
 - The brief each session reads is `workspace/collector-brief.md` in the run
   directory, written from this contract; it carries the checks, the
   false-positive rules, and the output schema.
@@ -88,14 +92,14 @@ immaterial.
 ```prose
 agent collector:
   model: sonnet
-  prompt: "You collect template review evidence for one first-review version. Use the Template Review MCP read tools and curl. Look at the captured screenshots and record visual observations. Save raw output under the run directory. Return compact findings with evidence references, never raw payloads."
+  prompt: "You collect template review evidence for one first-review version. Use only Template Review MCP reads, including get_published_page_text. Mark unavailable evidence as unchecked. Look at the captured screenshots and record visual observations. Save raw output under the run directory. Return compact findings with evidence references, never raw payloads."
   shape:
     self: ["published-site validation", "screenshots", "stylesheet", "sandbox", "static HTML checks"]
     prohibited: ["any template_review write tool", "Airtable writes", "Preview URLs as analysis input"]
 
 agent rechecker:
   model: haiku
-  prompt: "You recheck the items cited in the last Changes Requested round for one version. Use the Template Review MCP read tools and curl. Save raw output under the run directory. Return each cited item as resolved, open, or withdrawn with evidence, never raw payloads."
+  prompt: "You recheck the items cited in the last Changes Requested round for one version. Use only Template Review MCP reads, including get_published_page_text. Mark unavailable evidence as unchecked. Save raw output under the run directory. Return each cited item as resolved, open, or withdrawn with evidence, never raw payloads."
   shape:
     self: ["ticket thread", "cited items", "static HTML checks"]
     prohibited: ["any template_review write tool", "Airtable writes", "Preview URLs as analysis input", "full screenshot or sandbox passes"]

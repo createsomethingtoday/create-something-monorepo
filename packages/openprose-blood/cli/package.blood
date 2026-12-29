@@ -1,0 +1,7 @@
+Package {
+    name: "openprose_cli"
+    version: "0.1.0"
+    entry: "openprose_cli.main"
+    caps: [.Fs, .Env, .Stdio]
+    deps: [Dep { name: "openprose_core", caps: [] }]
+}

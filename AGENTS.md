@@ -12,6 +12,17 @@ citing or editing it. Each search hit identifies the indexed Git revision. Use
 if the command is unavailable or the snapshot misses newer work. Use the dedicated
 Atlas/Substrate reader below for topology and readiness questions.
 
+## OpenProse workflows
+
+For an existing `*.prose.md` package, a `prose ...` request, or a recurring
+workflow with delegated judgment, start with the [OpenProse guide](docs/openprose/README.md)
+and the shared [open-prose skill](.agents/skills/open-prose/SKILL.md).
+Prefer a reusable contract when handoffs, recovery and evidence matter.
+Keep one-off work and deterministic scripts direct. Run `pnpm openprose:check`
+before relying on the graph and `pnpm openprose:test` when changing it.
+The owning Playbook and host control actions, schedules and approvals.
+A contract, a passing check or an Atlas projection grants no new authority.
+
 ## Atlas/Substrate agent context
 
 For Atlas/Substrate orientation, use the shared repository skill at

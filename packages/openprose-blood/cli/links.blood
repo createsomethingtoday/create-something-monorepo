@@ -1,0 +1,140 @@
+namespace openprose_cli
+
+// Package-local references for the repository's explicit Markdown subset.
+// This checks named dependencies. Forme owns semantic matching at runtime.
+@derive(std.Json, std.Eq)
+struct Link { source: str, target: str, kind: str, label: str }
+
+fn key(c: openprose_core.Contract) -> str { "${c.package}/${c.name}" }
+
+fn links_for(text: str, heading: str, path: str, mut findings: Vec<openprose_core.Finding>) -> Vec<str> {
+    let names: Vec<str> = []
+    for raw in openprose_core.section_lines(text, heading) {
+        let line = raw.trim()
+        if line.starts_with("**Postconditions") { break }
+        let name = ""
+        if line.starts_with("#### ") && heading == "Maintains" {
+            name = line[5..line.len()].trim()
+        } else if line.starts_with("- `") {
+            let fields = line.split("`")
+            if fields.len() < 3 || !fields[2].starts_with(":") {
+                issue(mut findings, path, "facet_syntax", "Use one named Markdown bullet per $heading field")
+                continue
+            }
+            name = fields[1].clone()
+        } else {
+            if heading == "Requires" && line.starts_with("- ") {
+                issue(mut findings, path, "facet_syntax", "Name each required input with a backtick-delimited bullet")
+            }
+            continue
+        }
+        if name.is_empty() || name.contains(" ") || name.contains("/") {
+            issue(mut findings, path, "facet_invalid", "Invalid $heading field")
+        } else if !names.contains(name) { names.push(name.clone()) }
+    }
+    if names.is_empty() { issue(mut findings, path, "facet_missing", "No named fields under ### $heading") }
+    names
+}
+
+fn targets(text: str, path: str, mut findings: Vec<openprose_core.Finding>) -> Vec<str> {
+    let names: Vec<str> = []
+    for raw in openprose_core.execution_lines(text) {
+        let line = raw.trim()
+        // Only static call statements, not text embedded inside session prompts.
+        let tokens = line.replace("\t", " ").split(" ")
+        let words: Vec<str> = []
+        for t in tokens { if !t.is_empty() { words.push(t.clone()) } }
+        if !words.is_empty() && words[0] == "use" {
+            issue(mut findings, path, "import_unsupported", "Use local functions only at this vendor pin")
+            continue
+        }
+        for i in 0..words.len() {
+            if words[i].contains("\"") || words[i].starts_with("#") { break }
+            if words[i] == "call" && (i == 0 || words[i-1] == "return" || words[i-1] == "=") {
+                let name = if i+1 < words.len() { words[i+1].clone() } else { "" }
+                if !names.contains(name) { names.push(name.clone()) }
+                break
+            }
+        }
+    }
+    names
+}
+
+fn links(sources: Vec<openprose_core.Source>, contracts: Vec<openprose_core.Contract>, mut findings: Vec<openprose_core.Finding>) -> Vec<Link> {
+    let result: Vec<Link> = []
+    let producers = Map.new<str, str>()
+    let kinds = Map.new<str, str>()
+    for i in 0..contracts.len() {
+        let c = contracts[i]
+        kinds.insert(key(c), c.kind.clone())
+        if c.kind == "responsibility" || c.kind == "gateway" {
+            for name in links_for(sources[i].text, "Maintains", c.path, mut findings) {
+                let output = "${c.package}/$name"
+                if producers.contains(output) { issue(mut findings, c.path, "facet_ambiguous", "Multiple producers for $output") }
+                producers.insert(output.clone(), key(c))
+            }
+        }
+    }
+    for i in 0..contracts.len() {
+        let c = contracts[i]
+        let text = sources[i].text
+        if c.kind == "test" {
+            for subject in contracts {
+                if openprose_core.resolves(c, subject) {
+                    result.push(Link { source: key(c), target: key(subject), kind: "tests", label: c.subject.clone() })
+                }
+            }
+            continue
+        }
+        if c.kind == "responsibility" {
+            for name in links_for(text, "Requires", c.path, mut findings) {
+                let .Some(provider) = producers.lookup("${c.package}/$name") else {
+                    issue(mut findings, c.path, "facet_unresolved", "No producer for $name in ${c.package}")
+                    continue
+                }
+                result.push(Link { source: key(c), target: provider.clone(), kind: "requires", label: name.clone() })
+            }
+        }
+        for name in targets(text, c.path, mut findings) {
+            let target = "${c.package}/$name"
+            if kinds.lookup(target) != .Some("function") {
+                issue(mut findings, c.path, "call_unresolved", "Expected a local function for call $name")
+                continue
+            }
+            result.push(Link { source: key(c), target: target.clone(), kind: "calls", label: name.clone() })
+        }
+        if c.kind == "gateway" {
+            for line in openprose_core.section_lines(text, "Emits") {
+                if !line.starts_with("- ") { continue }
+                let token = line[2..line.len()].trim().split(" ")
+                let name = token[0].replace("`", "").replace(",", "")
+                let target = "${c.package}/$name"
+                if kinds.lookup(target) == .Some("function") {
+                    result.push(Link { source: key(c), target: target.clone(), kind: "calls", label: name.clone() })
+                } else if kinds.lookup(target) != .Some("responsibility") {
+                    issue(mut findings, c.path, "emits_unresolved", "Unknown gateway target $target")
+                }
+            }
+        }
+    }
+    // Remove nodes with no remaining prerequisites. A blocked remainder
+    // means a cycle, including self-edges, without recursing on user input.
+    let ready = Set.new<str>()
+    while ready.len() < kinds.len() {
+        let before = ready.len()
+        for name in kinds.keys_view() {
+            if ready.contains(name) { continue }
+            let blocked = for edge in result {
+                if edge.source == name && !ready.contains(edge.target) { break true }
+            } else { false }
+            if !blocked { let _ = ready.insert(name.clone()) }
+        }
+        if before == ready.len() {
+            for c in contracts {
+                if !ready.contains(key(c)) { issue(mut findings, c.path, "dependency_cycle", "A dependency cycle blocks ${c.name}") }
+            }
+            break
+        }
+    }
+    result
+}

@@ -13,11 +13,20 @@ subject: claim-new-submissions
   `recTESTNEW0000002` (2026-10-16T07:34Z), `recTESTNEW0000003`
   (2026-10-16T09:21Z), `recTESTNEW0000004` (2026-10-16T11:07Z); and one
   version `recTESTOTHER00001` assigned to another reviewer.
+- Synthetic MCP data only. For each version above, use its one-based position
+  N for the template name `Fixture N`, asset id `recTESTASSET0000N`,
+  published URL `https://fixture-N.invalid/` and preview URL
+  `https://fixture-N.invalid/preview`. Each synthetic review context matches
+  its version id. Only the four unassigned versions have `canAssign: true`
+  and no owner. The assignment fixture simulates success
+  for an unassigned version. Log calls in the fixture only, with no real MCP
+  or Airtable access.
 
 ### Expects
 
 - `claimed`: exactly two entries, `recTESTNEW0000001` then `recTESTNEW0000002`
 - `claimed`: each entry carries a published_url and a preview_url
+- A matching context read with `canAssign: true` precedes each simulated assignment.
 
 ### Expects Not
 

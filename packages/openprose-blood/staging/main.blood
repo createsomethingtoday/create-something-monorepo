@@ -1,0 +1,130 @@
+namespace staging
+@derive(std.Json)
+priv struct Input { version_id: str = "", file_path: str = "", mode: str = "", permissionMode: str = "", subagent_type: str = "" }
+@derive(std.Json)
+priv struct Event { hook_event_name: str = "PreToolUse", tool_response: Vec<Content> = [], tool_name: str = "", tool_input: Input = Input {} }
+@derive(std.Json)
+priv struct Content { r#type: str = "", text: str = "" }
+@derive(std.Json)
+priv struct Context { versionId: str = "", version_id: str = "", canReview: bool = false, canAssign: bool = false, isAssignedToCurrentReviewer: bool = false }
+@derive(std.Json)
+priv struct Data { context: Context = Context {} }
+@derive(std.Json)
+priv struct Payload { ok: bool = false, data: Data = Data {} }
+@derive(std.Json)
+priv struct Request { run_started_at: str, mode: str, version_ids: Vec<str>, max_versions: u64, pickup_new: u64, dry_run: bool }
+priv fn version_ok(id: str) -> bool {
+    if id.len() != 17 || !id.starts_with("rec") || id.starts_with("recTEST") { return false }
+    for c in std.bytes.of_str(id) {
+        if !((c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122)) { return false }
+    }
+    true
+}
+priv fn permitted(event: Event, dry: bool, root: str, run: str) -> str {
+    let name = event.tool_name
+    if name == "Agent" {
+        if event.tool_input.subagent_type != "general-purpose" { return "deny" }
+        if event.tool_input.mode == "bypassPermissions" || event.tool_input.permissionMode == "bypassPermissions" { return "deny" }
+        return "allow"
+    }
+    if name == "ToolSearch" { return "allow" }
+    if name == "Read" || name == "Write" {
+        let path = event.tool_input.file_path
+        if path.contains("..") || path.contains("//") { return "deny" }
+        if path.starts_with("$run/output/") { return "allow" }
+        if name == "Read" && (path.starts_with("$root/.agents/prose/src/template-review/") || path.starts_with("$root/.claude/skills/open-prose/") || path.starts_with("$root/docs/openprose/") || path == "$root/.agents/prose/state/template-review/verdicts.json") { return "allow" }
+        return "deny"
+    }
+    let prefix = "mcp__claude_ai_Template_Review_MCP__template_review_"
+    if !name.starts_with(prefix) { return "deny" }
+    let reads = ["health", "get_published_page_text", "workflow", "my_queue", "list_queue", "get_version", "get_asset", "get_review_context", "get_ticket_thread", "get_comprehensive_review_contract", "get_checklists", "format_agent_review_feedback", "run_published_site_validation", "capture_published_site_screenshots", "fetch_published_site_stylesheet", "run_published_site_sandbox"]
+    for read in reads { if name == "$prefix$read" { return "allow" } }
+    if dry || !version_ok(event.tool_input.version_id) { return "deny" }
+    if name == "${prefix}save_agent_feedback" { return "save:${event.tool_input.version_id}" }
+    if name == "${prefix}assign_self" { return "claim:${event.tool_input.version_id}" }
+    "deny"
+}
+// onFailure: block is available for command hooks from Claude Code 2.1.295.
+priv fn supported(version: str) -> bool {
+    let parts = version.split(".")
+    if parts.len() != 3 { return false }
+    let numbers: Vec<u64> = []
+    for part in parts {
+        let value = std.num.parse_u64(part) catch { std.Malformed { .. } | std.Overflow { .. } => return false }
+        numbers.push(value)
+    }
+    numbers[0] == 2 && (numbers[1] > 1 || (numbers[1] == 1 && numbers[2] >= 295))
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    let args = std.os.args()
+    if args.is_empty() { return 2 }
+    if args[0] == "host" {
+        if args.len() == 2 && supported(args[1]) { return 0 }
+        return 2
+    }
+    if args[0] == "request" {
+        if args.len() < 5 { return 2 }
+        if args[1] != "0" && args[1] != "1" { return 2 }
+        if args[2].is_empty() || (args[2].len() > 1 && args[2].starts_with("0")) { return 2 }
+        for digit in std.bytes.of_str(args[2]) { if digit < 48 || digit > 57 { return 2 } }
+        let pickup = std.num.parse_u64(args[2]) catch { std.Malformed { .. } | std.Overflow { .. } => return 2 }
+        if pickup > 12 { return 2 }
+        let ids: Vec<str> = []
+        let i: u64 = 5
+        while i < args.len() { if !version_ok(args[i]) { return 2 }; ids.push(args[i].clone()); i += 1 }
+        if ids.len() > 12 || (!ids.is_empty() && pickup > 0) { return 2 }
+        let mode = args[4]
+        if (mode == "targeted") != !ids.is_empty() { return 2 }
+        if mode != "manual" && mode != "scheduled" && mode != "targeted" { return 2 }
+        let request = Request { run_started_at: args[3].clone(), mode: mode.clone(), version_ids: ids, max_versions: 12, pickup_new: if args[1] == "1" { 0 } else { pickup }, dry_run: args[1] == "1" }
+        std.sys.Stdio.write_out(std.json.encode(request))?
+        return 0
+    }
+    if args[0] == "policy" {
+        if args.len() != 4 { return 2 }
+        let request = std.json.decode<Request>(args[1]) catch { std.json.Bad { .. } => return 2 }
+        let raw = std.sys.Stdio.read_all_bytes(1048576)?.to_str() catch { std.Malformed { .. } => return 2, _ => ? }
+        let event = std.json.decode<Event>(raw) catch { std.json.Bad { .. } => return 2 }
+        if event.hook_event_name == "PostToolUse" {
+            if event.tool_name != "mcp__claude_ai_Template_Review_MCP__template_review_get_review_context" || event.tool_response.len() != 1 || !version_ok(event.tool_input.version_id) { return 2 }
+            let item = event.tool_response[0]
+            if item.r#type != "text" { return 2 }
+            let payload = std.json.decode<Payload>(item.text) catch { std.json.Bad { .. } => return 2 }
+            let context = payload.data.context
+            let id = if context.versionId.is_empty() { context.version_id } else { context.versionId }
+            if !payload.ok || id != event.tool_input.version_id || (!context.version_id.is_empty() && context.version_id != id) { return 2 }
+            if request.dry_run { std.sys.Stdio.write_out("neutral:${event.tool_input.version_id}")?; return 0 }
+            if context.canAssign && context.isAssignedToCurrentReviewer { return 2 }
+            let save = context.canReview && context.isAssignedToCurrentReviewer
+            let claim = context.canAssign && request.pickup_new > 0 && request.mode != "targeted"
+            if save && (request.mode != "targeted" || request.version_ids.contains(id)) { std.sys.Stdio.write_out("grant-save:$id")?; return 0 }
+            if claim { std.sys.Stdio.write_out("grant-claim:$id")?; return 0 }
+            std.sys.Stdio.write_out("neutral:$id")?
+            return 0
+        }
+        if event.hook_event_name != "PreToolUse" { return 2 }
+        if event.tool_name == "mcp__claude_ai_Template_Review_MCP__template_review_get_review_context" {
+            if !version_ok(event.tool_input.version_id) { return 2 }
+            std.sys.Stdio.write_out("refresh:${event.tool_input.version_id}")?
+            return 0
+        }
+        let action = permitted(event, request.dry_run, args[2], args[3])
+        if action.starts_with("claim:") && (request.pickup_new == 0 || request.mode == "targeted") { return 2 }
+        if request.mode == "targeted" && event.tool_name.ends_with("__template_review_save_agent_feedback") && !request.version_ids.contains(event.tool_input.version_id) { return 2 }
+        if action.starts_with("claim:") {
+            std.sys.Stdio.write_out("$action:${request.pickup_new}")?
+        } else if action.starts_with("save:") {
+            std.sys.Stdio.write_out("$action:${request.max_versions}")?
+        } else {
+            std.sys.Stdio.write_out(action)?
+        }
+        return 0
+    }
+    if args[0] == "settings" && args.len() == 2 {
+        let command = std.json.encode(args[1])
+        std.sys.Stdio.write_out("{\"disableAllHooks\":false,\"permissions\":{\"defaultMode\":\"dontAsk\"},\"hooks\":{\"PostToolUse\":[{\"matcher\":\"mcp__claude_ai_Template_Review_MCP__template_review_get_review_context\",\"hooks\":[{\"type\":\"command\",\"onFailure\":\"block\",\"command\":$command}]}],\"PreToolUse\":[{\"matcher\":\".*\",\"hooks\":[{\"type\":\"command\",\"onFailure\":\"block\",\"timeout\":10,\"command\":$command}]}]}}")?
+        return 0
+    }
+    2
+}

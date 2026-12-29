@@ -1,0 +1,53 @@
+{
+  "schema": "create-something/openprose.v1",
+  "packages": [
+    {
+      "name": "daily-work-log",
+      "owner": "Work log operator",
+      "source": "docs/guides/DAILY_WORK_LOG_RUNBOOK.md",
+      "source_sha256": "9b3450ae1a78906a5891d278a3f7bb9ad36a40aefa7f6c6b69978458bd530a2b",
+      "entry": "completed-work-discovered",
+      "reviewer": "Independent candidate reviewer and operator for delivery",
+      "receipts": ["reviewed_candidates", "message_readback"],
+      "protected_steps": ["deliver-slack-message", "work-log-delivered"],
+      "database": ["completed-work-discovered"],
+      "judgment": ["candidates-reviewed", "stage-work-log-copy"]
+    },
+    {
+      "name": "gigi-creator-workspaces",
+      "owner": "GiGi release operator",
+      "source": ".agents/prose/src/gigi-creator-workspaces/release.prose.md",
+      "source_sha256": "9c9cc508615ca8851f0a670cd59825c8775edb506a1e36f45f24a16bcad52b21",
+      "entry": "gigi-creator-workspaces",
+      "reviewer": "Independent release reviewer and publishing account owner",
+      "receipts": ["reviewed_revision", "signed_artifact", "distribution_readback"],
+      "protected_steps": ["gigi-creator-workspaces"],
+      "database": [],
+      "judgment": ["gigi-creator-workspaces"]
+    },
+    {
+      "name": "template-review",
+      "owner": "Marketplace reviewer",
+      "source": "packages/webflow-template-review-mcp/src/prompts.ts",
+      "source_sha256": "4005d16e6ea30b0fdd51e7d9266ad13829a8f3395034bf92c0dfaaec1c99120c",
+      "entry": "review-queue-loaded",
+      "reviewer": "Assigned human reviewer before a decision or creator contact",
+      "receipts": ["evidence", "staged_digest", "reviewer_signoff"],
+      "protected_steps": ["claim-new-submissions", "review-verdict-staged", "apply-reviewer-decisions"],
+      "database": ["review-queue-loaded"],
+      "judgment": ["review-verdict-staged", "screen-false-positives"]
+    },
+    {
+      "name": "weekly-reviews-notes",
+      "owner": "Marketplace meeting operator",
+      "source": ".agents/prose/src/weekly-reviews-notes/README.md",
+      "source_sha256": "2b120a0a8bed56209f0908c51ef081d0923192c349225b9c0199caec87cf54b8",
+      "entry": "review-week-collected",
+      "reviewer": "Meeting operator with separate approval for any partner contact",
+      "receipts": ["verified_placement", "verified_anchors", "board_readback"],
+      "protected_steps": ["notes-published", "write-doc-blocks", "build-figjam-board", "link-doc-anchors", "capture-evidence-screenshots", "resolve-open-items"],
+      "database": ["review-week-collected"],
+      "judgment": ["notes-drafted"]
+    }
+  ]
+}

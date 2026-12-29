@@ -29,14 +29,22 @@ version: 0.1.0
 
 - The reviewer's message is the explicit approval for exactly the listed
   actions. A version that is not named is held.
-- Before any write: re-run `template_review_get_review_context` and confirm
-  the capability flag for the action. If the version's status or
-  `last_published` changed since the digest, hold it and say why.
-- Approve order: `template_review_create_admin_template` (skipped when an
-  Admin record exists) → `template_review_complete_admin_template` →
-  `template_review_set_checklist_items` with the digest's verified items and
-  the publishing checklist → `template_review_approve_version`. A 🚨 error
-  after approve is cleared by approving again once.
+- Load the current MCP playbook. Before every write, re-read
+  `template_review_get_review_context` and verify the assigned reviewer,
+  exact version, capability for that action, status and publication stamp.
+  Hold changed or unverifiable inputs, including a missing stamp.
+- An approval does not authorize creating a public listing, changing metadata,
+  releasing draft comments or overriding a refusal. Show the saved feedback
+  that approval would email. Obtain separate confirmation of each prerequisite
+  and risk described in the playbook. Never set `confirm_may_go_live`,
+  `confirm_not_approved` or another guard flag from a general sign-off.
+- For a separately authorized checklist update, read the current checklist
+  and supply `expected_text` and `expected_total` from that same read.
+  Apply only verified items. Hold approval until its prerequisites are met.
+- A successful write response confirms acceptance only. Report
+  `post_write_state` and any attention flags. If readback is absent,
+  uncertain or contradictory, mark the item held. Never retry an approval
+  or creator contact automatically.
 - Request changes uses `template_review_request_changes` with the staged
   draft, after any `edit` lines are applied, so the creator gets the text the
   reviewer saw.

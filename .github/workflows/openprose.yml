@@ -1,0 +1,56 @@
+name: OpenProse contracts
+
+on:
+  pull_request:
+    paths:
+      - 'AGENTS.md'
+      - 'CLAUDE.md'
+      - '.nvmrc'
+      - '.claude/SKILLS.md'
+      - '.agents/prose/**'
+      - '.agents/skills/open-prose/**'
+      - '.claude/skills/open-prose/**'
+      - '.github/workflows/openprose.yml'
+      - 'docs/SKILL_LIBRARY.md'
+      - 'docs/openprose/**'
+      - 'docs/guides/DAILY_WORK_LOG_RUNBOOK.md'
+      - 'docs/CREATE_SOMETHING_PLAYBOOK_SPEC.md'
+      - 'packages/openprose-blood/**'
+      - 'packages/database-layer/blood/**'
+      - 'packages/database-layer/src/operating-bundle.ts'
+      - 'packages/webflow-template-review-mcp/src/**'
+      - 'scripts/openprose.sh'
+      - 'scripts/test/openprose-*.test.mjs'
+      - 'package.json'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  contracts:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      BLOOD_VERSION: '0.0.25'
+      BLOOD_INSTALLER_SHA: 427981f4d5a53da52eaa1f70b75170bd23c2de46
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Install pinned Blood toolchain
+        run: |
+          curl --proto '=https' --tlsv1.2 -fsSLo "$RUNNER_TEMP/blood-install.sh" \
+            "https://raw.githubusercontent.com/anomalyco/blood/${BLOOD_INSTALLER_SHA}/tools/install/install.sh"
+          sh "$RUNNER_TEMP/blood-install.sh" --version "$BLOOD_VERSION"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - name: Check source, export, host discovery paths and synthetic staging policy
+        run: bash scripts/openprose.sh test

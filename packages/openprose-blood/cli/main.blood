@@ -1,0 +1,96 @@
+namespace openprose_cli
+
+// The only inputs are authored sources. Never visit runs, state, deps or dist.
+fn collect(root: str, prefix: str, mut sources: Vec<openprose_core.Source>, mut findings: Vec<openprose_core.Finding>) needs { std.sys.Fs } {
+    let dir = "$root/$prefix"
+    let entries = std.sys.Fs.list(dir) catch {
+        std.sys.IoError { .. } => {
+            issue(mut findings, prefix, "source-directory", "Cannot read OpenProse source directory")
+            return
+        }
+    }
+    let names: Vec<str> = []
+    let folders = Set.new<str>()
+    for item in entries {
+        match item.kind {
+            .Dir => {
+                let _ = folders.insert(item.name.clone())
+                names.push(item.name.clone())
+            }
+            .File => if item.name.ends_with(".prose.md") { names.push(item.name.clone()) }
+            _ => issue(mut findings, "$prefix${item.name}", "source-type", "Expected an ordinary file or directory")
+        }
+    }
+    names.sort()
+    for name in names {
+        let path = "$prefix$name"
+        if folders.contains(name) {
+            if path.split("/").len() > 8 {
+                issue(mut findings, path, "source-depth", "Nesting exceeds eight directories")
+                continue
+            }
+            collect(root, "$path/", mut sources, mut findings)
+        } else {
+            let text = std.sys.Fs.read_text("$root/$path") catch {
+                std.sys.IoError { .. } => {
+                    issue(mut findings, path, "source-read", "Cannot read source")
+                    continue
+                }
+                std.Malformed { .. } => {
+                    issue(mut findings, path, "source-encoding", "Expected UTF-8")
+                    continue
+                }
+            }
+            sources.push(openprose_core.Source { path: path.clone(), text: text.clone() })
+        }
+    }
+}
+
+fn issue(mut findings: Vec<openprose_core.Finding>, path: str, code: str, message: str) {
+    findings.push(openprose_core.Finding { path: path.clone(), code: code.clone(), message: message.clone() })
+}
+
+@derive(std.Json)
+struct Catalog {
+    schema: str = "create-something/openprose-catalog.v1",
+    authority: str = "review_only",
+    verification: str = "structural_only",
+    packages: Vec<Play>,
+    contracts: Vec<openprose_core.Contract>,
+    links: Vec<Link>,
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    let args = std.os.args()
+    if args.len() != 2 || (args[0] != "check" && args[0] != "catalog" && args[0] != "bundle") {
+        std.sys.Stdio.eprintln("Usage: openprose check|catalog|bundle <repository>")
+        return 2
+    }
+    let sources: Vec<openprose_core.Source> = []
+    let findings: Vec<openprose_core.Finding> = []
+    let root = args[1]
+    if !ordinary(root, ".agents/prose/src", true) {
+        std.sys.Stdio.eprintln("Expected an ordinary .agents/prose/src directory")
+        return 1
+    }
+    collect("$root/.agents/prose/src", "", mut sources, mut findings)
+    let report = openprose_core.validate(sources)
+    for f in report.findings { findings.push(f.clone()) }
+    if sources.is_empty() { issue(mut findings, "src", "empty", "No authored contracts") }
+    let plays = load_registry(root, mut findings)
+    validate_plays(root, plays, report.contracts, mut findings)
+    let edges = links(sources, report.contracts, mut findings)
+    for f in findings { std.sys.Stdio.eprintln("${f.path} [${f.code}] ${f.message}") }
+    if !findings.is_empty() { return 1 }
+    let output = match args[0] {
+        "bundle" => std.json.encode(export_bundle(plays, report.contracts, edges)),
+        "catalog" => std.json.encode(Catalog { packages: move plays, contracts: report.contracts.clone(), links: move edges }),
+        _ => {
+            let tests: u64 = 0
+            for c in report.contracts { if c.kind == "test" { tests += 1 } }
+            "OpenProse: ${plays.len()} packages, ${report.contracts.len()} files, $tests test definitions, ${edges.len()} links. Structural checks passed. No workflow executed."
+        }
+    }
+    std.sys.Stdio.write_out("$output\n")?
+    0
+}

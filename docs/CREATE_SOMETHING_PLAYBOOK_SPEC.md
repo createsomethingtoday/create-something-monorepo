@@ -205,11 +205,14 @@ authority from silence.
 
 ## Executable projection
 
-A Playbook MAY carry an executable projection of its Plays and Runbooks
-written as OpenProse contracts (`*.prose.md`; pinned release recorded in
-`docs/openprose/VENDOR.md`). The Markdown Playbook remains the operating
-contract. The projection is derived from it, and drift is corrected toward the
-Playbook.
+For recurring Plays that coordinate agents, judgment and evidence, a Playbook
+SHOULD express its executable steps as [OpenProse contracts](openprose/README.md)
+(`*.prose.md`). Deterministic operations and one-off tasks can stay in their
+owning tools. Each package MUST register its operating source, reviewer,
+protected steps and required receipts in [the repository registry](../.agents/prose/registry.json).
+The operator-owned Playbook remains authoritative. When it changes, reconcile
+the projection against it before updating the source checksum. An owner may
+maintain the operating instructions alongside the contracts in the package.
 
 | Playbook term | OpenProse form | Boundary |
 | --- | --- | --- |
