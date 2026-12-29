@@ -19,7 +19,7 @@ import {
   markLedgerSynced,
   releaseLock,
 } from './db';
-import { syncTranscriptToNotion, invalidateNotionReadiness, publishNotionReadiness, failNotionReadiness, failExistingWritingReadiness } from './notion';
+import { syncTranscriptToNotion, invalidateNotionReadiness, publishNotionReadiness, failNotionReadiness, failExistingWritingReadiness, parseDefinitiveNotionValidationError } from './notion';
 import type { Env, SyncRunSummary, TranscriptQueueMessage, TranscriptCandidate } from './types';
 import { downloadTranscript, inspectMeetingRecordings, listTranscriptCandidates, parseTranscript, selectCanonicalRendition } from './zoom';
 
@@ -167,14 +167,14 @@ export default {
           continue;
         }
 
-        if (message.attempts < 3) {
-          message.retry({ delaySeconds: message.attempts * 60 });
-        } else {
+        if (parseDefinitiveNotionValidationError(error) || message.attempts >= 3) {
           await markLedgerFailed(env.DB, message.body.dedupKey, errorMessage);
           if (message.body.runId) {
             await incrementRunCounter(env.DB, message.body.runId, 'failed_count');
           }
           message.ack();
+        } else {
+          message.retry({ delaySeconds: message.attempts * 60 });
         }
       }
     }
