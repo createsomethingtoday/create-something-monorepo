@@ -630,7 +630,7 @@
 		color: var(--color-performance-info);
 		border-radius: var(--radius-performance-scale-sm);
 		font-size: var(--text-performance-caption);
-		font-family: monospace;
+		font-family: var(--font-performance-mono);
 	}
 
 	.btn-small {

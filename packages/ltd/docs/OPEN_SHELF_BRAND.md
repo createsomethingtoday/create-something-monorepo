@@ -6,7 +6,7 @@ The operating library keeps its proposition: “Run AI work people can trust.”
 
 ## Identity rules
 - Preserve the original CREATE SOMETHING ring/wordmark; .ltd remains a separate property label.
-- Geist carries proposition, body and actions; IBM Plex Mono is reserved for short labels. Fonts are local with SIL OFL licenses alongside them.
+- OpenMono carries proposition, body, actions, and short labels through Canon's self-hosted SIL OFL font contract.
 - Black field, white primary type, #c8c8c8 supporting copy, #b4b4b4 captions and #414141 structural rules. Warmth comes from the owned felt/wood/paper illustration.
 - Preserve the whole operating-library scene, especially Canon's face, hands and folder. Use the existing responsive art manifest; do not replace it with archived graphite imagery or claim a newly made image.
 - Desktop uses a generous paired introduction; narrow screens stack without squeezing copy. Intermediate widths have explicit composition rules. Phone library entries use lighter horizontal structure.

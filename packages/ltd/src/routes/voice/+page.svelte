@@ -1180,7 +1180,7 @@
 
   .pattern-title {
     font-size: var(--text-performance-body-lg);
-    font-family: monospace;
+    font-family: var(--font-performance-mono);
   }
 
   .pattern-examples {
@@ -1212,7 +1212,7 @@
   }
 
   .checklist-box {
-    font-family: monospace;
+    font-family: var(--font-performance-mono);
     font-size: var(--text-performance-body-sm);
   }
 
@@ -1327,7 +1327,7 @@
 
   .pattern-name {
     font-weight: 600;
-    font-family: monospace;
+    font-family: var(--font-performance-mono);
     color: var(--color-performance-fg-primary);
   }
 

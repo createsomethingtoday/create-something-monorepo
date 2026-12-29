@@ -17,8 +17,8 @@ describe('Performance email token contract', () => {
         signal: '#0057b8'
       })
     );
-    expect(performanceEmailTokens.font.display).toContain('Arial');
-    expect(performanceEmailTokens.font.mono).toContain('IBM Plex Mono');
+    expect(performanceEmailTokens.font.display).toContain('OpenMono');
+    expect(performanceEmailTokens.font.mono).toContain('OpenMono');
     expect(performanceEmailTokens.font.mono).toContain('monospace');
     expect(performanceEmailTokens.layout.maxWidth).toBe('640px');
   });

@@ -5,14 +5,15 @@ html:has([data-agency-design='editorial']),
 body:has([data-agency-design='editorial']) { background:#faf8f5; color:#262626; color-scheme:light; }
 .agency-surface[data-agency-design='editorial'][data-theme='light'],
 .agency-surface[data-agency-design='editorial'][data-theme='light'] :is(.property-performance,.cs-workspace,[data-theme]) {
-  --font-performance-sans:'Agency Editorial Sans',Arial,sans-serif;
-  --font-performance-display:'Agency Editorial Serif',Georgia,serif;
-  --font-performance-heading:'Agency Editorial Serif',Georgia,serif;
-  --font-performance-editorial:'Agency Editorial Serif',Georgia,serif;
-  --font-performance-serif:'Agency Editorial Serif',Georgia,serif;
-  --font-performance-mono:'Agency Editorial Mono',monospace;
-  --font-sans:'Agency Editorial Sans',Arial,sans-serif;
-  --font-serif:'Agency Editorial Serif',Georgia,serif;
+  --font-performance-sans:'OpenMono','SFMono-Regular','SF Mono',Menlo,Monaco,Consolas,ui-monospace,monospace;
+  --font-performance-display:var(--font-performance-sans);
+  --font-performance-heading:var(--font-performance-sans);
+  --font-performance-editorial:var(--font-performance-sans);
+  --font-performance-serif:var(--font-performance-sans);
+  --font-performance-mono:var(--font-performance-sans);
+  --font-sans:var(--font-performance-sans);
+  --font-serif:var(--font-performance-serif);
+  --font-mono:var(--font-performance-mono);
   --color-performance-paper:#faf8f5;
   --color-performance-panel:#f0eeea;
   --color-performance-court:#eae7e2;

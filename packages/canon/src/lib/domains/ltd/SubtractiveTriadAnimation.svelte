@@ -157,7 +157,7 @@
 	}
 
 	.frame {
-		font-family: 'SF Mono', 'Monaco', 'Inconsolata', 'Fira Code', monospace;
+		font-family: var(--font-performance-mono);
 		font-size: 0.65rem;
 		line-height: 1.3;
 		color: var(--color-performance-fg-secondary);

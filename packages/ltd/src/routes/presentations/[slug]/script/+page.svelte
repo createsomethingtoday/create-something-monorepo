@@ -188,7 +188,7 @@
 
   .script-raw pre {
     margin: 0;
-    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    font-family: var(--font-performance-mono);
     font-size: var(--text-performance-body-sm);
     line-height: 1.7;
     white-space: pre-wrap;

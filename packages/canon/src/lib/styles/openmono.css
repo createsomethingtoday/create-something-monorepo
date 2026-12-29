@@ -1,0 +1,95 @@
+/*
+  OpenMono v1.002 — Self-hosted Canon house typeface
+  Source: https://github.com/anomalyco/openmono (v1.002)
+  License: SIL Open Font License 1.1 (./fonts/openmono/OFL.txt)
+*/
+
+@font-face {
+  font-family: 'OpenMono';
+  src: url('./fonts/openmono/OpenMono-Light.woff2') format('woff2');
+  font-weight: 300;
+  font-stretch: 100%;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'OpenMono';
+  src: url('./fonts/openmono/OpenMono-Regular.woff2') format('woff2');
+  font-weight: 400;
+  font-stretch: 100%;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'OpenMono';
+  src: url('./fonts/openmono/OpenMono-Italic.woff2') format('woff2');
+  font-weight: 400;
+  font-stretch: 100%;
+  font-style: italic;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'OpenMono';
+  src: url('./fonts/openmono/OpenMono-Medium.woff2') format('woff2');
+  font-weight: 500;
+  font-stretch: 100%;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'OpenMono';
+  src: url('./fonts/openmono/OpenMono-MediumItalic.woff2') format('woff2');
+  font-weight: 500;
+  font-stretch: 100%;
+  font-style: italic;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'OpenMono';
+  src: url('./fonts/openmono/OpenMono-SemiBold.woff2') format('woff2');
+  font-weight: 600;
+  font-stretch: 100%;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'OpenMono';
+  src: url('./fonts/openmono/OpenMono-SemiBoldItalic.woff2') format('woff2');
+  font-weight: 600;
+  font-stretch: 100%;
+  font-style: italic;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'OpenMono';
+  src: url('./fonts/openmono/OpenMono-Bold.woff2') format('woff2');
+  font-weight: 700;
+  font-stretch: 100%;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'OpenMono';
+  src: url('./fonts/openmono/OpenMono-BoldItalic.woff2') format('woff2');
+  font-weight: 700;
+  font-stretch: 100%;
+  font-style: italic;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'OpenMono';
+  src: url('./fonts/openmono/OpenMono-ExtraBold.woff2') format('woff2');
+  font-weight: 800;
+  font-stretch: 100%;
+  font-style: normal;
+  font-display: swap;
+}

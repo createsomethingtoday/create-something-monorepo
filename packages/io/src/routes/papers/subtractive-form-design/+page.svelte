@@ -623,7 +623,7 @@ if (name === 'productType' && value === 'digital') {
 		padding: 0.125rem 0.375rem;
 		border-radius: var(--radius-performance-scale-sm);
 		color: var(--color-performance-fg-secondary);
-		font-family: monospace;
+		font-family: var(--font-performance-mono);
 	}
 
 	.highlight-box {
@@ -707,7 +707,7 @@ if (name === 'productType' && value === 'digital') {
 
 	.code-block code {
 		color: var(--color-performance-fg-secondary);
-		font-family: monospace;
+		font-family: var(--font-performance-mono);
 		font-size: var(--text-performance-body-sm);
 	}
 

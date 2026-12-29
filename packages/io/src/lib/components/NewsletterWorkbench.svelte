@@ -323,18 +323,6 @@
 </section>
 
 <style>
-  @font-face {
-    font-family: DeskGeist;
-    src: url('/fonts/desk-geist.woff2') format('woff2');
-    font-weight: 100 900;
-    font-display: swap;
-  }
-  @font-face {
-    font-family: DeskNewsreader;
-    src: url('/fonts/desk-newsreader.woff2') format('woff2');
-    font-weight: 200 800;
-    font-display: swap;
-  }
   .workbench {
     --ink: #0a0a0a;
     --muted: #545450;
@@ -346,7 +334,7 @@
     padding: clamp(20px, 4vw, 56px);
     background: white;
     color: var(--ink);
-    font-family: DeskGeist, Arial, sans-serif;
+    font-family: var(--font-performance-sans);
   }
   .desk-heading {
     display: flex;
@@ -358,7 +346,7 @@
   h1,
   h2,
   h3 {
-    font-family: DeskNewsreader, Georgia, serif;
+    font-family: var(--font-performance-display);
     font-weight: 400;
     letter-spacing: -0.035em;
   }
@@ -472,7 +460,7 @@
   }
   dd {
     margin: 6px 0 0;
-    font-family: DeskNewsreader, Georgia, serif;
+    font-family: var(--font-performance-display);
     font-size: 36px;
     line-height: 1;
   }

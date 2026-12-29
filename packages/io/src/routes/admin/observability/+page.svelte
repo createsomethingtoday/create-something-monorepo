@@ -648,7 +648,7 @@
 	.atlas-label {
 		font-size: var(--text-performance-caption);
 		color: var(--color-performance-fg-tertiary);
-		font-family: monospace;
+		font-family: var(--font-performance-mono);
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}

@@ -27,7 +27,7 @@
 
   --g-bg: var(--color-operator-background);
 
-  font-family: Arial, Helvetica, system-ui, sans-serif;
+  font-family: 'OpenMono', 'SFMono-Regular', 'SF Mono', Menlo, Monaco, Consolas, ui-monospace, monospace;
 
   color: var(--g-text);
 
@@ -85,7 +85,7 @@ p {
   border:1px solid var(--g-line);
   border-radius:4px}
 .eyebrow {
-  font:10px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;
+  font:10px/1.6 'OpenMono','SFMono-Regular','SF Mono',Menlo,Monaco,Consolas,ui-monospace,monospace;
   letter-spacing:.12em;
   text-transform:uppercase}
 .eyebrow {
@@ -155,7 +155,7 @@ p {
   align-items:start;
   gap:10px}
 .workhead h3 {
-  font-family:Georgia,serif;
+  font-family:inherit;
   font-size:28px;
   font-weight:400;
   letter-spacing:-1px;
@@ -164,7 +164,7 @@ p {
   font-size:10px;
   margin:8px 0 20px}
 .tag {
-  font:9px ui-monospace,monospace;
+  font:9px 'OpenMono','SFMono-Regular','SF Mono',Menlo,Monaco,Consolas,ui-monospace,monospace;
   color:var(--g-muted);
   border:1px solid var(--g-line);
   padding:6px 8px;
@@ -184,7 +184,7 @@ p {
   color:var(--g-muted)}
 .stat strong {
   display:block;
-  font-family:Georgia,serif;
+  font-family:inherit;
   font-size:25px;
   font-weight:400;
   margin-top:8px}
@@ -226,7 +226,7 @@ h2 {
   border:1px solid var(--g-line);
   border-radius:6px}
 .record h3 {
-  font-family:Georgia,serif;
+  font-family:inherit;
   font-size:25px;
   font-weight:400;
   margin:12px 0 22px}
@@ -360,7 +360,7 @@ h2 {
   margin:auto;
   padding:32px}
 .workhead h3 {
-  font-family:Arial,Helvetica,sans-serif;
+  font-family:inherit;
   font-size:32px;
   font-weight:500}
 .workhead p {
@@ -370,7 +370,7 @@ h2 {
 .stat small {
   font-size:11px}
 .stat strong {
-  font-family:Arial,Helvetica,sans-serif;
+  font-family:inherit;
   font-size:27px}
 .sectionlabel {
   font-size:12px;

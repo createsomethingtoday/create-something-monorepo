@@ -188,7 +188,7 @@
 	.reveal-text.mono,
 	.canon-reveal.typewriter .reveal-text,
 	.canon-reveal.decode .reveal-text {
-		font-family: var(--font-performance-mono, 'JetBrains Mono', monospace);
+		font-family: var(--font-performance-mono, 'OpenMono', monospace);
 		letter-spacing: 0.05em;
 	}
 

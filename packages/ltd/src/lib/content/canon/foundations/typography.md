@@ -3,14 +3,14 @@ category: "Canon"
 section: "Foundations"
 title: "Typography"
 description: "Canon typography system: scale, weights, and responsive type built on the golden ratio."
-lead: "Local Geist keeps headings and prose approachable. Mono gives actual records, code and measurements a distinct role."
+lead: "Locally bundled OpenMono gives headings, prose, interface labels, records, and code one unified typographic voice."
 publishedAt: "2026-01-08"
 published: true
 ---
 
 ## Families and responsibilities
 
-Canon uses locally loaded Geist for headings, prose and controls. The complete `@create-something/canon/styles/canon.css` import owns base styles and local font loading. The framework-neutral `tokens.css` import defines variables only: token-only consumers own font assets and resets. A fallback stack remains necessary.
+Canon uses locally loaded OpenMono across headings, prose, controls, records, and code. The complete `@create-something/canon/styles/canon.css` import owns base styles and local OpenMono loading (`openmono.css`, SIL Open Font License 1.1). The framework-neutral `tokens.css` import defines variables only: token-only consumers own font assets and resets. A fallback stack remains necessary.
 
 | Job | Token |
 | --- | --- |
@@ -23,7 +23,7 @@ Canon uses locally loaded Geist for headings, prose and controls. The complete `
 
 Use mono where the content is a record, measurement, command or meaningful chapter label. Long explanations remain in the prose family. Machine-shaped values use tabular numerics and restrained tracking.
 
-CREATE SOMETHING's OpenAI Select Partner context informs clear, approachable presentation. Geist remains Canon's house typeface; that relationship does not authorize OpenAI font assets. Embedded experiences follow the host's typography contract.
+CREATE SOMETHING's OpenAI Select Partner context informs clear, approachable presentation. OpenMono is Canon's house typeface across all CREATE SOMETHING properties, aligning with Blood Substrate and the open-source developer community; that relationship does not authorize third-party font assets. Embedded experiences follow the host's typography contract.
 
 ## Scale and rhythm
 

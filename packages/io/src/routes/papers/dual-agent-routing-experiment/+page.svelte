@@ -770,7 +770,7 @@ Co-Authored-By: Claude Sonnet 4.5 &lt;noreply@anthropic.com&gt;</pre>
 		background: var(--color-performance-bg-surface);
 		padding: 0.125rem 0.25rem;
 		border-radius: var(--radius-performance-scale-sm);
-		font-family: monospace;
+		font-family: var(--font-performance-mono);
 		font-size: 0.875em;
 	}
 

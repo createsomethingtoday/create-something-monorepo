@@ -28,7 +28,7 @@ export async function sendMagicLinkEmail(
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <style>
-    body { margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background-color: #000000; color: #ffffff; }
+    body { margin: 0; padding: 0; font-family: 'OpenMono', 'SFMono-Regular', 'SF Mono', Menlo, Monaco, Consolas, ui-monospace, monospace; background-color: #000000; color: #ffffff; }
     .container { max-width: 560px; margin: 0 auto; padding: 48px 24px; }
     .logo { font-size: 14px; letter-spacing: 0.1em; color: rgba(255, 255, 255, 0.6); margin-bottom: 32px; }
     h1 { font-size: 24px; font-weight: 600; margin: 0 0 24px 0; }

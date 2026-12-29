@@ -1178,7 +1178,7 @@
   .proposal-measurements dd {
     margin: 0;
     color: #f0e1ba;
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-family: var(--font-performance-mono);
   }
 
   .proposal-actions {

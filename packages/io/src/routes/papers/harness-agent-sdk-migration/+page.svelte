@@ -966,14 +966,14 @@ await db.deployments.create({
 		border-radius: var(--radius-performance-scale-md);
 		padding: var(--space-performance-md);
 		overflow-x: auto;
-		font-family: ui-monospace, monospace;
+		font-family: var(--font-performance-mono);
 		font-size: var(--text-performance-body-sm);
 		color: var(--color-performance-fg-secondary);
 		white-space: pre;
 	}
 
 	code {
-		font-family: ui-monospace, monospace;
+		font-family: var(--font-performance-mono);
 		background: var(--color-performance-bg-subtle);
 		padding: 0.125rem 0.375rem;
 		border-radius: var(--radius-performance-scale-sm);
@@ -992,7 +992,7 @@ await db.deployments.create({
 		border-radius: var(--radius-performance-scale-lg);
 		padding: var(--space-performance-md);
 		overflow-x: auto;
-		font-family: ui-monospace, monospace;
+		font-family: var(--font-performance-mono);
 		font-size: var(--text-performance-body-sm);
 		white-space: pre;
 	}

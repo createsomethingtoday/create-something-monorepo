@@ -13,6 +13,7 @@ export const gigiBetaHtml = `<!doctype html>
   <meta name="description" content="Try GiGi, a local Mac workspace for gigs, contacts, tasks and money. An early beta for Apple Silicon Macs.">
   <meta name="theme-color" content="#111111">
   <title>GiGi for Mac — beta · CREATE SOMETHING</title>
+  <link rel="stylesheet" href="/agency/fonts/fonts.css">
   <style>
     /* Canon operator palette used by .agency. Kept inline for a script-free page. */
     :root {
@@ -26,7 +27,7 @@ export const gigiBetaHtml = `<!doctype html>
       --color-operator-focus-ring-accessible: oklch(70.8% 0 0);
       --radius-operator-control: 6px;
       --radius-operator-panel: 10px;
-      color-scheme: dark; font-family: 'Geist Variable', Arial, 'Helvetica Neue', Helvetica, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      color-scheme: dark; font-family: 'OpenMono', 'SFMono-Regular', 'SF Mono', Menlo, Monaco, Consolas, ui-monospace, monospace;
       color: var(--color-operator-foreground); background: var(--color-operator-background);
     }
     * { box-sizing: border-box; }
@@ -68,7 +69,7 @@ export const gigiBetaHtml = `<!doctype html>
     dl { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 12px 20px; font-size: 14px; line-height: 1.5; }
     dt { color: var(--color-operator-muted); }
     dd { margin: 0; }
-    code { font-family: 'IBM Plex Mono', 'SFMono-Regular', 'SF Mono', Menlo, Monaco, Consolas, monospace; font-size: 12px; overflow-wrap: anywhere; }
+    code { font-family: 'OpenMono', 'SFMono-Regular', 'SF Mono', Menlo, Monaco, Consolas, ui-monospace, monospace; font-size: 12px; overflow-wrap: anywhere; }
     .checksum { padding: 16px; background: var(--color-operator-secondary); border: 1px solid var(--color-operator-border); border-radius: var(--radius-operator-control); }
     footer { padding: 34px 0 42px; display: flex; justify-content: space-between; gap: 20px; border-top: 1px solid var(--color-operator-border); color: var(--color-operator-muted); font-size: 12px; }
     @media (max-width: 700px) { .wrap { padding: 0 22px; } .hero { grid-template-columns: 1fr; gap: 40px; padding: 52px 0 40px; } .steps, .columns, .walkthroughs { grid-template-columns: 1fr; gap: 24px; } .steps li { border-bottom: 1px solid var(--color-operator-border); padding-bottom: 24px; } .step { margin-bottom: 12px; } header { font-size: 10px; } footer { flex-direction: column; } dl { grid-template-columns: 90px minmax(0, 1fr); } }
@@ -199,7 +200,7 @@ export const gigiBetaHeaders = {
   'Content-Type': 'text/html; charset=utf-8',
   'X-Robots-Tag': 'noindex, nofollow',
   'Cache-Control': 'no-store',
-  'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; media-src https://media.createsomething.io; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  'Content-Security-Policy': "default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; media-src https://media.createsomething.io; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
   'Referrer-Policy': 'no-referrer',
   'X-Content-Type-Options': 'nosniff'
 };

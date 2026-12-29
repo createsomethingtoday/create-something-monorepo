@@ -16,15 +16,22 @@ import {
   listRecentRuns,
   markLedgerEnqueued,
   markLedgerFailed,
+  markLedgerFailedIfOwned,
   markLedgerSynced,
   releaseLock,
 } from './db';
-import { syncTranscriptToNotion, invalidateNotionReadiness, publishNotionReadiness, failNotionReadiness, failExistingWritingReadiness } from './notion';
+import { syncTranscriptToNotion, invalidateNotionReadiness, publishNotionReadiness, failNotionReadiness, failExistingWritingReadiness, parseDefinitiveNotionValidationError } from './notion';
 import type { Env, SyncRunSummary, TranscriptQueueMessage, TranscriptCandidate } from './types';
 import { downloadTranscript, inspectMeetingRecordings, listTranscriptCandidates, parseTranscript, selectCanonicalRendition } from './zoom';
 
 const DISCOVERY_LOCK_ID = 'zoom-transcript-sync-discovery';
 const LOCK_TTL_SECONDS = 10 * 60;
+
+class StaleTerminalFailureError extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(`Ingestion ownership lost before recording terminal failure: ${message}`, options);
+  }
+}
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
@@ -167,14 +174,18 @@ export default {
           continue;
         }
 
-        if (message.attempts < 3) {
-          message.retry({ delaySeconds: message.attempts * 60 });
-        } else {
+        if (error instanceof StaleTerminalFailureError || parseDefinitiveNotionValidationError(error)) {
+          // Definitive 400 ledger status and run counters were recorded atomically
+          // under lease ownership (or skipped when ownership was already lost).
+          message.ack();
+        } else if (message.attempts >= 3) {
           await markLedgerFailed(env.DB, message.body.dedupKey, errorMessage);
           if (message.body.runId) {
             await incrementRunCounter(env.DB, message.body.runId, 'failed_count');
           }
           message.ack();
+        } else {
+          message.retry({ delaySeconds: message.attempts * 60 });
         }
       }
     }
@@ -340,14 +351,26 @@ async function processTranscriptMessage(env: Env, payload: TranscriptQueueMessag
     return 'processed';
   } catch (error) {
     if (!(error instanceof InlineContinuation)) {
+      const definitive400 = Boolean(parseDefinitiveNotionValidationError(error));
+      const isTerminal = terminal || definitive400;
       await lease.invalidateReady();
       try {
         if (gatePage) await invalidateNotionReadiness(env, gatePage, lease);
-        if (terminal && failedWork) await failNotionReadiness(env, failedWork.page, failedWork.token, lease);
-        else if (terminal) await failExistingWritingReadiness(env, current, gatePage, lease);
+        if (isTerminal && failedWork) await failNotionReadiness(env, failedWork.page, failedWork.token, lease);
+        else if (isTerminal) await failExistingWritingReadiness(env, current, gatePage, lease);
       } catch (projectionError) {
         // The queue/ledger retains the original failure independently of Notion.
         console.error('Transcript failure status could not be verified; inspect ledger and pending gate intent', projectionError);
+      }
+      if (definitive400) {
+        const errorMessage = error instanceof Error ? error.message : String(error);
+        const recorded = await markLedgerFailedIfOwned(env.DB, payload.dedupKey, errorMessage, lease.projectionFence());
+        if (!recorded) {
+          throw new StaleTerminalFailureError(errorMessage, { cause: error });
+        }
+        if (payload.runId) {
+          await incrementRunCounter(env.DB, payload.runId, 'failed_count');
+        }
       }
     }
     throw error;

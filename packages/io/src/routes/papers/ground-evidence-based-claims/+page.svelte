@@ -897,7 +897,7 @@ ignore:
 	.metric-value {
 		font-size: 1.75rem;
 		font-weight: 700;
-		font-family: 'JetBrains Mono', monospace;
+		font-family: var(--font-performance-mono);
 	}
 
 	.metric-success {
@@ -928,7 +928,7 @@ ignore:
 	}
 
 	.data-table code {
-		font-family: 'JetBrains Mono', monospace;
+		font-family: var(--font-performance-mono);
 		font-size: 0.8em;
 		background: rgba(255, 255, 255, 0.1);
 		padding: 0.125rem 0.375rem;
@@ -943,7 +943,7 @@ ignore:
 	}
 
 	.code-block code {
-		font-family: 'JetBrains Mono', monospace;
+		font-family: var(--font-performance-mono);
 		white-space: pre;
 	}
 

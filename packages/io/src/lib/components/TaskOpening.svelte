@@ -26,7 +26,7 @@
   .io-journal-opening__copy :global(.max-w-6xl),
   .io-journal-opening__copy :global(.max-w-7xl),
   .io-journal-opening__copy :global(.wrap) { display: block !important; width: 100%; max-width: none; margin: 0; padding: 0; }
-  .io-journal-opening__copy :global(h1) { color: var(--color-performance-ink); font-family: 'IO STIX',Georgia,serif; font-size: clamp(40px,5vw,72px); font-weight: 400; line-height: 1.04; letter-spacing: -.035em; }
+  .io-journal-opening__copy :global(h1) { color: var(--color-performance-ink); font-family: var(--font-performance-display); font-size: clamp(40px,5vw,72px); font-weight: 400; line-height: 1.04; letter-spacing: -.035em; }
   .io-journal-opening__copy :global(p) { color: var(--color-performance-muted); }
   figure { margin: 0; min-width: 0; }
   img { width: 100%; height: auto; border-radius: 3px; }

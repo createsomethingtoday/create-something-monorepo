@@ -38,7 +38,7 @@ In the monorepo, the source files live under `packages/canon/src/lib/styles/`.
 
 ## Import responsibilities and scopes
 
-Use `canon.css` for base styles, local Geist loading and shared foundation styles. `tokens.css` contains variables only; token-only consumers own resets and font loading. Do not import both merely to duplicate the foundation.
+Use `canon.css` for base styles, local OpenMono loading and shared foundation styles. `tokens.css` contains variables only; token-only consumers own resets and font loading. Do not import both merely to duplicate the foundation.
 
 The default foundation is black. `data-theme="light"` explicitly rebinds semantic roles; nested `data-theme="dark"` restores black. The specialist operator palette remains opt-in and namespaced. Generated artifacts are portable snapshots of the canonical CSS source; do not treat a smaller TypeScript token subset as a full replacement for every mode.
 

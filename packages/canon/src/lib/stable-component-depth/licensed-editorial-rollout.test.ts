@@ -58,10 +58,10 @@ describe('Licensed Meridian public-system rollout', () => {
     expect(navigation).toContain('nav-editorial');
     expect(footer).toContain("'editorial'");
     expect(footer).toContain('footer-editorial');
-    expect(tokens).toContain("'Geist Variable'");
-    expect(performance).toContain('@fontsource-variable/geist/wght.css');
+    expect(tokens).toContain("'OpenMono'");
+    expect(performance).toContain("./openmono.css");
     expect(performance).toContain('font-synthesis: none');
-    expect(packageManifest).toContain('@fontsource-variable/geist');
+    expect(packageManifest).toContain('./styles/openmono.css');
   });
 
   it('maps one licensed end product and one identical self-hosted font asset to each property', () => {

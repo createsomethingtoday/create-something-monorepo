@@ -670,7 +670,7 @@ const result = await env.AI.run("@cf/openai/gpt-oss-20b", {
 	}
 
 	.metric-table code {
-		font-family: 'Stack Sans', monospace;
+		font-family: var(--font-performance-mono);
 		background: var(--color-performance-bg-subtle);
 		padding: 0.125rem 0.375rem;
 		border-radius: var(--radius-performance-scale-sm);
@@ -687,11 +687,11 @@ const result = await env.AI.run("@cf/openai/gpt-oss-20b", {
 		color: #e2e8f0;
 		font-size: 0.95rem;
 		line-height: 1.65;
-		font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
+		font-family: var(--font-performance-mono);
 	}
 
 	.code-primary {
-		font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
+		font-family: var(--font-performance-mono);
 	}
 
 	@media (max-width: 768px) {

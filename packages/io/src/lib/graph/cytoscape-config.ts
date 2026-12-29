@@ -50,7 +50,7 @@ export function createStylesheet(): StylesheetEntry[] {
         'border-color': 'rgba(255, 255, 255, 0.3)', // --color-performance-border-strong
         label: 'data(label)',
         'font-size': 8,
-        'font-family': '"Geist Sans", "Inter", system-ui, sans-serif',
+        'font-family': '"OpenMono", "SFMono-Regular", "SF Mono", Menlo, Monaco, Consolas, ui-monospace, monospace',
         color: 'rgba(255, 255, 255, 0.8)', // --color-performance-fg-secondary
         'text-valign': 'center',
         'text-halign': 'center',
@@ -111,7 +111,7 @@ export function createStylesheet(): StylesheetEntry[] {
       style: {
         label: 'data(label)',
         'font-size': 9,
-        'font-family': '"Geist Mono", "SF Mono", Monaco, monospace',
+        'font-family': '"OpenMono", "SFMono-Regular", "SF Mono", Menlo, Monaco, Consolas, ui-monospace, monospace',
         color: 'rgba(255, 255, 255, 0.6)', // --color-performance-fg-tertiary
         'text-background-color': '#000000', // --color-performance-bg-pure
         'text-background-opacity': 0.8,

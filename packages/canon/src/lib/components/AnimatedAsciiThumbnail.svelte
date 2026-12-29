@@ -244,7 +244,7 @@
 	}
 
 	.ascii-art {
-		font-family: 'SF Mono', 'Monaco', 'Menlo', 'Consolas', monospace;
+		font-family: var(--font-performance-mono);
 		font-size: clamp(0.32rem, 1vw, 0.38rem);
 		line-height: 1.1;
 		color: var(--color-performance-fg-primary);

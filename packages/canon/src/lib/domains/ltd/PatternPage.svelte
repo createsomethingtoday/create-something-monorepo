@@ -243,14 +243,14 @@
 	:global(.content .principle-examples) {
 		font-size: var(--text-performance-caption);
 		color: var(--color-performance-fg-muted);
-		font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+		font-family: var(--font-performance-mono);
 	}
 
 	:global(.content .code-block) {
 		background: var(--color-performance-bg-subtle);
 		padding: 1rem;
 		border-radius: var(--radius-performance-scale-md);
-		font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+		font-family: var(--font-performance-mono);
 		font-size: var(--text-performance-caption);
 		color: var(--color-performance-fg-tertiary);
 		overflow-x: auto;

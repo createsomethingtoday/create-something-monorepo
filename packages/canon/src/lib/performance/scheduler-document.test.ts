@@ -14,7 +14,7 @@ describe('standalone Performance document contract', () => {
       '--font-performance-display:var(--font-performance-sans)'
     );
     expect(performanceDocumentCss).toContain(
-      '--font-performance-mono:"SFMono-Regular","SF Mono",Menlo,Monaco,Consolas,monospace'
+      '--font-performance-mono:"OpenMono","SFMono-Regular","SF Mono",Menlo,Monaco,Consolas,ui-monospace,monospace'
     );
     expect(performanceDocumentCss).toContain('--font-performance-display-weight:500');
     expect(performanceDocumentCss).toContain('--tracking-performance-display:-.03em');

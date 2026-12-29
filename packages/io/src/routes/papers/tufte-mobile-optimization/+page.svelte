@@ -577,7 +577,7 @@ interface DashboardCardProps &#123;
 	}
 
 	.comparison-label {
-		font-family: 'JetBrains Mono', monospace;
+		font-family: var(--font-performance-mono);
 		font-size: 0.7rem;
 		font-weight: 600;
 		color: rgba(255, 255, 255, 0.4);
@@ -593,7 +593,7 @@ interface DashboardCardProps &#123;
 	}
 
 	.principle-number {
-		font-family: 'JetBrains Mono', monospace;
+		font-family: var(--font-performance-mono);
 		font-size: 0.7rem;
 		font-weight: 600;
 		color: rgba(255, 255, 255, 0.3);
@@ -613,7 +613,7 @@ interface DashboardCardProps &#123;
 	}
 
 	.principle-result {
-		font-family: 'JetBrains Mono', monospace;
+		font-family: var(--font-performance-mono);
 		font-size: 0.75rem;
 		color: #44aa44;
 		margin-top: 1rem;
@@ -648,7 +648,7 @@ interface DashboardCardProps &#123;
 
 	.reference-number {
 		color: rgba(255, 255, 255, 0.4);
-		font-family: 'JetBrains Mono', monospace;
+		font-family: var(--font-performance-mono);
 		margin-right: 0.5rem;
 	}
 
@@ -664,7 +664,7 @@ interface DashboardCardProps &#123;
 	}
 
 	code {
-		font-family: 'JetBrains Mono', monospace;
+		font-family: var(--font-performance-mono);
 		font-size: 0.875em;
 		background: rgba(255, 255, 255, 0.05);
 		padding: 0.125rem 0.375rem;

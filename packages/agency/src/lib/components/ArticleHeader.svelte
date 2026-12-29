@@ -144,7 +144,7 @@
 		color: var(--color-performance-success);
 		font-size: clamp(0.7rem, 1.5vw, 0.9rem);
 		line-height: 1.2;
-		font-family: monospace;
+		font-family: var(--font-performance-mono);
 		user-select: none;
 		opacity: 0.9;
 	}
@@ -153,7 +153,7 @@
 		color: var(--color-performance-fg-muted);
 		font-size: 0.8rem;
 		line-height: 1.4;
-		font-family: monospace;
+		font-family: var(--font-performance-mono);
 		user-select: none;
 	}
 

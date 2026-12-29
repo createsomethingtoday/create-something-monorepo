@@ -2,8 +2,8 @@
   CREATE SOMETHING Design System
   Property: .learn (Education)
 
-  Imports shared Canon tokens and components from @create-something/components
-  Font Stack: ABC Diatype + ABC Diatype Mono, loaded through Canon
+  Imports shared Canon tokens and components from @create-something/canon
+  Font Stack: OpenMono, loaded through Canon
   Philosophy: "Weniger, aber besser" - Dieter Rams
 */
 

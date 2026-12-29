@@ -23,7 +23,7 @@ describe('subscriber re-engagement email', () => {
     );
     expect(email.html).not.toContain('because you confirmed');
     expect(email.html).toContain(
-      'background-color:#090909;color:#f3f3f0;font-family:Arial, &quot;Helvetica Neue&quot;, Helvetica, system-ui, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:14px;line-height:1.4;text-align:center;'
+      'background-color:#090909;color:#f3f3f0;font-family:&quot;OpenMono&quot;, &quot;SFMono-Regular&quot;, &quot;SF Mono&quot;, Menlo, Monaco, Consolas, ui-monospace, monospace;font-size:14px;line-height:1.4;text-align:center;'
     );
     expect(email.text).toContain('Tell me what would help');
     expect(email.text).toContain(

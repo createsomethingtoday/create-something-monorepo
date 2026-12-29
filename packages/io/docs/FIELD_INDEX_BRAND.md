@@ -17,13 +17,13 @@ Tactile hand-built felt, wood and uncoated paper miniature, photographed with so
 - Canon evidence-comparison task scene, `canon-tasks-v1/evidence-comparison-r19-640.webp`.
 - Approved Canon review-nook scene, used only for warmth and craftsmanship.
 
-No third-party reference artwork is included in these files. Geist and IBM Plex Mono remain supplied by the existing application font system; this asset introduces no fonts.
+No third-party reference artwork is included in these files. OpenMono remains supplied by the existing Canon application font system; this asset introduces no fonts.
 
 ## Page application
 
 The Field index places the custom scene beside the research proposition on desktop. On phones, the proposition and native archive links precede the scene. Featured artifacts appear before catalog metrics and methodology. The page uses actual catalog entries and derives category counts from that same displayed catalog.
 
-Keep the existing house mark, Geist headings/interface type, restrained IBM Plex Mono evidence labels, and Canon black/white tokens. Use horizontal rules and consistent editorial rows for research entries. Avoid illustrated data, invented status badges, and artwork presented as an experiment receipt. Full methodology evidence remains available through native disclosures, including without JavaScript.
+Keep the existing house mark, OpenMono typography across headings, interface copy, and evidence labels, and Canon black/white tokens. Use horizontal rules and consistent editorial rows for research entries. Avoid illustrated data, invented status badges, and artwork presented as an experiment receipt. Full methodology evidence remains available through native disclosures, including without JavaScript.
 
 Homepage styling lives in `src/lib/styles/field-index.css`, scoped to `.io-research-home` and its owning layout. Shared Canon components and other property routes retain their own application rules.
 

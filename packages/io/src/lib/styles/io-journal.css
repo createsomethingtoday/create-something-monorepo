@@ -1,6 +1,4 @@
 /* Shared .io journal shell. Illustrations, canvas paints and data palettes retain their own semantics. */
-@font-face { font-family: 'IO Switzer'; src: url('/fonts/switzer.woff2') format('woff2'); font-weight: 400; font-display: swap; }
-@font-face { font-family: 'IO STIX'; src: url('/fonts/stix-two-text.ttf') format('truetype'); font-weight: 400; font-display: swap; }
 :root, .io-journal, .io-journal[data-theme='light'] {
   --color-performance-bg-pure: oklch(98% 0.005 80.72);
   --color-performance-bg-elevated: #fffefa;
@@ -263,21 +261,15 @@
   --color-border: var(--color-performance-line);
   --color-border-subtle: var(--color-performance-line);
   --color-border-hover: var(--color-performance-line-strong);
-  --font-performance-sans: 'IO Switzer', Arial, sans-serif;
-  --font-performance-interface: 'IO Switzer', Arial, sans-serif;
-  --font-performance-display: 'IO STIX', Georgia, serif;
-  --font-performance-heading: 'IO STIX', Georgia, serif;
-  --font-performance-editorial: 'IO STIX', Georgia, serif;
-  --font-performance-record: 'IO Switzer', Arial, sans-serif;
   --font-performance-editorial-weight: 400;
   --font-performance-display-weight: 400;
   color-scheme: light;
 
 }
 body { background: var(--color-performance-paper); color: var(--color-performance-ink); }
-.io-journal.io-journal.io-journal { min-height: 100vh; background: var(--color-performance-paper); color: var(--color-performance-ink); font-family: 'IO Switzer', Arial, sans-serif; font-size: 16px; line-height: 1.6; }
-.io-journal.io-journal.io-journal :is(h1,h2,h3,h4) { font-family: 'IO STIX', Georgia, serif; font-weight: 400; letter-spacing: -.035em; }
-.io-journal.io-journal.io-journal :is(button,input,select,textarea) { font-family: 'IO Switzer', Arial, sans-serif; }
+.io-journal.io-journal.io-journal { min-height: 100vh; background: var(--color-performance-paper); color: var(--color-performance-ink); font-family: var(--font-performance-sans); font-size: 16px; line-height: 1.6; }
+.io-journal.io-journal.io-journal :is(h1,h2,h3,h4) { font-family: var(--font-performance-display); font-weight: 400; letter-spacing: -.035em; }
+.io-journal.io-journal.io-journal :is(button,input,select,textarea) { font-family: var(--font-performance-sans); }
 .io-journal.io-journal.io-journal :is(a,button,input,select,textarea,summary):focus-visible { outline: 2px solid #825782; outline-offset: 4px; }
 .io-journal.io-journal.io-journal :is(.nav-editorial,.nav-mobile-menu,.nav-mobile-backdrop) { background: var(--color-performance-paper); color: var(--color-performance-ink); backdrop-filter: none; }
 .io-journal.io-journal.io-journal .nav-editorial { border-bottom: 1px solid var(--color-performance-line); }
@@ -291,16 +283,16 @@ body { background: var(--color-performance-paper); color: var(--color-performanc
 .io-journal.io-journal.io-journal .footer-editorial .footer-editorial-identity__asset { filter: invert(1); }
 .io-journal.io-journal.io-journal :is(.auth-card,.login-card) { border: 1px solid var(--color-performance-line); border-radius: 3px; background: var(--color-performance-panel); box-shadow: none; }
 .io-journal.io-journal.io-journal .auth-header { text-align: left; }
-.io-journal.io-journal.io-journal .auth-header h1 { font-family: 'IO STIX', Georgia, serif; font-size: 44px; font-weight: 400; }
-.io-journal.io-journal.io-journal .auth-form .form-title { font-family: 'IO STIX', Georgia, serif; font-weight: 400; }
+.io-journal.io-journal.io-journal .auth-header h1 { font-family: var(--font-performance-display); font-size: 44px; font-weight: 400; }
+.io-journal.io-journal.io-journal .auth-form .form-title { font-family: var(--font-performance-display); font-weight: 400; }
 .io-journal.io-journal.io-journal .auth-form :is(.input,.submit-button,.magic-link-button,.password-button) { border-radius: 2px; }
 .io-journal.io-journal.io-journal .admin-nav { border-bottom: 1px solid var(--color-performance-line); background: var(--color-performance-paper); }
 .io-journal.io-journal.io-journal .admin-content { max-width: 1184px; padding-block: 48px 72px; }
-.io-journal.io-journal.io-journal .admin-content :is(.page-title,h1) { font-family: 'IO STIX', Georgia, serif; font-size: clamp(32px,4vw,48px); font-weight: 400; }
+.io-journal.io-journal.io-journal .admin-content :is(.page-title,h1) { font-family: var(--font-performance-display); font-size: clamp(32px,4vw,48px); font-weight: 400; }
 .io-journal.io-journal.io-journal .admin-content :is(.stat-card,.chart-card,.table-container,.dashboard-card,.panel) { border: 1px solid var(--color-performance-line); border-radius: 3px; box-shadow: none; }
 .io-journal.io-journal.io-journal .admin-content table { font-variant-numeric: tabular-nums; }
-.io-journal.io-journal.io-journal .admin-content .stat-value { font-family: 'IO STIX', Georgia, serif; font-weight: 400; }
-.io-journal.io-journal.io-journal .clear-error-page__title { font-family: 'IO STIX', Georgia, serif; font-weight: 400; }
+.io-journal.io-journal.io-journal .admin-content .stat-value { font-family: var(--font-performance-display); font-weight: 400; }
+.io-journal.io-journal.io-journal .clear-error-page__title { font-family: var(--font-performance-display); font-weight: 400; }
 @media(max-width:640px) {
   .io-journal.io-journal.io-journal :is(.auth-container,.login-container) { padding: 24px 20px; }
   .io-journal.io-journal.io-journal .auth-card { padding: 28px 20px; }

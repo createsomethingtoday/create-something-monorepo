@@ -1,1 +1,1 @@
-The production edge serves the approved Switzer font files from the private Astro owner. Fontshare bytes are not distributed in this public source. Local legacy preview falls back to the existing Agency Geist font. STIX Two Text and Geist Mono are SIL Open Font License fonts served locally.
+Standalone Agency static documents load self-hosted OpenMono v1.002 (SIL Open Font License 1.1) from `/fonts/openmono/`. SvelteKit routes load the full OpenMono weight and italic set through `@create-something/canon/styles/openmono.css`.

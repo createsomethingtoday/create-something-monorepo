@@ -11,10 +11,10 @@ describe('sitewide IO journal shell', () => {
     expect(layout).toContain('data-theme="light"');
     expect(layout).not.toContain("data-theme={isResearchSurface ? 'dark'");
   });
-  it('uses native Webflow-owned font paths and leaves canvas and SVG paints untouched', () => {
+  it('inherits Canon OpenMono typography tokens and leaves canvas and SVG paints untouched', () => {
     const css = read('lib/styles/io-journal.css');
-    expect(css).toContain("url('/fonts/switzer.woff2')");
-    expect(css).toContain("url('/fonts/stix-two-text.ttf')");
+    expect(css).toContain('font-family: var(--font-performance-sans)');
+    expect(css).toContain('font-family: var(--font-performance-display)');
     expect(css).not.toMatch(/(?:svg|canvas|path|circle)\s*\{/);
     expect(css).toContain('color-scheme: light');
   });

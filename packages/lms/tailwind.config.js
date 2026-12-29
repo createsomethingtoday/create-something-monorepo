@@ -7,7 +7,9 @@ export default {
   theme: {
     extend: {
       fontFamily: {
-        mono: ['ABC Diatype Mono', 'JetBrains Mono', 'SF Mono', 'Fira Code', 'monospace'],
+        sans: ['var(--font-performance-sans)'],
+        serif: ['var(--font-performance-serif)'],
+        mono: ['var(--font-performance-mono)'],
       },
     },
   },

@@ -48,9 +48,18 @@ export class IngestionLease implements WriteJournal {
 
   async reserve(key: string): Promise<boolean> {
     await this.assertOwner();
-    const result = await this.db.prepare(`INSERT OR IGNORE INTO transcript_write_journal VALUES (?, ?)`)
-      .bind(key, new Date().toISOString()).run();
-    return result.meta.changes === 1;
+    const now = new Date().toISOString();
+    const result = await this.db.prepare(
+      `INSERT OR IGNORE INTO transcript_write_journal (operation_key, reserved_at)
+       SELECT ?, ?
+       WHERE EXISTS (
+         SELECT 1 FROM transcript_ingestion
+         WHERE meeting_key = ? AND selected_key = ? AND owner = ? AND expires_at > ?
+       )`,
+    ).bind(key, now, this.key, this.selected, this.owner, now).run();
+    if (result.meta.changes === 1) return true;
+    await this.assertOwner();
+    return false;
   }
 
   async begin(version: string): Promise<void> {

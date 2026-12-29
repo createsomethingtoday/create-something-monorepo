@@ -12,6 +12,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read
 
 concurrency:
   group: property-pages-production-${{ inputs.property }}
@@ -45,6 +46,7 @@ jobs:
           fi
 
       - name: Check deployment credentials
+        if: inputs.property == 'space' || inputs.property == 'clearway'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -60,7 +62,20 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           ref: ${{ github.sha }}
+          fetch-depth: 0
           persist-credentials: false
+
+      - name: Resolve approved merged IO PR
+        if: inputs.property == 'io'
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/io-pages-approved-pr.mjs
+
+      - name: Collect manual IO paper-cycle context
+        if: inputs.property == 'io'
+        run: |
+          node scripts/io-paper-cycle-context.mjs --base "${GITHUB_SHA}^1" --head "$GITHUB_SHA" --range-mode direct --format json > io-paper-cycle-context.json
 
       - name: Setup pnpm
         uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
@@ -75,6 +90,14 @@ jobs:
 
       - name: Install frozen dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Test manual IO paper-cycle context
+        if: inputs.property == 'io'
+        run: pnpm paper-cycle:test
+
+      - name: Validate manual IO policy artifacts
+        if: inputs.property == 'io'
+        run: pnpm policy:artifacts:check
 
       - name: Reject retired Canon character assets
         run: node scripts/check-canon-character-retirement.mjs
@@ -120,22 +143,25 @@ jobs:
             cmp "$RUNNER_TEMP/clearway-embed/$asset" "packages/clearway/.svelte-kit/cloudflare/$asset"
           done
 
-      - name: Prepare LMS foundation quota storage
-        if: inputs.property == 'lms'
+      - name: Build Artifacts candidate
+        if: inputs.property == 'io' || inputs.property == 'ltd' || inputs.property == 'lms'
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          # Add only the idempotent public quota table; do not replay learner migrations.
-          # Any D1 permission/schema failure stops the release before Pages deployment.
-          node scripts/run-wrangler.mjs --cwd packages/lms d1 execute lms-db --remote \
-            --file migrations/0007_foundation_rate_limits.sql
-          node scripts/run-wrangler.mjs --cwd packages/lms d1 execute lms-db --remote \
-            --command "SELECT bucket, window, hits FROM foundation_rate_limits LIMIT 0"
+          CANDIDATE_PROPERTY: ${{ inputs.property }}
+          CANDIDATE_PR: ${{ steps.pr.outputs.number }}
+        run: node scripts/pages-candidate.mjs
+
+      - name: Queue Artifacts candidate
+        if: inputs.property == 'io' || inputs.property == 'ltd' || inputs.property == 'lms'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: cs-pages-${{ inputs.property }}-${{ github.sha }}
+          path: candidate.tar
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
 
       - name: Capture current Property production deployments
+        if: inputs.property == 'space' || inputs.property == 'clearway'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -154,6 +180,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Deploy exact commit to Property production
+        if: inputs.property == 'space' || inputs.property == 'clearway'
         id: deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

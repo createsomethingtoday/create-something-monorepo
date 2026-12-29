@@ -2,7 +2,7 @@
 
 ## Approachable canonical expression
 
-The current website foundation is black, with explicit light work surfaces, locally loaded Geist, readable sentence-case human labels, soft-square panels and solid materials. Owning `data-theme="light"` and `data-theme="dark"` scopes rebind semantic roles, including nested scopes. Existing Performance names and Clear compatibility exports retain evidence hierarchy, control authority, receipts and native behavior. Records, code and measured chapter labels may remain monospace; human navigation and explanations use readable interface type. Character art belongs at welcome/help boundaries and is not evidence that a workflow executed. See the [current approachable system](../../../../APPROACHABLE-SYSTEM.md).
+The current website foundation is black, with explicit light work surfaces, locally loaded OpenMono, readable sentence-case human labels, soft-square panels and solid materials. Owning `data-theme="light"` and `data-theme="dark"` scopes rebind semantic roles, including nested scopes. Existing Performance names and Clear compatibility exports retain evidence hierarchy, control authority, receipts and native behavior. Character art belongs at welcome/help boundaries and is not evidence that a workflow executed. See the [current approachable system](../../../../APPROACHABLE-SYSTEM.md).
 
 Use `/next/patterns` to inspect actual navigation, controlled records, keyboard decision states, local search and handback examples. These are fictional, local specimens. See the package migration handoffs for current source/runtime evidence and limits; no component appearance grants execution permission.
 
@@ -81,9 +81,9 @@ when it is the primary product or operator opening for the page.
 
 ## Typography contract
 
-Performance uses locally loaded Geist through the Canon sans roles for commands, conclusions, interface labels, prose and display copy. Consume `--font-performance-display-weight`, `--tracking-performance-display` and `--leading-performance-display` for display styling instead of duplicating their values. IBM Plex Mono serves actual records, code, identifiers, timestamps, topology annotations and measured chapter labels. Human-facing state explanations and navigation remain readable sentence-case interface text. Tabular values should continue to use tabular numerals.
+Performance uses locally loaded OpenMono across all Canon typography roles — commands, conclusions, interface labels, prose, display copy, records, code, identifiers, timestamps, topology annotations, and measured chapter labels. Consume `--font-performance-display-weight`, `--tracking-performance-display` and `--leading-performance-display` for display styling instead of duplicating their values. Human-facing state explanations and navigation remain readable sentence-case interface text. Tabular values should continue to use tabular numerals.
 
-The full `canon.css` import loads local font assets; `tokens.css` only defines roles, so token-only consumers own font loading and base resets. IBM Plex Mono is bundled from the official `@ibm/plex-mono` package under the SIL Open Font License. Standalone documents and email use system sans and monospace stacks, so the Performance contract does not depend on a remote font host. A property may supply original media and content, but typography remains a Canon-owned contract. `PerformanceThesisConditions` defaults to an `h2`; set `headingLevel="h1"` when it is the primary product or operator opening.
+The full `canon.css` import loads local OpenMono font assets (`openmono.css`, SIL Open Font License 1.1); `tokens.css` only defines roles, so token-only consumers own font loading and base resets. Standalone documents and email use OpenMono with system monospace fallbacks, so the Performance contract does not depend on a remote font host. A property may supply original media and content, but typography remains a Canon-owned contract. `PerformanceThesisConditions` defaults to an `h2`; set `headingLevel="h1"` when it is the primary product or operator opening.
 
 ## Composition example
 

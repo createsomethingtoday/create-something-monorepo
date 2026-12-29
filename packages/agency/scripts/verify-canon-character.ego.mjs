@@ -36,7 +36,7 @@ for (const route of routes) {
     assert.equal(report.width,width);
     assert.equal(report.overflow,false,`${route} overflow at${width}`);
     assert.equal(report.background,'rgb(0, 0, 0)',`${route} black foundation`);
-    assert.match(report.font,/Geist/i,`${route} house typography`);
+    assert.match(report.font,/OpenMono/i,`${route} house typography`);
     assert.ok(report.headings.length>0,`${route} visible heading`);
     const media = [...report.images.map(item=>item.src??''),...report.backgroundLoads.map(item=>item.url)];
     assert.ok(!media.some(src=>/\/images\/agency-stories\/|\/canon\/(?:idle|review|waving|jumping)\/|canon-silent\.mp4|\/images\/agency-sales\/(?!OpenAI_Select_Partner_Badge\.png)/.test(src)),`${route} retired character URL`);

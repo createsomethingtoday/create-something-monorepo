@@ -633,7 +633,7 @@ gen.end(response, { input: 150, output: 500 });`}</code></pre>
 	}
 
 	.body-text code {
-		font-family: 'Stack Sans', monospace;
+		font-family: var(--font-performance-mono);
 		background: var(--color-performance-bg-subtle);
 		padding: 0.125rem 0.375rem;
 		border-radius: var(--radius-performance-scale-sm);
@@ -708,7 +708,7 @@ gen.end(response, { input: 150, output: 500 });`}</code></pre>
 	}
 
 	.metric-table code {
-		font-family: 'Stack Sans', monospace;
+		font-family: var(--font-performance-mono);
 		background: var(--color-performance-bg-subtle);
 		padding: 0.125rem 0.375rem;
 		border-radius: var(--radius-performance-scale-sm);
@@ -720,7 +720,7 @@ gen.end(response, { input: 150, output: 500 });`}</code></pre>
 		border-radius: var(--radius-performance-scale-lg);
 		padding: var(--space-performance-md);
 		overflow-x: auto;
-		font-family: 'Stack Sans', monospace;
+		font-family: var(--font-performance-mono);
 		font-size: var(--text-performance-body-sm);
 		color: var(--color-performance-fg-secondary);
 		line-height: 1.5;

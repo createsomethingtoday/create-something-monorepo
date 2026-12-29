@@ -29,7 +29,7 @@
   .canon-task-opening {
     display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     align-items: center; min-width: 0; padding: 0;
-    background-color: #000; color: #fff; font-family: var(--font-performance-interface, 'Geist', sans-serif); border: 1px solid rgba(255,255,255,.22);
+    background-color: #000; color: #fff; font-family: var(--font-performance-interface, 'OpenMono', monospace); border: 1px solid rgba(255,255,255,.22);
     background-image: var(--canon-task-image); background-repeat: no-repeat;
     background-size: 50% auto; background-position: right center;
   }
