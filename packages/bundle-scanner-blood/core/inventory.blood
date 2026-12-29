@@ -1,8 +1,22 @@
 namespace bundle_scanner_core
 
-/// Attempt strict UTF-8 decoding (parity with `new TextDecoder('utf-8', { fatal: true })`).
+/// Attempt strict UTF-8 decoding (parity with `new TextDecoder('utf-8', { fatal: true })`,
+/// validating the full byte slice and stripping one leading UTF-8 BOM `EF BB BF`).
 pub fn decode_utf8_text(data: [u8]) -> Option<str> {
-    (try std.text.from_utf8_slice(data)).ok()
+    let decoded = (try std.text.from_utf8_slice(data)).ok()
+    match decoded {
+        .Some(text) => {
+            if text.len() >= 3
+                && text.byte(0) == 0xEFu8
+                && text.byte(1) == 0xBBu8
+                && text.byte(2) == 0xBFu8 {
+                .Some(text[3..text.len()].clone())
+            } else {
+                .Some(move text)
+            }
+        }
+        .None => .None
+    }
 }
 
 priv fn is_js_or_css_ext(ext: str) -> bool {

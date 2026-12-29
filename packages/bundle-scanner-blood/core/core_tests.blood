@@ -200,6 +200,32 @@ test "is_likely_minified counts UTF-16 code units and ECMAScript whitespace whil
     assert !is_likely_minified(std.text.repeat("💡", 250), ".js")
 }
 
+test "decode_utf8_text strips one leading UTF-8 BOM while preserving original inventory byte sizes" {
+    let cfg = default_config()
+    let bom_js = "\u{feff}eval(\"1\");\n"
+    let bom_map = "\u{feff}{\"version\":3,\"file\":\"app.min.js\",\"sources\":[\"../src/app.ts\"],\"mappings\":\"\"}"
+
+    // Single BOM stripped; double BOM strips only one; BOM + invalid UTF-8 fails strictly.
+    assert decode_utf8_text(std.bytes.of_str(bom_js).view_of()) == .Some("eval(\"1\");\n")
+    assert decode_utf8_text(std.bytes.of_str("\u{feff}\u{feff}x").view_of()) == .Some("\u{feff}x")
+    let bad_bom: Vec<u8> = [0xEFu8, 0xBBu8, 0xBFu8, 0xFFu8]
+    assert decode_utf8_text(bad_bom.view_of()) is .None
+
+    // BOM-prefixed JS reports eval at col 1 while retaining the 3 BOM bytes in size_bytes.
+    let inv = build_inventory([unzipped_text_file("src/bom.js", bom_js)], cfg)
+    assert inv[0].size_bytes == 14
+    let findings = run_scan(inv, default_ruleset(), cfg)
+    assert findings.len() == 1
+    assert findings[0].line == 1
+    assert findings[0].col == 1
+
+    // BOM-prefixed source map parses cleanly as valid v3 map.
+    let min_inv = build_inventory([unzipped_text_file("dist/app.min.js", "\u{feff}function app(){return 1}")], cfg)
+    let sm = analyze_source_maps(min_inv, [unzipped_text_file("dist/app.min.js.map", bom_map)])
+    assert sm.status == .Matched
+    assert sm.valid_source_map_count == 1
+}
+
 // ============================================================================
 // SOURCE MAP TESTS
 // ============================================================================

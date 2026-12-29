@@ -261,6 +261,7 @@ const blockerManifest = {
     { path: 'src/dce.js', content: 'const a = 1;\nconst x = eval(userInput);\nconst b = 2;\n' },
     { path: 'src/unicode-dce.js', content: 'const label = "café 💡"; const fn = new\u00a0Function("return 1");\n' },
     { path: 'src/unicode-non-minified.js', content: `const label = "${'汉'.repeat(200)}"; eval("1");` },
+    { path: 'src/bom-dce.js', content: '\uFEFFeval("1");\n' },
     { path: 'src/secrets.js', content: 'const aws = "AKIA1234567890ABCDEF";\nconst stripe = "sk_live_ABCDEFGHIJKLMNOP";\n' },
     { path: 'src/dom.js', content: 'function escapeHost() {\n  return parent.document.title;\n}\n' },
     { path: 'src/pm.js', content: 'window.postMessage({ authToken: secret }, "*");\n' },
@@ -314,6 +315,12 @@ const sourceMapCases = {
     createdAt: FIXED_TS,
     files: [{ path: 'dist/app.min.js', content: 'function app(){return 1}' }],
     sourceMaps: [{ path: 'dist/app.min.js.map', content: smJson('app.min.js') }],
+  },
+  bom_matched: {
+    includeSourceMapSummary: true,
+    createdAt: FIXED_TS,
+    files: [{ path: 'dist/bom.min.js', content: '\uFEFFeval("1");\n' }],
+    sourceMaps: [{ path: 'dist/bom.min.js.map', content: `\uFEFF${smJson('bom.min.js')}` }],
   },
   partial: {
     includeSourceMapSummary: true,
@@ -790,6 +797,13 @@ if (fs.existsSync(WASM_BIN)) {
     'WASM scan_manifest_json parity (Unicode non-minified sourceMapSummary)',
     wasmUnicodeSourceMap.sourceMapSummary,
     ts.sourceMapResults.not_provided,
+  );
+
+  const wasmBomSourceMap = callWasm(e.scan_manifest_json, sourceMapCases.bom_matched);
+  assertEqual(
+    'WASM scan_manifest_json parity (BOM source + BOM sourceMapSummary)',
+    wasmBomSourceMap.sourceMapSummary,
+    ts.sourceMapResults.bom_matched,
   );
 
   const wasmRoute = callWasm(e.route_submission_json, routeSingleInput);
