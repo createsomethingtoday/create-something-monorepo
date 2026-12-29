@@ -404,7 +404,7 @@ export function createAgencyPrivacyBridge(options = {}) {
 
   /**
    * @param {Partial<CsPrivacyState>} patch
-   * @param {{ flushOnVisible?: boolean; silent?: boolean }} [opts]
+   * @param {{ silent?: boolean }} [opts]
    */
   function reconcile(patch, opts = {}) {
     const merged = { ...state, ...patch };
@@ -436,10 +436,7 @@ export function createAgencyPrivacyBridge(options = {}) {
       if (state.storedChoice === false || state.browserBlocked) {
         clearSessionAndAttribution();
       }
-    } else if (
-      !pageViewSent &&
-      (!opts.flushOnVisible || !doc || doc.visibilityState === 'visible')
-    ) {
+    } else if (!pageViewSent && (!doc || doc.visibilityState === 'visible')) {
       pageViewSent = true;
       enqueuePageView();
       const buffered = pendingEvents;
@@ -600,10 +597,14 @@ export function createAgencyPrivacyBridge(options = {}) {
     initAbort?.abort();
     initAbort = null;
     const stored = readConsent(local);
-    reconcile(
-      { storedChoice: stored ? stored.analytics : null },
-      { flushOnVisible: true }
-    );
+    if (stored !== null) {
+      reconcile({ status: 'ready', storedChoice: stored.analytics });
+    } else {
+      reconcile({ storedChoice: null });
+      if (state.status === 'loading' && !state.browserBlocked) {
+        startConsentRefresh();
+      }
+    }
   }
 
   function onVisibilityChange() {

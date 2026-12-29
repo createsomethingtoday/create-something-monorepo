@@ -357,8 +357,10 @@ export class AnalyticsClient {
 		this.userOptedOut = optedOut;
 		this.config.userOptedOut = optedOut;
 
-		// Sync with consent state in localStorage
-		initializeConsent(optedOut);
+		// Only persist an explicit opt-out; never fabricate explicit opt-in from default userOptedOut=false.
+		if (optedOut) {
+			initializeConsent(true);
+		}
 
 		if (this.config.debug) {
 			console.log('[Analytics] User opt-out updated:', optedOut);
@@ -379,8 +381,10 @@ export class AnalyticsClient {
 			}
 
 			if (analyticsOptOut !== undefined) {
-				// Initialize consent from server preference
-				initializeConsent(analyticsOptOut);
+				// Only persist an explicit server opt-out; never fabricate explicit opt-in.
+				if (analyticsOptOut) {
+					initializeConsent(true);
+				}
 				this.userOptedOut = analyticsOptOut;
 				this.config.userOptedOut = analyticsOptOut;
 			}

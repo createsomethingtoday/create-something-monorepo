@@ -392,6 +392,112 @@ test('suppresses page_view on private routes even when analyticsAllowed is true'
   }
 });
 
+test('cross-tab consent update during initial loading finishes initialization so subsequent clicks are recorded', async () => {
+  let resolveInitialGet!: (r: Response) => void;
+  let getCount = 0;
+  const env = createEnv({ href: 'https://createsomething.agency/services' });
+  const bridge = createAgencyPrivacyBridge({
+    ...env,
+    fetch: async (url) => {
+      if (url === '/api/marketing/consent') {
+        getCount++;
+        return new Promise<Response>((resolve) => { resolveInitialGet = resolve; });
+      }
+      return Response.json({ success: true });
+    }
+  });
+  try {
+    assert.equal(bridge.getState().status, 'loading');
+    assert.equal(getCount, 1);
+
+    // Another tab writes explicit opt-in while initial GET is still pending.
+    env.localStorage.setItem('cs_consent', JSON.stringify({ analytics: true, timestamp: new Date().toISOString() }));
+    env.fireWin('storage', { storageArea: env.localStorage, key: 'cs_consent' });
+
+    assert.equal(bridge.getState().status, 'ready');
+    assert.equal(bridge.getState().analyticsAllowed, true);
+
+    // Subsequent booking click is immediately enqueued (not stuck in loading buffer).
+    env.fireDoc('click', makeClickTarget({ href: '/book' }));
+    resolveInitialGet(Response.json({ marketing: false, available: true, blocked: false, analyticsOptInRequired: true }));
+    await new Promise((r) => setTimeout(r, 10));
+
+    env.fireWin('pagehide');
+    await new Promise((r) => setTimeout(r, 10));
+    const events = JSON.parse(env.beacons[0].payload).events;
+    assert.deepEqual(events.map((e: { action: string }) => e.action), ['page_view', 'booking_cta_click', 'session_end']);
+  } finally {
+    bridge.destroy();
+  }
+});
+
+test('cross-tab storage clear during initial loading restarts jurisdiction check', async () => {
+  let consentCalls = 0;
+  let resolveSecond!: (r: Response) => void;
+  const env = createEnv();
+  const bridge = createAgencyPrivacyBridge({
+    ...env,
+    fetch: async (url) => {
+      if (url === '/api/marketing/consent') {
+        consentCalls++;
+        if (consentCalls === 1) return new Promise<Response>(() => {});
+        return new Promise<Response>((resolve) => { resolveSecond = resolve; });
+      }
+      return Response.json({ success: true });
+    }
+  });
+  try {
+    assert.equal(bridge.getState().status, 'loading');
+    env.fireWin('storage', { storageArea: env.localStorage, key: null });
+    assert.equal(consentCalls, 2);
+    resolveSecond(Response.json({ marketing: false, available: true, blocked: false, analyticsOptInRequired: false }));
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(bridge.getState().status, 'ready');
+    assert.equal(bridge.getState().analyticsAllowed, true);
+  } finally {
+    bridge.destroy();
+  }
+});
+
+test('default-on page opened in a background tab defers session creation and page_view until visible', async () => {
+  const env = createEnv({ visibilityState: 'hidden' });
+  const bridge = createAgencyPrivacyBridge({
+    ...env,
+    fetch: async (url) => {
+      if (url === '/api/marketing/consent') {
+        return Response.json({ marketing: false, available: true, blocked: false, analyticsOptInRequired: false });
+      }
+      return Response.json({ success: true });
+    }
+  });
+  try {
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(bridge.getState().status, 'ready');
+    assert.equal(bridge.getState().analyticsAllowed, true);
+    assert.equal(env.sessionStorage.getItem('cs_analytics_session'), null);
+
+    // Navigating away without ever viewing the tab emits nothing.
+    env.document.visibilityState = 'visible';
+    env.fireDoc('visibilitychange');
+    assert.ok(env.sessionStorage.getItem('cs_analytics_session'));
+    env.fireWin('pagehide');
+    await new Promise((r) => setTimeout(r, 10));
+    const events = JSON.parse(env.beacons[0].payload).events;
+    assert.deepEqual(events.map((e: { action: string }) => e.action), ['page_view', 'session_end']);
+  } finally {
+    bridge.destroy();
+  }
+});
+
+test('Canon AnalyticsClient.setUserOptOut(false) does not persist explicit cs_consent', async () => {
+  const source = readFileSync(
+    new URL('../../canon/src/lib/analytics/client.ts', import.meta.url),
+    'utf8'
+  );
+  assert.match(source, /setUserOptOut\(optedOut: boolean\): void \{[\s\S]*?if \(optedOut\) \{\s*initializeConsent\(true\);/);
+  assert.doesNotMatch(source, /initializeConsent\(optedOut\)/);
+});
+
 test('bridge runtime source is valid standalone ES module JS with no bare imports', () => {
   const source = readFileSync(new URL('../src/lib/analytics/agency-bridge-runtime.js', import.meta.url), 'utf8');
   assert.doesNotMatch(source, /^\s*import\s+/m);
