@@ -235,9 +235,12 @@ export function createAgencyPrivacyBridge(options = {}) {
   let flushTimer = null;
   /** @type {AbortController | null} */
   let initAbort = null;
+  /** @type {Promise<void> | null} */
+  let pendingConsent = null;
   /** @type {Promise<unknown>} */
   let writes = Promise.resolve();
   let version = 0;
+  let serverChecked = false;
   let pageViewSent = false;
   /** @type {string | null} */
   let pageViewSessionId = null;
@@ -592,15 +595,17 @@ export function createAgencyPrivacyBridge(options = {}) {
   }
 
   function startConsentRefresh() {
-    if (destroyed || localBrowserBlocked || !sendFetch) return;
+    if (destroyed || localBrowserBlocked || !sendFetch) return Promise.resolve();
     const reqVersion = ++version;
     initAbort?.abort();
     const controller = typeof AbortController === 'function' ? new AbortController() : null;
     initAbort = controller;
-    void fetchServerConsent(controller?.signal)
+    const promise = fetchServerConsent(controller?.signal)
       .then((server) => {
         if (destroyed || reqVersion !== version || controller?.signal.aborted) return;
         initAbort = null;
+        pendingConsent = null;
+        serverChecked = true;
         serverBlocked = server.blocked;
         reconcile({
           status: 'ready',
@@ -611,6 +616,8 @@ export function createAgencyPrivacyBridge(options = {}) {
       .catch(() => {
         if (destroyed || reqVersion !== version || controller?.signal.aborted) return;
         initAbort = null;
+        pendingConsent = null;
+        serverChecked = true;
         // Fail closed on read error.
         reconcile({
           status: 'ready',
@@ -618,6 +625,8 @@ export function createAgencyPrivacyBridge(options = {}) {
           marketingActive: false
         });
       });
+    pendingConsent = promise;
+    return promise;
   }
 
   /**
@@ -625,10 +634,7 @@ export function createAgencyPrivacyBridge(options = {}) {
    * @returns {Promise<Readonly<CsPrivacyState>>}
    */
   async function setAnalytics(allowed) {
-    version++;
-    initAbort?.abort();
-    initAbort = null;
-    const effective = Boolean(allowed) && !state.browserBlocked;
+    const effective = Boolean(allowed) && !localBrowserBlocked && !serverBlocked;
     try {
       local?.setItem(
         CONSENT_KEY,
@@ -637,7 +643,20 @@ export function createAgencyPrivacyBridge(options = {}) {
     } catch {
       // Ignore storage write errors.
     }
-    reconcile({ status: 'ready', storedChoice: effective });
+    if (!effective) {
+      version++;
+      initAbort?.abort();
+      initAbort = null;
+      pendingConsent = null;
+      reconcile({ status: 'ready', storedChoice: false });
+      return state;
+    }
+    if (!serverChecked && !localBrowserBlocked && sendFetch) {
+      reconcile({ storedChoice: true });
+      await (pendingConsent ?? startConsentRefresh());
+      return state;
+    }
+    reconcile({ status: 'ready', storedChoice: true });
     return state;
   }
 
@@ -648,6 +667,7 @@ export function createAgencyPrivacyBridge(options = {}) {
     const reqVersion = ++version;
     initAbort?.abort();
     initAbort = null;
+    pendingConsent = null;
     try {
       local?.setItem(
         CONSENT_KEY,
@@ -687,6 +707,7 @@ export function createAgencyPrivacyBridge(options = {}) {
     try {
       const result = await write;
       if (!destroyed && reqVersion === version) {
+        serverChecked = true;
         serverBlocked = Boolean(result.blocked);
         reconcile({
           optInRequired: result.analyticsOptInRequired,
@@ -708,17 +729,27 @@ export function createAgencyPrivacyBridge(options = {}) {
     if (destroyed) return;
     if (event?.storageArea && local && event.storageArea !== local) return;
     if (event?.key !== CONSENT_KEY && event?.key !== null) return;
-    version++;
-    initAbort?.abort();
-    initAbort = null;
     const stored = readConsent(local);
-    if (stored !== null) {
-      reconcile({ status: 'ready', storedChoice: stored.analytics });
-    } else {
-      reconcile({ storedChoice: null });
-      if (state.status === 'loading' && !state.browserBlocked) {
-        startConsentRefresh();
+    if (stored?.analytics === false) {
+      version++;
+      initAbort?.abort();
+      initAbort = null;
+      pendingConsent = null;
+      reconcile({ status: 'ready', storedChoice: false });
+      return;
+    }
+    if (stored?.analytics === true) {
+      reconcile({ storedChoice: true, ...(serverChecked ? { status: 'ready' } : {}) });
+      if (!serverChecked && !pendingConsent && !localBrowserBlocked) {
+        void startConsentRefresh();
       }
+      return;
+    }
+    reconcile({ storedChoice: null });
+    if (!serverChecked && !pendingConsent && !localBrowserBlocked) {
+      void startConsentRefresh();
+    } else if (state.status === 'loading' && !localBrowserBlocked) {
+      void startConsentRefresh();
     }
   }
 

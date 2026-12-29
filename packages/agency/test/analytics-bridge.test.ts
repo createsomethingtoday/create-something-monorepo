@@ -464,7 +464,7 @@ test('suppresses page_view on private routes even when analyticsAllowed is true'
   }
 });
 
-test('cross-tab consent update during initial loading finishes initialization so subsequent clicks are recorded', async () => {
+test('cross-tab consent opt-in during initial loading waits for account check before activating and records clicks once ready', async () => {
   let resolveInitialGet!: (r: Response) => void;
   let getCount = 0;
   const env = createEnv({ href: 'https://createsomething.agency/services' });
@@ -482,17 +482,21 @@ test('cross-tab consent update during initial loading finishes initialization so
     assert.equal(bridge.getState().status, 'loading');
     assert.equal(getCount, 1);
 
-    // Another tab writes explicit opt-in while initial GET is still pending.
+    // Another tab writes explicit opt-in while initial GET is still pending:
+    // stays loading until server confirms account is not blocked.
     env.localStorage.setItem('cs_consent', JSON.stringify({ analytics: true, timestamp: new Date().toISOString() }));
     env.fireWin('storage', { storageArea: env.localStorage, key: 'cs_consent' });
+    assert.equal(bridge.getState().status, 'loading');
+    assert.equal(bridge.getState().storedChoice, true);
+    assert.equal(bridge.getState().analyticsAllowed, false);
 
-    assert.equal(bridge.getState().status, 'ready');
-    assert.equal(bridge.getState().analyticsAllowed, true);
-
-    // Subsequent booking click is immediately enqueued (not stuck in loading buffer).
+    // Booking click during pending account check is buffered and flushed once GET confirms not blocked.
     env.fireDoc('click', makeClickTarget({ href: '/book' }));
     resolveInitialGet(Response.json({ marketing: false, available: true, blocked: false, analyticsOptInRequired: true }));
     await new Promise((r) => setTimeout(r, 10));
+
+    assert.equal(bridge.getState().status, 'ready');
+    assert.equal(bridge.getState().analyticsAllowed, true);
 
     env.fireWin('pagehide');
     await new Promise((r) => setTimeout(r, 10));
@@ -500,6 +504,47 @@ test('cross-tab consent update during initial loading finishes initialization so
     assert.deepEqual(events.map((e: { action: string }) => e.action), ['page_view', 'booking_cta_click', 'session_end']);
   } finally {
     bridge.destroy();
+  }
+});
+
+test('cross-tab opt-in and setAnalytics(true) during initial loading are blocked when server reports account opt-out', async () => {
+  for (const trigger of ['storage', 'setAnalytics'] as const) {
+    let resolveInitialGet!: (r: Response) => void;
+    const env = createEnv({ href: 'https://createsomething.agency/services' });
+    const bridge = createAgencyPrivacyBridge({
+      ...env,
+      fetch: async (url) => {
+        if (url === '/api/marketing/consent') {
+          return new Promise<Response>((resolve) => { resolveInitialGet = resolve; });
+        }
+        throw new Error(`Must not emit events: ${String(url)}`);
+      }
+    });
+    try {
+      let pendingCall: Promise<CsPrivacyState> | undefined;
+      if (trigger === 'storage') {
+        env.localStorage.setItem('cs_consent', JSON.stringify({ analytics: true, timestamp: new Date().toISOString() }));
+        env.fireWin('storage', { storageArea: env.localStorage, key: 'cs_consent' });
+      } else {
+        pendingCall = bridge.setAnalytics(true);
+      }
+      assert.equal(bridge.getState().analyticsAllowed, false);
+      assert.equal(env.sessionStorage.getItem('cs_analytics_session'), null);
+
+      resolveInitialGet(Response.json({ marketing: false, available: true, blocked: true, analyticsOptInRequired: false }));
+      if (pendingCall) await pendingCall;
+      await new Promise((r) => setTimeout(r, 10));
+
+      assert.equal(bridge.getState().status, 'ready');
+      assert.equal(bridge.getState().browserBlocked, true);
+      assert.equal(bridge.getState().analyticsAllowed, false);
+      assert.equal(env.sessionStorage.getItem('cs_analytics_session'), null);
+      env.fireWin('pagehide');
+      await new Promise((r) => setTimeout(r, 10));
+      assert.equal(env.beacons.length, 0);
+    } finally {
+      bridge.destroy();
+    }
   }
 });
 
