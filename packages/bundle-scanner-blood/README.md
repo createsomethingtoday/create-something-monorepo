@@ -11,12 +11,12 @@ This is the Phase 1 shadow/parity port of [`packages/bundle-scanner-core`](../bu
 | **External Dependencies** | `jszip`, `minimatch`, `@google/genai` | **0** (pure Blood `std` only; offline build) |
 | **Native CLI Release Binary** | Requires Node/Bun runtime | **990 KB** (`1,013,921 B`, `bundle_scanner_cli.main --release`) |
 | **Native Release Build Time** | — | **2.00s** cold / **0.60s** incremental |
-| **WASM cdylib (`wasm32-unknown-unknown`)** | N/A | **762 KB** (`779,969 B`) default / **510 KB** (`--opt z`); **0 host imports** |
+| **WASM cdylib (`wasm32-unknown-unknown`)** | N/A | **762 KB** (`779,969 B`) default / **517 KB** (`529,848 B`, `--opt z`); **0 host imports** |
 | **WASM Build Time** | — | **2.13s** cold / **0.45s** cached |
 | **Workspace `blood check`** | — | **0.14s** cold / **0.01s** cached |
 | **Workspace `blood lint`** | — | **0 findings** (`0.01s`) |
 | **Workspace `blood test`** | 44 Vitest tests | **29 tests** passing (unit + 3 `std.Tape` property tests + 4 `MemFs`/`Clock.Fixed`/`Stdio.Capture` CLI tests + WASM export tests) |
-| **Differential Oracle (`compare-oracle.mjs`)** | Reference oracle | **27/27 checks passed, 0 differences** |
+| **Differential Oracle (`compare-oracle.mjs`)** | Reference oracle | **29/29 checks passed, 0 differences** |
 | **Cold CLI Scan (51 files, ~95 KB JS, 18 rules / 36 matchers)** | — | **68.5 ms** (process start + JSON + scan + report) |
 | **Compile-time Capabilities** | Unbounded Node process | `core`: `[]`, `wasm`: `[]`, `cli`: `[.Fs, .Env, .Stdio, .Clock]` |
 

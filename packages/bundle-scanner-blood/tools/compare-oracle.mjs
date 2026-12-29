@@ -778,6 +778,20 @@ if (fs.existsSync(WASM_BIN)) {
   const wasmBlocker = callWasm(e.scan_manifest_json, blockerEmailManifest);
   assertEqual('WASM scan_manifest_json parity (REJECTED + redaction)', normalizeReportForCompare(wasmBlocker), normalizeReportForCompare(ts.blockerEmailReport));
 
+  const wasmUnicodeNonMinified = callWasm(e.scan_manifest_json, blockerManifest);
+  assertEqual(
+    'WASM scan_manifest_json parity (Unicode non-minified + blocker findings)',
+    normalizeReportForCompare(wasmUnicodeNonMinified),
+    normalizeReportForCompare(ts.blockerReport, { dedupeTsNonGlobalBug: true }),
+  );
+
+  const wasmUnicodeSourceMap = callWasm(e.scan_manifest_json, sourceMapCases.not_provided);
+  assertEqual(
+    'WASM scan_manifest_json parity (Unicode non-minified sourceMapSummary)',
+    wasmUnicodeSourceMap.sourceMapSummary,
+    ts.sourceMapResults.not_provided,
+  );
+
   const wasmRoute = callWasm(e.route_submission_json, routeSingleInput);
   assertEqual('WASM route_submission_json parity', wasmRoute, ts.routeSingle);
 }
