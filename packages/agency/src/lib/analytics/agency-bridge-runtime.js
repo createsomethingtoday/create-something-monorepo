@@ -522,6 +522,7 @@ export function createAgencyPrivacyBridge(options = {}) {
     const effectiveBlocked = localBrowserBlocked || serverBlocked;
     const analyticsAllowed =
       !effectiveBlocked &&
+      serverChecked &&
       merged.status === 'ready' &&
       (merged.storedChoice === true ||
         (merged.storedChoice === null && !merged.optInRequired));
@@ -617,8 +618,7 @@ export function createAgencyPrivacyBridge(options = {}) {
         if (destroyed || reqVersion !== version || controller?.signal.aborted) return;
         initAbort = null;
         pendingConsent = null;
-        serverChecked = true;
-        // Fail closed on read error.
+        // Keep serverChecked = false so a failed account-restriction check stays fail-closed.
         reconcile({
           status: 'ready',
           optInRequired: true,

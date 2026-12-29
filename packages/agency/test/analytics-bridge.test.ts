@@ -268,16 +268,16 @@ test('preserves allowlisted ?traffic_class= in metadata while stripping URL quer
 });
 
 test('EEA/UK/CH or failed consent read fails closed without writing sessionStorage or sending buffered clicks', async () => {
-  for (const response of [
-    Response.json({ marketing: false, available: true, blocked: false, analyticsOptInRequired: true }),
-    new Response(null, { status: 503 })
-  ]) {
+  // 1. EEA opt-in required: fails closed until user opts in.
+  {
     const posted: string[] = [];
     const env = createEnv();
     const bridge = createAgencyPrivacyBridge({
       ...env,
       fetch: async (url) => {
-        if (url === '/api/marketing/consent') return response;
+        if (url === '/api/marketing/consent') {
+          return Response.json({ marketing: false, available: true, blocked: false, analyticsOptInRequired: true });
+        }
         posted.push(String(url));
         return Response.json({ success: true });
       }
@@ -292,6 +292,46 @@ test('EEA/UK/CH or failed consent read fails closed without writing sessionStora
       assert.deepEqual(posted, []);
 
       // Opting in now enables analytics and fires page_view once (without replaying dropped pre-consent click).
+      await bridge.setAnalytics(true);
+      assert.equal(bridge.getState().analyticsAllowed, true);
+      env.fireWin('pagehide');
+      await new Promise((r) => setTimeout(r, 10));
+      const events = JSON.parse(env.beacons[0].payload).events;
+      assert.deepEqual(events.map((e: { action: string }) => e.action), ['page_view', 'session_end']);
+    } finally {
+      bridge.destroy();
+    }
+  }
+
+  // 2. 503 consent read stays fail-closed even with local analytics:true until a 200 confirms not blocked.
+  {
+    let recovered = false;
+    const local = new MemoryStorage();
+    local.setItem('cs_consent', JSON.stringify({ analytics: true, timestamp: new Date().toISOString() }));
+    const env = createEnv({ local });
+    const bridge = createAgencyPrivacyBridge({
+      ...env,
+      fetch: async (url) => {
+        if (url === '/api/marketing/consent') {
+          return recovered
+            ? Response.json({ marketing: false, available: true, blocked: false, analyticsOptInRequired: true })
+            : new Response(null, { status: 503 });
+        }
+        return Response.json({ success: true });
+      }
+    });
+    try {
+      await new Promise((r) => setTimeout(r, 10));
+      assert.equal(bridge.getState().status, 'ready');
+      assert.equal(bridge.getState().analyticsAllowed, false);
+      assert.equal(env.sessionStorage.getItem('cs_analytics_session'), null);
+
+      // Still 503: explicit setAnalytics(true) remains fail-closed.
+      await bridge.setAnalytics(true);
+      assert.equal(bridge.getState().analyticsAllowed, false);
+
+      // Once consent endpoint recovers with blocked:false, retry activates cleanly.
+      recovered = true;
       await bridge.setAnalytics(true);
       assert.equal(bridge.getState().analyticsAllowed, true);
       env.fireWin('pagehide');
