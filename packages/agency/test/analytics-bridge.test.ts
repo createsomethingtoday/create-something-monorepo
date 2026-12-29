@@ -160,7 +160,7 @@ test('US fresh tab starts loading, buffers booking CTA click, creates sessionSto
   }
 });
 
-test('US page 2 with existing cs_analytics_session skips GET /api/marketing/consent and reuses sessionId', async () => {
+test('US page 2 with existing cs_analytics_session rechecks account restrictions and reuses sessionId when allowed', async () => {
   const session = new MemoryStorage();
   const now = 1_790_000_000_000;
   session.setItem('cs_analytics_session', JSON.stringify({
@@ -174,12 +174,18 @@ test('US page 2 with existing cs_analytics_session skips GET /api/marketing/cons
     ...env,
     now: () => now,
     fetch: async (url) => {
-      if (url === '/api/marketing/consent') consentCalls++;
+      if (url === '/api/marketing/consent') {
+        consentCalls++;
+        return Response.json({
+          marketing: false, available: true, blocked: false, analyticsOptInRequired: false
+        });
+      }
       return Response.json({ success: true });
     }
   });
   try {
-    assert.equal(consentCalls, 0);
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(consentCalls, 1);
     assert.equal(bridge.getState().status, 'ready');
     assert.equal(bridge.getState().analyticsAllowed, true);
     assert.equal(bridge.getState().optInRequired, false);
@@ -190,6 +196,72 @@ test('US page 2 with existing cs_analytics_session skips GET /api/marketing/cons
     assert.deepEqual(events.map((e: { action: string }) => e.action), ['page_view', 'session_end']);
     assert.equal(events[0].sessionId, 's_existing_abc');
     assert.equal(events[1].value, 4);
+  } finally {
+    bridge.destroy();
+  }
+});
+
+test('resumed tab session is cleared and emits nothing when server reports account opt-out (blocked: true)', async () => {
+  const session = new MemoryStorage();
+  const now = 1_790_000_000_000;
+  session.setItem('cs_analytics_session', JSON.stringify({
+    id: 's_existing_opted_out',
+    startedAt: now - 5000,
+    lastActivityAt: now - 1000
+  }));
+  const env = createEnv({ href: 'https://createsomething.agency/dispatch', session, now: () => now });
+  const bridge = createAgencyPrivacyBridge({
+    ...env,
+    now: () => now,
+    fetch: async (url) => {
+      if (url === '/api/marketing/consent') {
+        return Response.json({
+          marketing: false, available: true, blocked: true, analyticsOptInRequired: false
+        });
+      }
+      throw new Error(`Must not emit events: ${String(url)}`);
+    }
+  });
+  try {
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(bridge.getState().browserBlocked, true);
+    assert.equal(bridge.getState().analyticsAllowed, false);
+    assert.equal(session.getItem('cs_analytics_session'), null);
+    env.fireWin('pagehide');
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(env.beacons.length, 0);
+  } finally {
+    bridge.destroy();
+  }
+});
+
+test('preserves allowlisted ?traffic_class= in metadata while stripping URL queries', async () => {
+  const env = createEnv({
+    href: 'https://createsomething.agency/services?traffic_class=internal&secret=do-not-leak'
+  });
+  const bridge = createAgencyPrivacyBridge({
+    ...env,
+    fetch: async (url) => {
+      if (url === '/api/marketing/consent') {
+        return Response.json({
+          marketing: false, available: true, blocked: false, analyticsOptInRequired: false
+        });
+      }
+      return Response.json({ success: true });
+    }
+  });
+  try {
+    await new Promise((r) => setTimeout(r, 10));
+    env.fireDoc('click', makeClickTarget({ href: '/book?ref=secret' }));
+    env.fireWin('pagehide');
+    await new Promise((r) => setTimeout(r, 10));
+    const events = JSON.parse(env.beacons[0].payload).events;
+    assert.deepEqual(events.map((e: { action: string }) => e.action), ['page_view', 'booking_cta_click', 'session_end']);
+    for (const ev of events) {
+      assert.equal(ev.url, 'https://createsomething.agency/services');
+      assert.equal(ev.metadata?.trafficClass, 'internal');
+      assert.doesNotMatch(JSON.stringify(ev), /do-not-leak|ref=secret/);
+    }
   } finally {
     bridge.destroy();
   }

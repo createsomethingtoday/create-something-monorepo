@@ -28,6 +28,14 @@ const PROPERTY_DOMAINS = {
   'learn.createsomething.space': 'lms'
 };
 
+const DECLARED_TRAFFIC_CLASSES = new Set([
+  'external',
+  'internal',
+  'preview',
+  'automated',
+  'test'
+]);
+
 const PRIVATE_PATH_RE =
   /(?:^|\/)(?:admin|api|auth|login|logout|account|dashboard|profile|progress|preferences|billing|settings|oauth|callback|confirm|unsubscribe|check-in|reset|verify|token|share|workspace|customer|portal|room|join|manage|delivery|prospects|mcp-access)(?:\/|$)/i;
 
@@ -94,6 +102,21 @@ function stripUrlQuery(rawUrl) {
     return `${parsed.origin}${parsed.pathname}`;
   } catch {
     return rawUrl.split(/[?#]/, 1)[0];
+  }
+}
+
+/**
+ * Extract an allowlisted ?traffic_class=... declaration before stripping query parameters.
+ * @param {string} rawUrl
+ * @returns {string | undefined}
+ */
+function readDeclaredTrafficClass(rawUrl) {
+  if (!rawUrl) return undefined;
+  try {
+    const value = new URL(rawUrl).searchParams.get('traffic_class')?.trim().toLowerCase();
+    return value && DECLARED_TRAFFIC_CLASSES.has(value) ? value : undefined;
+  } catch {
+    return undefined;
   }
 }
 
@@ -231,19 +254,17 @@ export function createAgencyPrivacyBridge(options = {}) {
   const localBrowserBlocked = isBrowserBlocked(win, nav);
   let serverBlocked = false;
   const initialStored = localBrowserBlocked ? null : readConsent(local);
-  const existingSession =
-    !localBrowserBlocked && initialStored === null ? readValidSession(session, nowFn()) : null;
 
-  // Pages 2+ in an already-established non-opt-in tab skip blocking on GET /api/marketing/consent.
-  const canStartImmediately =
-    localBrowserBlocked || initialStored !== null || existingSession !== null;
+  // Always check /api/marketing/consent unless blocked locally, so account-level opt-out is honored
+  // even when a visitor already has local consent or an unexpired tab session.
+  const canStartImmediately = localBrowserBlocked;
 
   /** @type {Readonly<CsPrivacyState>} */
   let state = Object.freeze({
     status: canStartImmediately ? 'ready' : 'loading',
     analyticsAllowed: false,
     storedChoice: initialStored ? initialStored.analytics : null,
-    optInRequired: existingSession ? false : true,
+    optInRequired: true,
     browserBlocked: localBrowserBlocked,
     needsChoice: false,
     marketingActive: false,
@@ -416,7 +437,17 @@ export function createAgencyPrivacyBridge(options = {}) {
     }
     const active = ensureSession();
     const ref = raw.referrer ?? doc?.referrer ?? '';
+    const pageTrafficClass = readDeclaredTrafficClass(href);
     const pushEvent = (/** @type {RawBridgeEvent} */ item) => {
+      const itemHref = item.url ?? href;
+      const declaredTrafficClass = readDeclaredTrafficClass(itemHref) ?? pageTrafficClass;
+      const mergedMetadata =
+        declaredTrafficClass || item.metadata
+          ? {
+              ...(item.metadata ?? {}),
+              ...(declaredTrafficClass ? { trafficClass: declaredTrafficClass } : {})
+            }
+          : undefined;
       /** @type {Record<string, unknown>} */
       const event = {
         eventId: randomId('e', nowFn),
@@ -424,13 +455,13 @@ export function createAgencyPrivacyBridge(options = {}) {
         property: PROPERTY,
         ...(active.sourceProperty ? { sourceProperty: active.sourceProperty } : {}),
         timestamp: new Date(nowFn()).toISOString(),
-        url: stripUrlQuery(item.url ?? href),
+        url: stripUrlQuery(itemHref),
         ...(ref ? { referrer: item.referrer ?? ref } : {}),
         category: item.category,
         action: item.action,
         ...(item.target ? { target: item.target } : {}),
         ...(item.value !== undefined ? { value: item.value } : {}),
-        ...(item.metadata ? { metadata: item.metadata } : {})
+        ...(mergedMetadata ? { metadata: mergedMetadata } : {})
       };
       queue.push(event);
     };
@@ -488,8 +519,9 @@ export function createAgencyPrivacyBridge(options = {}) {
     const effectiveBlocked = localBrowserBlocked || serverBlocked;
     const analyticsAllowed =
       !effectiveBlocked &&
+      merged.status === 'ready' &&
       (merged.storedChoice === true ||
-        (merged.storedChoice === null && merged.status === 'ready' && !merged.optInRequired));
+        (merged.storedChoice === null && !merged.optInRequired));
     const needsChoice =
       merged.status === 'ready' &&
       merged.optInRequired &&
@@ -826,9 +858,9 @@ export function createAgencyPrivacyBridge(options = {}) {
     recordInteraction({ category: 'content', action: 'content_copy' });
   }
 
-  // Initial synchronous reconciliation + conditional edge jurisdiction check.
+  // Initial synchronous reconciliation + edge consent/account-restriction check.
   reconcile({}, { silent: true });
-  if (!localBrowserBlocked && !existingSession) {
+  if (!localBrowserBlocked) {
     startConsentRefresh();
   }
 
