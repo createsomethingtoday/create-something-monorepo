@@ -15,7 +15,7 @@
 
 <SEO
   title="Privacy Policy"
-  description="How CREATE SOMETHING Agency uses first-party analytics and optional Meta marketing. Choose each separately and change your preferences at any time."
+  description="How CREATE SOMETHING Agency uses cookieless first-party analytics and optional Meta marketing. Manage each choice separately at any time."
   propertyName="agency"
   noindex={true}
 />
@@ -33,8 +33,8 @@
 <div class="privacy-page">
   <header class="privacy-heading">
     <h1>Privacy Policy</h1>
-    <p class="privacy-introduction">First-party analytics and Meta marketing are separate choices. Meta marketing stays off unless you allow it. You can change either choice at any time.</p>
-    <p class="privacy-date">Last updated November 5, 2026. <a href="#policy-content">Read the policy below.</a></p>
+    <p class="privacy-introduction">First-party analytics and Meta marketing are separate choices. Cookieless first-party analytics respects opt-out, Do Not Track, Global Privacy Control, and regional opt-in rules. Meta marketing stays off unless you allow it.</p>
+    <p class="privacy-date">Last updated December 29, 2026. <a href="#policy-content">Read the policy below.</a></p>
   </header>
 
   <div class="privacy-layout">
@@ -49,7 +49,7 @@
       <PrivacyPolicyContent
         property="agency"
         domain="createsomething.agency"
-        lastUpdated="November 5, 2026"
+        lastUpdated="December 29, 2026"
         sectionIds={sections.map((section) => section.id)}
       />
     </div>

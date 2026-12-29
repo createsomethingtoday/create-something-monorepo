@@ -46,25 +46,34 @@
   }: Props = $props();
 
   let mounted = $state(false);
+  let browserBlocked = $state(false);
   let analyticsAllowed = $state(false);
   let showPanel = $state(false);
   let compactPromptActive = $state(false);
   let consentState = $state<ConsentState | null>(null);
   let paidSearchAttribution = $state<HighIntentSearchAttribution | undefined>(undefined);
   let marketingAttribution = $state<MarketingAttribution | undefined>(undefined);
-  let marketingConsent = $state<MetaMarketingConsent>({ marketing: false, available: false, blocked: false });
+  let marketingConsent = $state<MetaMarketingConsent>({
+    marketing: false,
+    available: false,
+    blocked: false,
+    analyticsOptInRequired: true
+  });
   let analyticsChoice = $state(false);
   let marketingChoice = $state(false);
   let marketingLoading = $state(true);
   let saving = $state(false);
   let privacyError = $state('');
+  let analyticsTouched = false;
   let marketingTouched = false;
+  let panelInteracted = false;
   let privacyTrigger = $state<HTMLButtonElement | undefined>(undefined);
   let analyticsCheckbox = $state<HTMLInputElement | undefined>(undefined);
   let marketingClient: ReturnType<typeof createMetaMarketingClient> | undefined;
   let readVersion = 0;
 
   const hasStoredChoice = $derived(consentState !== null);
+  const analyticsBlocked = $derived(userOptedOut || browserBlocked);
   const statusLabel = $derived(
     marketingConsent.marketing ? 'Meta marketing on' : analyticsAllowed ? 'Analytics on' : 'Tracking off'
   );
@@ -74,8 +83,20 @@
       : undefined
   );
 
+  function computeAnalyticsAllowed(
+    stored: ConsentState | null,
+    optInRequired: boolean,
+    loading: boolean
+  ): boolean {
+    if (userOptedOut || browserBlocked) return false;
+    if (stored !== null) return Boolean(stored.analytics);
+    if (property === 'agency') return !loading && !optInRequired;
+    return false;
+  }
+
   function syncPaidSearchAttribution(url: URL) {
-    if (!analyticsAllowed) return;
+    // Only attach 'consented-first-party-session' campaign attribution after explicit opt-in.
+    if (!consentState?.analytics || userOptedOut || browserBlocked) return;
     paidSearchAttribution = captureHighIntentSearchAttribution(url, window.sessionStorage);
     marketingAttribution = captureMarketingAttribution(url, window.sessionStorage);
   }
@@ -104,45 +125,88 @@
       marketingConsent = marketingClient.state;
       if (!marketingTouched) marketingChoice = false;
     } finally {
-      if (version === readVersion) marketingLoading = false;
+      if (version === readVersion) {
+        marketingLoading = false;
+        analyticsAllowed = computeAnalyticsAllowed(
+          consentState,
+          marketingConsent.analyticsOptInRequired,
+          false
+        );
+        if (!analyticsTouched) analyticsChoice = analyticsAllowed;
+        if (!panelInteracted && !consentState && !analyticsBlocked && marketingConsent.analyticsOptInRequired) {
+          compactPromptActive = compactPrompt;
+          showPanel = !compactPrompt;
+        }
+      }
     }
   }
 
   onMount(() => {
+    browserBlocked = browserBlocksMetaMarketing();
     consentState = getConsentState();
-    analyticsAllowed = Boolean(consentState?.analytics) && !userOptedOut;
-    analyticsChoice = analyticsAllowed;
-    if (analyticsAllowed) syncPaidSearchAttribution(new URL(window.location.href));
     const url = new URL(window.location.href);
     const preferences = url.searchParams.getAll('preferences');
     const managingChoices = property === 'agency' && /^\/privacy\/?$/.test(url.pathname)
       && preferences.length === 1 && preferences[0] === '1';
-    compactPromptActive = !managingChoices && compactPrompt && !consentState && !userOptedOut;
-    showPanel = managingChoices || (!consentState && !userOptedOut && !compactPromptActive);
     if (property === 'agency') {
+      analyticsAllowed = computeAnalyticsAllowed(consentState, true, true);
+      analyticsChoice = analyticsAllowed;
+      if (consentState?.analytics && !analyticsBlocked) syncPaidSearchAttribution(url);
+      compactPromptActive = false;
+      showPanel = managingChoices;
+      if (managingChoices) panelInteracted = true;
       marketingClient = createMetaMarketingClient({
         sanitizePageUrl: sanitizeMetaPageUrl,
         privacyBlocked: () => metaAccountOptedOut || browserBlocksMetaMarketing()
       });
-      void syncMetaMarketing(new URL(window.location.href));
+      void syncMetaMarketing(url);
     } else {
       marketingLoading = false;
+      analyticsAllowed = computeAnalyticsAllowed(consentState, true, false);
+      analyticsChoice = analyticsAllowed;
+      if (consentState?.analytics && !analyticsBlocked) syncPaidSearchAttribution(url);
+      compactPromptActive = !managingChoices && compactPrompt && !consentState && !analyticsBlocked;
+      showPanel = managingChoices || (!consentState && !analyticsBlocked && !compactPromptActive);
     }
     const refreshWhenVisible = () => {
       if (document.visibilityState === 'visible') void syncMetaMarketing(new URL(window.location.href));
     };
+    const syncCrossTabConsent = (event: StorageEvent) => {
+      if (event.storageArea !== window.localStorage || (event.key !== 'cs_consent' && event.key !== null)) return;
+      consentState = getConsentState();
+      analyticsAllowed = computeAnalyticsAllowed(
+        consentState,
+        marketingConsent.analyticsOptInRequired,
+        marketingLoading
+      );
+      if (!analyticsTouched) analyticsChoice = analyticsAllowed;
+      if (!analyticsAllowed) {
+        try { window.sessionStorage.removeItem('cs_analytics_session'); } catch { /* ignore */ }
+        clearHighIntentSearchAttribution(window.sessionStorage);
+        clearMarketingAttribution(window.sessionStorage);
+        paidSearchAttribution = undefined;
+        marketingAttribution = undefined;
+      } else if (consentState?.analytics) {
+        syncPaidSearchAttribution(new URL(window.location.href));
+      }
+    };
     document.addEventListener('visibilitychange', refreshWhenVisible);
+    window.addEventListener('storage', syncCrossTabConsent);
     mounted = true;
     if (managingChoices) void tick().then(() => analyticsCheckbox?.focus({ preventScroll: true }));
-    return () => document.removeEventListener('visibilitychange', refreshWhenVisible);
+    return () => {
+      document.removeEventListener('visibilitychange', refreshWhenVisible);
+      window.removeEventListener('storage', syncCrossTabConsent);
+    };
   });
 
   function setAnalyticsConsent(analytics: boolean) {
     consentState = updateAnalyticsConsent(analytics);
-    analyticsAllowed = analytics && !userOptedOut;
+    analyticsAllowed = analytics && !analyticsBlocked;
     if (analyticsAllowed) {
       syncPaidSearchAttribution(new URL(window.location.href));
     } else {
+      try { window.sessionStorage.removeItem('cs_analytics_session'); } catch { /* ignore */ }
       clearHighIntentSearchAttribution(window.sessionStorage);
       clearMarketingAttribution(window.sessionStorage);
       paidSearchAttribution = undefined;
@@ -153,12 +217,14 @@
   async function saveChoices(necessaryOnly = false) {
     if (saving) return;
     saving = true;
+    panelInteracted = true;
     privacyError = '';
     ++readVersion;
-    const nextAnalytics = necessaryOnly ? false : analyticsChoice;
+    const nextAnalytics = necessaryOnly ? false : analyticsChoice && !analyticsBlocked;
     const nextMarketing = !necessaryOnly && marketingChoice && !marketingConsent.blocked && !userOptedOut;
     setAnalyticsConsent(nextAnalytics);
     analyticsChoice = nextAnalytics;
+    analyticsTouched = false;
     try {
       if (marketingClient) marketingConsent = await marketingClient.setConsent(nextMarketing);
       marketingChoice = marketingConsent.marketing;
@@ -169,7 +235,12 @@
       privacyTrigger?.focus();
       if (marketingConsent.marketing) void syncMetaMarketing(new URL(window.location.href));
     } catch {
-      marketingConsent = marketingClient?.state ?? { marketing: false, available: false, blocked: false };
+      marketingConsent = marketingClient?.state ?? {
+        marketing: false,
+        available: false,
+        blocked: false,
+        analyticsOptInRequired: true
+      };
       marketingChoice = false;
       privacyError = 'Your analytics choice is saved. We could not confirm the Meta marketing change. Marketing requests from this page are paused. Please try again.';
     } finally {
@@ -179,9 +250,11 @@
   }
 
   async function openPrivacyPanel() {
+    panelInteracted = true;
     compactPromptActive = false;
     analyticsChoice = analyticsAllowed;
     marketingChoice = marketingConsent.marketing;
+    analyticsTouched = false;
     marketingTouched = false;
     privacyError = '';
     showPanel = true;
@@ -212,15 +285,21 @@
           <p class="privacy-panel__eyebrow">Privacy</p>
           <h2 id="privacy-title">Your privacy choices</h2>
           <p>
-            Choose how we measure visits. Both choices are optional, and you can change them here.
+            First-party analytics and Meta marketing are separate choices. Meta marketing stays off
+            unless you allow it, and you can change either choice here at any time.
           </p>
           <a href="/privacy">Privacy policy</a>
         </div>
         <div class="privacy-options">
           <label class="privacy-option">
-            <input bind:this={analyticsCheckbox} type="checkbox" bind:checked={analyticsChoice} disabled={saving || userOptedOut} aria-label="First-party analytics" />
-            <span><strong>First-party analytics</strong><span>Help us learn which pages and workflows are useful.</span></span>
+            <input bind:this={analyticsCheckbox} type="checkbox" bind:checked={analyticsChoice} onchange={() => { analyticsTouched = true; }} disabled={saving || analyticsBlocked || (property === 'agency' && marketingLoading && consentState === null)} aria-label="First-party analytics" aria-describedby="analytics-detail analytics-status" />
+            <span><strong>First-party analytics</strong><span id="analytics-detail">Cookieless first-party measurement to learn which pages and workflows are useful.</span></span>
           </label>
+          <p id="analytics-status" class="privacy-option-status" role="status">
+            {#if analyticsBlocked}First-party analytics is off because of your privacy settings.
+            {:else if property === 'agency' && marketingConsent.analyticsOptInRequired}Off in your region unless you choose to allow it.
+            {:else}On by default without cookies outside opt-in regions; turn off anytime here or with Necessary only.{/if}
+          </p>
           {#if property === 'agency'}
             <label class="privacy-option">
               <input type="checkbox" bind:checked={marketingChoice} onchange={() => { marketingTouched = true; }} disabled={saving || marketingLoading || !marketingConsent.available || marketingConsent.blocked || userOptedOut} aria-label="Meta marketing" aria-describedby="meta-marketing-detail meta-marketing-status" />

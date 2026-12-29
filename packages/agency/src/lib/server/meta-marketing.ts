@@ -4,7 +4,12 @@ import { sanitizeMetaPageUrl } from '../analytics/meta-policy.ts';
 export const META_CONSENT_COOKIE = 'cs_meta_consent';
 export const META_CONSENT_MAX_AGE = 180 * 24 * 60 * 60;
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
-const noStore = { 'Cache-Control': 'no-store, private', Vary: 'Cookie, Sec-GPC, DNT', 'Content-Type': 'application/json' };
+const noStore = { 'Cache-Control': 'no-store, private', Vary: 'Cookie, Sec-GPC, DNT, CF-IPCountry', 'Content-Type': 'application/json' };
+const ANALYTICS_OPT_IN_COUNTRIES = new Set([
+  'AT', 'BE', 'BG', 'HR', 'CY', 'CZ', 'DK', 'EE', 'FI', 'FR', 'DE', 'GR', 'HU', 'IE',
+  'IT', 'LV', 'LT', 'LU', 'MT', 'NL', 'PL', 'PT', 'RO', 'SK', 'SI', 'ES', 'SE',
+  'IS', 'LI', 'NO', 'GB', 'CH'
+]);
 
 export interface MetaMarketingEnv {
   DB?: D1Database;
@@ -17,7 +22,7 @@ export interface MetaMarketingEnv {
 }
 interface MetaConfig { datasetId: string; token: string; version: string; testCode?: string }
 interface ConsentRow { consent_id: string; granted_at: number; expires_at: number; revoked_at: number | null; account_subject: string | null }
-export interface MetaConsentState { marketing: boolean; available: boolean; blocked: boolean; consentId?: string; accountSubject?: string }
+export interface MetaConsentState { marketing: boolean; available: boolean; blocked: boolean; analyticsOptInRequired: boolean; consentId?: string; accountSubject?: string }
 type LeadPayload = { event_name: 'Lead'; event_time: number; event_id: string; action_source: 'website'; event_source_url: string;
   user_data: { em: string[]; client_user_agent?: string; client_ip_address?: string } };
 type PageViewPayload = Omit<LeadPayload, 'event_name' | 'user_data'> & { event_name: 'PageView';
@@ -36,6 +41,13 @@ function config(env: MetaMarketingEnv): MetaConfig | undefined {
 function browserPrivacyBlock(request: Request): boolean {
   return request.headers.get('DNT') === '1' || request.headers.get('Sec-GPC') === '1';
 }
+export function isAnalyticsOptInRequired(request: Request): boolean {
+  const cf = (request as Request & { cf?: { isEUCountry?: string; country?: string } }).cf;
+  if (cf?.isEUCountry === '1') return true;
+  const country = (request.headers.get('cf-ipcountry') ?? cf?.country)?.trim().toUpperCase();
+  if (!country || country === 'XX' || country === 'T1') return true;
+  return ANALYTICS_OPT_IN_COUNTRIES.has(country);
+}
 export function isMetaRequestBlocked(request: Request, optedOut = false, accountSubject?: string): boolean {
   const hasAccountCookie = /(?:^|;\s*)cs_access_token=/.test(request.headers.get('Cookie') ?? '');
   return optedOut || browserPrivacyBlock(request) || (hasAccountCookie && !accountSubject);
@@ -50,13 +62,15 @@ function json(value: unknown, status = 200, cookie?: string): Response {
   return new Response(JSON.stringify(value), { status, headers: { ...noStore, ...(cookie ? { 'Set-Cookie': cookie } : {}) } });
 }
 const cookieValue = (id?: string) => `${META_CONSENT_COOKIE}=${id ?? ''}; Path=/; Max-Age=${id ? META_CONSENT_MAX_AGE : 0}; HttpOnly; Secure; SameSite=Strict`;
-const publicState = ({ marketing, available, blocked }: MetaConsentState) => ({ marketing, available, blocked });
+const publicState = ({ marketing, available, blocked, analyticsOptInRequired }: MetaConsentState) =>
+  ({ marketing, available, blocked, analyticsOptInRequired });
 
 export async function readMetaConsent(request: Request, env: MetaMarketingEnv, optedOut = false, now = Date.now(), accountSubject?: string): Promise<MetaConsentState> {
   const available = Boolean(config(env));
   const blocked = isMetaRequestBlocked(request, optedOut, accountSubject);
+  const analyticsOptInRequired = isAnalyticsOptInRequired(request);
   const id = consentCookie(request);
-  if (!id || !env.DB) return { marketing: false, available, blocked };
+  if (!id || !env.DB) return { marketing: false, available, blocked, analyticsOptInRequired };
   if (blocked) {
     if (browserPrivacyBlock(request)) await revoke(env.DB, id, seconds(now));
     else if (optedOut && accountSubject) {
@@ -65,14 +79,14 @@ export async function readMetaConsent(request: Request, env: MetaMarketingEnv, o
       if (owner && (owner.account_subject === null || owner.account_subject === accountSubject)) await revoke(env.DB, id, seconds(now));
     }
     // Missing fresh identity blocks this request but cannot permanently change another account's choice.
-    return { marketing: false, available, blocked };
+    return { marketing: false, available, blocked, analyticsOptInRequired };
   }
-  if (!available) return { marketing: false, available, blocked };
+  if (!available) return { marketing: false, available, blocked, analyticsOptInRequired };
   const row = await primary(env.DB).prepare('SELECT consent_id, granted_at, expires_at, revoked_at, account_subject FROM meta_marketing_consents WHERE consent_id = ?')
     .bind(id).first<ConsentRow>();
   const marketing = Boolean(row && row.revoked_at === null && row.expires_at > seconds(now) &&
     (row.account_subject === null || row.account_subject === accountSubject));
-  return { marketing, available, blocked, ...(marketing ? { consentId: id, ...(row?.account_subject ? { accountSubject: row.account_subject } : {}) } : {}) };
+  return { marketing, available, blocked, analyticsOptInRequired, ...(marketing ? { consentId: id, ...(row?.account_subject ? { accountSubject: row.account_subject } : {}) } : {}) };
 }
 async function revoke(db: D1Database, id: string, now: number): Promise<void> {
   const session = primary(db);
@@ -107,6 +121,7 @@ export async function metaConsentResponse(request: Request, env: MetaMarketingEn
     if (request.method === 'POST' && !sameOrigin(request)) return json({ error: 'Origin not allowed' }, 403);
     const id = consentCookie(request);
     const blocked = isMetaRequestBlocked(request, optedOut, accountSubject);
+    const analyticsOptInRequired = isAnalyticsOptInRequired(request);
     const clearBlockedCookie = browserPrivacyBlock(request) || (optedOut && Boolean(accountSubject));
     if (request.method === 'GET') {
       return json(publicState(await readMetaConsent(request, env, optedOut, now, accountSubject)), 200, clearBlockedCookie ? cookieValue() : undefined);
@@ -117,7 +132,7 @@ export async function metaConsentResponse(request: Request, env: MetaMarketingEn
     const available = Boolean(config(env));
     if (!body.marketing) {
       if (id && env.DB) await revoke(env.DB, id, seconds(now));
-      return json({ marketing: false, available, blocked }, 200, cookieValue());
+      return json({ marketing: false, available, blocked, analyticsOptInRequired }, 200, cookieValue());
     }
     const current = await readMetaConsent(request, env, optedOut, now, accountSubject);
     if (blocked || !available) return json(publicState(current), 200, clearBlockedCookie ? cookieValue() : undefined);
@@ -134,16 +149,16 @@ export async function metaConsentResponse(request: Request, env: MetaMarketingEn
     if (id && !accountSubject) {
       const owner = await primary(env.DB!).prepare('SELECT account_subject FROM meta_marketing_consents WHERE consent_id = ?')
         .bind(id).first<{ account_subject: string | null }>();
-      if (owner?.account_subject) return json({ marketing: false, available, blocked: true });
+      if (owner?.account_subject) return json({ marketing: false, available, blocked: true, analyticsOptInRequired });
     }
     const consentId = crypto.randomUUID();
     const result = await primary(env.DB!).prepare(`INSERT INTO meta_marketing_consents (consent_id, granted_at, expires_at, policy_version, account_subject)
       VALUES (?, ?, ?, 'agency-meta-v1', ?)`).bind(consentId, seconds(now), seconds(now) + META_CONSENT_MAX_AGE, accountSubject ?? null).run();
     if (!result.success) throw new Error('Marketing consent not acknowledged');
-    return json({ marketing: true, available: true, blocked: false }, 200, cookieValue(consentId));
+    return json({ marketing: true, available: true, blocked: false, analyticsOptInRequired }, 200, cookieValue(consentId));
   } catch {
     // A failed withdrawal must stay visibly unresolved; do not claim success or delete its retry handle.
-    return json({ marketing: false, available: false, blocked: isMetaRequestBlocked(request, optedOut, accountSubject), error: 'Privacy preference could not be saved. Please try again.' }, 503);
+    return json({ marketing: false, available: false, blocked: isMetaRequestBlocked(request, optedOut, accountSubject), analyticsOptInRequired: true, error: 'Privacy preference could not be saved. Please try again.' }, 503);
   }
 }
 
