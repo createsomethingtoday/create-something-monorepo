@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "webflow": {
+      "command": "node",
+      "args": [
+        "./packages/webflow-mcp/dist/index.js"
+      ]
+    }
+  }
+}

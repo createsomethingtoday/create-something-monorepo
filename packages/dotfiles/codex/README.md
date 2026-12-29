@@ -10,6 +10,20 @@ pnpm --filter @create-something/dotfiles install-codex-skills
 
 Run this from the checkout you intend to use as the ongoing source. The installer links each skill into `${CODEX_HOME:-$HOME/.codex}/skills`. Existing links to that source can be reused. If a name belongs to a file, directory or another link, the preflight reports the conflicting paths before adding skills. Inspect the existing entry and its source before choosing a migration.
 
+Audit the links without installing or changing anything:
+
+```bash
+pnpm --filter @create-something/dotfiles install-codex-skills --check
+```
+
+The read-only check reports every repo skill as `linked` (resolves to this
+checkout), `missing`, `dangling` (a broken symlink), or `conflict` (another file,
+directory, or live symlink). It exits 0 only when every skill is linked; drift
+exits 1. Unknown options exit 2 before inspecting or changing the target. Check
+does not create a missing `CODEX_HOME` or repair links. Resolve drift deliberately,
+then rerun the check; a successful audit establishes link health, not skill
+loading in an existing Codex session or behavioral effectiveness.
+
 ## Find a skill
 
 Start with the canonical [skill library](../../../docs/SKILL_LIBRARY.md). It groups the maintained dotfiles skills by job and distinguishes shared repository workflows, Claude specialists, Pi packages and the Webflow submission pack. The [source directory](./skills/) is the complete installer inventory. This guide owns Codex host setup and usage.

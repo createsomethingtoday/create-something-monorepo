@@ -33,7 +33,8 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, macos-15]
-    runs-on: ${{ matrix.os }}
+    # Blood only ships macOS arm64 binaries. Use another Arm image on retries.
+    runs-on: ${{ matrix.os == 'macos-15' && github.run_attempt != '1' && 'macos-26' || matrix.os }}
     timeout-minutes: 15
     env:
       BLOOD_VERSION: '0.0.25'

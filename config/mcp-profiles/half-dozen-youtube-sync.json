@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "half-dozen-youtube-sync": {
+      "type": "http",
+      "url": "https://youtube.mcp.workway.co/mcp",
+      "headers": {
+        "Authorization": "Bearer ${HALFDOZEN_YOUTUBE_SYNC_MCP_BEARER_TOKEN}"
+      }
+    }
+  }
+}

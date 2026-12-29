@@ -29,6 +29,7 @@ database_name = "halfdozen-feedback"
 database_id = "4eb35a0f-6ee2-4d0c-8c0a-9a2ab4049b97"
 
 # Secrets (set via `wrangler secret put`)
+# MCP_BEARER_TOKEN — required for /mcp and /sse, unique to this worker
 # NOTION_API_KEY
 # NOTION_DATABASE_ID
 # RESEND_API_KEY          (optional — email notifications)

@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "morgan-c3-management": {
+      "type": "http",
+      "url": "https://morgan-young-c3-management.mcp.createsomething.agency/mcp",
+      "headers": {
+        "Authorization": "Bearer ${CS_HUB_MORGAN_YOUNG_C3_MANAGEMENT_API_TOKEN}"
+      }
+    }
+  }
+}

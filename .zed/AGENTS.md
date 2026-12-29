@@ -6,9 +6,8 @@ Use CLI or MCP - both work:
 
 | Need | CLI (terminal) | MCP (context server) |
 |------|----------------|----------------------|
-| Task coordination | `lm ready`, `lm work "title"` | `loom_*` tools |
+| Task coordination | `pnpm linear:ready`, `pnpm linear:create -- --title "..." --description "..."` | Linear tools |
 | Code verification | `ground analyze`, `ground find-duplicates` | `ground_*` tools |
-| Issue tracking | `bd ready`, `bd create` | — |
 
 ## Ground - Code Verification
 
@@ -27,16 +26,17 @@ Use CLI or MCP - both work:
 **Before claiming orphan**: Run `ground_check_connections` first
 **Before claiming duplicate**: Run `ground_compare` first
 
-## Loom - Task Coordination
+## Linear - Task Coordination
 
-| Task | CLI Command | MCP Tool |
-|------|-------------|----------|
-| Start work | `lm work "description"` | `loom_work` |
-| See ready tasks | `lm ready` | `loom_ready` |
-| Complete task | `lm complete <id> --evidence "..."` | `loom_complete` |
-| Create checkpoint | `lm checkpoint "progress"` | `loom_checkpoint` |
-| Discuss preferences | — | `loom_discuss` |
-| Verify plan | — | `loom_verify_plan` |
+Linear is the source of truth for tracked work, ownership, status, and evidence.
+Preserve legacy IDs in existing issue descriptions for traceability only.
+
+| Task | CLI Command |
+|------|-------------|
+| See ready tasks | `pnpm linear:ready` |
+| Create tracked work | `pnpm linear:create -- --title "..." --description "..."` |
+| Claim work | `pnpm linear:claim -- --issue CRE-123` |
+| Complete tracked work | `pnpm linear:done -- --issue CRE-123 --evidence "Validation: ...; Worktree disposition: ..."` |
 
 ## Before Making Changes
 
@@ -46,18 +46,16 @@ Use CLI or MCP - both work:
 
 ## Workflow
 
-1. Track work with Loom: `lm work "description"` to start
+1. Find or create tracked work in Linear, then claim the issue
 2. Make changes in small, verifiable steps
-3. Run tests after each change
-4. Complete work: `lm complete <task-id> --evidence "commit hash"`
-5. Push to remote: `git push`
+3. Run relevant checks after each change
+4. Attach validation evidence and worktree disposition to the Linear issue
+5. Follow the owning release workflow and the user's authorization before promotion
 
 ## Project Structure
 
-- `packages/` - Monorepo packages (agency, io, components, etc.)
-- `.loom/` - Loom coordination data
+- `packages/` - Monorepo packages (agency, io, canon, etc.)
 - `.ground/` - Ground verification data
-- `.beads/` - Beads issue tracking
 
 ## Quality Standards
 

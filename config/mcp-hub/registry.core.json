@@ -613,6 +613,7 @@
     "notion-halfdozen-create-something": {
       "transport": "http",
       "url": "https://createsomething-notion.mcp.workway.co/mcp",
+      "bearer_token_env_var": "HALFDOZEN_NOTION_BEARER_TOKEN",
       "description": "Half Dozen Notion MCP for CREATE SOMETHING",
       "tags": [
         "halfdozen",

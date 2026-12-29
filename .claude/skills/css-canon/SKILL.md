@@ -9,34 +9,37 @@ description: Canon design tokens, Glass Design System, animation patterns, and t
 
 ## Token Architecture
 
-**Single Source of Truth**: `packages/components/src/lib/styles/tokens.css`
+**Single Source of Truth**: `packages/canon/src/lib/styles/tokens.css`
+
+Verify import subpaths against `packages/canon/package.json` exports and component
+symbols against their source barrel before use: `pnpm exports @create-something/canon <symbol>`.
 
 | File | Purpose | Import Path |
 |------|---------|-------------|
-| `tokens.css` | Pure token definitions only | `@create-something/components/styles/tokens.css` |
-| `canon.css` | Tokens + base styles + utilities | `@create-something/components/styles/canon.css` |
-| `vertical-base.css` | Shared vertical template base (DRY) | `@create-something/components/styles/vertical-base.css` |
+| `tokens.css` | Pure token definitions only | `@create-something/canon/styles/tokens.css` |
+| `canon.css` | Tokens + base styles + utilities | `@create-something/canon/styles/canon.css` |
+| `vertical-base.css` | Shared vertical template base (DRY) | `@create-something/canon/styles/vertical-base.css` |
 
 ### Import Patterns
 
 **Main properties** (.io, .space, .agency, .ltd):
 ```css
-@import '@create-something/components/styles/canon.css';
+@import '@create-something/canon/styles/canon.css';
 ```
 
 **Vertical templates** (with Tailwind):
 ```css
-@import '@create-something/components/styles/tokens.css';
+@import '@create-something/canon/styles/tokens.css';
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
-@import '@create-something/components/styles/vertical-base.css';
+@import '@create-something/canon/styles/vertical-base.css';
 /* Then add template-specific overrides */
 ```
 
 **Tokens only** (for custom theming):
 ```css
-@import '@create-something/components/styles/tokens.css';
+@import '@create-something/canon/styles/tokens.css';
 ```
 
 ## Layout Utilities (Keep)
@@ -239,10 +242,12 @@ Liquid Glass extends the standard glass system with **refraction effects**. Unli
 #### Liquid Glass Components
 
 ```svelte
-import { LiquidGlass, LiquidGlassIcon, IntegrationFlow } from '@create-something/components/interactive';
+<script>
+  import { LiquidGlass, LiquidGlassIcon, IntegrationFlow } from '@create-something/canon/interactive';
+</script>
 
 <!-- Full liquid glass container -->
-<LiquidGlass intensity="medium" tint="purple">
+<LiquidGlass mode="refraction" intensity="medium" tint="purple">
   <h3>Enterprise Workflow</h3>
   <p>Premium automation for teams</p>
 </LiquidGlass>
@@ -255,6 +260,7 @@ import { LiquidGlass, LiquidGlassIcon, IntegrationFlow } from '@create-something
     { label: 'Sl', name: 'Slack' }
   ]}
   description="Meeting ends → Notes created → Team notified"
+  glassMode="refraction"
   intensity="medium"
 />
 
@@ -307,6 +313,7 @@ import { LiquidGlass, LiquidGlassIcon, IntegrationFlow } from '@create-something
 
 | Prop | Type | Default | Description |
 |------|------|---------|-------------|
+| `mode` | `'solid' \| 'smooth' \| 'refraction'` | `'smooth'` | Surface mode; choose refraction explicitly for warping |
 | `intensity` | `'subtle' \| 'medium' \| 'strong'` | `'medium'` | Refraction strength |
 | `tint` | `'none' \| 'purple' \| 'blue' \| 'emerald' \| 'amber' \| 'rose' \| 'cyan'` | `'none'` | Semantic color |
 | `highlight` | `boolean` | `true` | Show light reflection layers |
