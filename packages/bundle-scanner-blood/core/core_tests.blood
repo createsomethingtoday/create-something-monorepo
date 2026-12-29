@@ -97,6 +97,20 @@ test "regex engine handles lazy quantifiers, dotall, word boundaries, and groups
     assert sm_text[cs..ce] == "app.js.map"
 }
 
+test "regex engine matches ECMAScript Unicode whitespace in \\s and excludes it in [^\\s]" {
+    let nf = Regex.compile("\\bnew\\s+Function\\s*\\(", "i")?
+    assert nf.is_match("const f = new\u{00a0}Function(\"return 1\");")
+    assert nf.is_match("const f = new\u{3000}Function\u{2028}(\"return 1\");")
+    assert nf.is_match("const f = new\u{feff}Function(\"return 1\");")
+
+    let sm_re = Regex.compile("(?:\\/\\/[#@]\\s*sourceMappingURL=)([^\\s*]+)", "i")?
+    let sm_u = "//#\u{00a0}sourceMappingURL=café.js.map\u{00a0}trailing"
+    let .Some(m) = sm_re.find_from(sm_u, 0) else { assert false; return }
+    let .Some(cs) = m.cap1_start else { assert false; return }
+    let .Some(ce) = m.cap1_end else { assert false; return }
+    assert sm_u[cs..ce] == "café.js.map"
+}
+
 // ============================================================================
 // INVENTORY TESTS
 // ============================================================================

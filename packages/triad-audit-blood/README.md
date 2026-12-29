@@ -19,7 +19,7 @@ Implemented under Linear issue `CRE-2971` with **zero external dependencies**, *
 |---|---|
 | **`blood check` (incremental / cached)** | **0.15s** / **0.00s** |
 | **`blood lint`** | **0 lint findings** |
-| **`blood test`** | **9 passed** (0 failed, 0 refused; includes `MemFs`, `Clock.Fixed`, `Stdio.Capture`, and `std.Tape` property test) |
+| **`blood test`** | **10 passed** (0 failed, 0 refused; includes `MemFs`, `Clock.Fixed`, `Stdio.Capture`, split-UTF-8 MCP framer, and `std.Tape` property test) |
 | **`blood build --release`** | **1.17s** |
 | **Release Binary Size** | **635 KB** (650,238 bytes; single CLI + MCP server binary) |
 | **Oracle Parity (`tools/compare-oracle.mjs`)** | **27/27 checks, 0 differences** (CLI JSON, Markdown, `--fail-below`, `rules`, MCP stdio, real self-audit of `packages/triad-audit`) |

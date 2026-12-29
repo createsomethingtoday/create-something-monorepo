@@ -259,6 +259,7 @@ const blockerManifest = {
   nowNs: 2000,
   files: [
     { path: 'src/dce.js', content: 'const a = 1;\nconst x = eval(userInput);\nconst b = 2;\n' },
+    { path: 'src/unicode-dce.js', content: 'const fn = new\u00a0Function("return 1");\n' },
     { path: 'src/secrets.js', content: 'const aws = "AKIA1234567890ABCDEF";\nconst stripe = "sk_live_ABCDEFGHIJKLMNOP";\n' },
     { path: 'src/dom.js', content: 'function escapeHost() {\n  return parent.document.title;\n}\n' },
     { path: 'src/pm.js', content: 'window.postMessage({ authToken: secret }, "*");\n' },

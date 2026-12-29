@@ -209,6 +209,51 @@ pub fn handle_mcp_request(raw_json: str) -> Option<str>
     }
 }
 
+priv fn process_raw_mcp_line(raw: [u8]) -> Option<str>
+    needs { std.sys.Fs, std.sys.Clock } {
+    let text = std.text.from_utf8_slice(raw) catch {
+        std.Malformed { .. } => {
+            return .Some(make_err_response("null", -32700, "Invalid UTF-8 in request"))
+        }
+    }
+    let line = text.trim()
+    if line.is_empty() || line.starts_with("Content-Length:") || line.starts_with("Content-Type:") {
+        return .None
+    }
+    handle_mcp_request(line)
+}
+
+/// Drain every complete `\n`-delimited raw byte line from `pending`, preserving any
+/// incomplete trailing bytes (including split multibyte UTF-8 characters) across reads.
+pub fn drain_complete_mcp_lines(mut pending: std.bytes.Bytes) -> Vec<str>
+    needs { std.sys.Fs, std.sys.Clock } {
+    let replies: Vec<str> = []
+    let raw = pending.view_of()
+    let len = raw.len()
+    let line_start: u64 = 0
+    let last_consumed: u64 = 0
+
+    for i in 0..len {
+        if raw[i] == '\n' {
+            let line_slice = raw[line_start..i]
+            if process_raw_mcp_line(line_slice) is .Some(reply) {
+                replies.push(move reply)
+            }
+            line_start = i + 1
+            last_consumed = i + 1
+        }
+    }
+
+    if last_consumed > 0 {
+        let tail = std.bytes.Bytes.with_capacity(len - last_consumed)
+        if last_consumed < len {
+            tail.push_bytes(raw[last_consumed..len])
+        }
+        pending = move tail
+    }
+    replies
+}
+
 /// Run the JSON-RPC 2.0 MCP stdio loop reading newline-delimited messages until EOF.
 pub fn run_mcp_stdio() -> u8
     needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio }
@@ -222,49 +267,18 @@ pub fn run_mcp_stdio() -> u8
         if n == 0 {
             // Process any trailing unterminated message at EOF
             if !pending.is_empty() {
-                match try pending.to_str() {
-                    .Ok(tail) => {
-                        if handle_mcp_request(tail) is .Some(reply) {
-                            std.sys.Stdio.write_out("${reply}\n")?
-                        }
-                    }
-                    .Err(_) => {
-                        let err_reply = make_err_response("null", -32700, "Invalid UTF-8 in request")
-                        std.sys.Stdio.write_out("${err_reply}\n")?
-                    }
+                if process_raw_mcp_line(pending.view_of()) is .Some(reply) {
+                    std.sys.Stdio.write_out("${reply}\n")?
                 }
             }
             break
         }
         pending.push_bytes(chunk.view_of())
 
-        // Drain complete lines from `pending`
-        let text = pending.to_str() catch { std.Malformed { .. } => {
-            pending.clear()
-            continue
-        } }
-        let last_nl: Option<u64> = .None
-        for i in 0..text.len() {
-            if text.byte(i) == '\n' {
-                last_nl = .Some(i)
-            }
-        }
-        if last_nl is .Some(cut) {
-            let ready = text[0..cut].clone()
-            let rem = if cut + 1 < text.len() { text[(cut + 1)..text.len()].clone() } else { "" }
-            pending.clear()
-            if !rem.is_empty() {
-                pending.push_str(rem)
-            }
-            for raw_line in ready.split("\n") {
-                let line = raw_line.trim()
-                if line.is_empty() || line.starts_with("Content-Length:") || line.starts_with("Content-Type:") {
-                    continue
-                }
-                if handle_mcp_request(line) is .Some(reply) {
-                    std.sys.Stdio.write_out("${reply}\n")?
-                }
-            }
+        // Drain complete newline-delimited lines at raw byte boundaries (0x0A never appears inside UTF-8 multibyte bytes).
+        let replies = drain_complete_mcp_lines(mut pending)
+        for reply in replies {
+            std.sys.Stdio.write_out("${reply}\n")?
         }
     }
     0
@@ -318,5 +332,48 @@ test "MCP stdio server handles initialize, tools/list, triad_audit, and triad_ch
         let file_res = std.json.decode<SingleFileCheckResult>(file_text)?
         assert file_res.exports_count == 1
         assert !file_res.is_empty
+    }
+}
+
+test "MCP line framer preserves split multibyte UTF-8 across chunks and isolates malformed lines" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        std.sys.Fs.make_dir_all("ws/café")?
+        std.sys.write_text("ws/café/index.ts", "export const ok = 1;\n")?
+
+        let pending = std.bytes.Bytes.new()
+        let req1 = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\n"
+        let req2 = "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"triad_check_file\",\"arguments\":{\"path\":\"ws/café/index.ts\"}}}\n"
+        let req2_bytes = std.bytes.of_str(req2)
+
+        // Find the first non-ASCII byte (0xC3 in `é` = 0xC3 0xA9) and split right between its two bytes.
+        let split_at: u64 = 0
+        for i in 0..req2_bytes.len() {
+            if req2_bytes[i] >= 0x80u8 {
+                split_at = i + 1
+                break
+            }
+        }
+        assert split_at > 0 && split_at < req2_bytes.len()
+
+        // Chunk 1: complete req1 + incomplete UTF-8 prefix of req2
+        pending.push_str(req1)
+        pending.push_bytes(req2_bytes.view_of()[0..split_at])
+        let r1 = drain_complete_mcp_lines(mut pending)
+        assert r1.len() == 1
+        assert r1[0].contains("\"id\":1")
+        assert pending.len() == split_at
+
+        // Chunk 2: rest of req2 (completes valid UTF-8) + malformed line + valid req3
+        pending.push_bytes(req2_bytes.view_of()[split_at..req2_bytes.len()])
+        pending.push_byte(0xFFu8)
+        pending.push_byte('\n')
+        pending.push_str("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"ping\"}\n")
+        let r2 = drain_complete_mcp_lines(mut pending)
+        assert r2.len() == 3
+        assert r2[0].contains("\"id\":2")
+        assert r2[0].contains("ws/café/index.ts")
+        assert r2[1].contains("-32700")
+        assert r2[2].contains("\"id\":3")
+        assert pending.is_empty()
     }
 }

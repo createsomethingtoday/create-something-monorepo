@@ -88,6 +88,139 @@ priv fn bm_set_space(mut bm: Bitmap256) {
     bm_set(mut bm, 12u8)
 }
 
+priv fn bm_range(lo: u8, hi: u8) -> Bitmap256 {
+    let bm = bm_empty()
+    bm_set_range(mut bm, lo, hi, false)
+    bm
+}
+
+priv fn seq2(move a: Expr, move b: Expr) -> Expr {
+    .Seq { items: [move a, move b] }
+}
+
+priv fn seq3(move a: Expr, move b: Expr, move c: Expr) -> Expr {
+    .Seq { items: [move a, move b, move c] }
+}
+
+priv fn seq4(move a: Expr, move b: Expr, move c: Expr, move d: Expr) -> Expr {
+    .Seq { items: [move a, move b, move c, move d] }
+}
+
+priv fn utf8_cont() -> Expr {
+    .Class { bm: bm_range(0x80u8, 0xBFu8) }
+}
+
+/// Non-ASCII ECMAScript WhiteSpace + LineTerminator UTF-8 sequences (ECMA-262):
+/// U+00A0, U+1680, U+2000..U+200A, U+2028, U+2029, U+202F, U+205F, U+3000, U+FEFF.
+priv fn make_ecma_non_ascii_space_expr() -> Expr {
+    let e2_80 = bm_empty()
+    bm_set_range(mut e2_80, 0x80u8, 0x8Au8, false)
+    bm_set(mut e2_80, 0xA8u8)
+    bm_set(mut e2_80, 0xA9u8)
+    bm_set(mut e2_80, 0xAFu8)
+
+    .Alt {
+        branches: [
+            // U+00A0 (NO-BREAK SPACE)
+            seq2(.Lit { b: 0xC2u8 }, .Lit { b: 0xA0u8 }),
+            // U+1680 (OGHAM SPACE MARK)
+            seq3(.Lit { b: 0xE1u8 }, .Lit { b: 0x9Au8 }, .Lit { b: 0x80u8 }),
+            // U+2000..U+200A, U+2028, U+2029, U+202F
+            seq3(.Lit { b: 0xE2u8 }, .Lit { b: 0x80u8 }, .Class { bm: e2_80 }),
+            // U+205F (MEDIUM MATHEMATICAL SPACE)
+            seq3(.Lit { b: 0xE2u8 }, .Lit { b: 0x81u8 }, .Lit { b: 0x9Fu8 }),
+            // U+3000 (IDEOGRAPHIC SPACE)
+            seq3(.Lit { b: 0xE3u8 }, .Lit { b: 0x80u8 }, .Lit { b: 0x80u8 }),
+            // U+FEFF (ZERO WIDTH NO-BREAK SPACE / BOM)
+            seq3(.Lit { b: 0xEFu8 }, .Lit { b: 0xBBu8 }, .Lit { b: 0xBFu8 }),
+        ],
+    }
+}
+
+/// Full ECMAScript `\s` (ASCII whitespace + non-ASCII Unicode whitespace/line terminators).
+priv fn make_ecma_space_expr() -> Expr {
+    let ascii_sp = bm_empty()
+    bm_set_space(mut ascii_sp)
+    .Alt {
+        branches: [
+            .Class { bm: ascii_sp },
+            make_ecma_non_ascii_space_expr(),
+        ],
+    }
+}
+
+/// Non-ASCII valid UTF-8 code points that are NOT ECMAScript whitespace.
+priv fn make_ecma_non_space_non_ascii_expr() -> Expr {
+    // 2-byte except 0xC2 0xA0
+    let c2_lo_hi = bm_empty()
+    bm_set_range(mut c2_lo_hi, 0x80u8, 0x9Fu8, false)
+    bm_set_range(mut c2_lo_hi, 0xA1u8, 0xBFu8, false)
+
+    // 3-byte 0xE1 except 0xE1 0x9A 0x80
+    let e1_b2 = bm_empty()
+    bm_set_range(mut e1_b2, 0x80u8, 0x99u8, false)
+    bm_set_range(mut e1_b2, 0x9Bu8, 0xBFu8, false)
+
+    // 3-byte 0xE2 except 0xE2 0x80 [80..8A, A8, A9, AF] and 0xE2 0x81 0x9F
+    let e2_80_ok = bm_empty()
+    bm_set_range(mut e2_80_ok, 0x8Bu8, 0xA7u8, false)
+    bm_set_range(mut e2_80_ok, 0xAAu8, 0xAEu8, false)
+    bm_set_range(mut e2_80_ok, 0xB0u8, 0xBFu8, false)
+    let e2_81_ok = bm_empty()
+    bm_set_range(mut e2_81_ok, 0x80u8, 0x9Eu8, false)
+    bm_set_range(mut e2_81_ok, 0xA0u8, 0xBFu8, false)
+
+    // 3-byte 0xE4..0xEC, 0xEE
+    let e4_ee = bm_empty()
+    bm_set_range(mut e4_ee, 0xE4u8, 0xECu8, false)
+    bm_set(mut e4_ee, 0xEEu8)
+
+    // 3-byte 0xEF except 0xEF 0xBB 0xBF
+    let ef_b2 = bm_empty()
+    bm_set_range(mut ef_b2, 0x80u8, 0xBAu8, false)
+    bm_set_range(mut ef_b2, 0xBCu8, 0xBFu8, false)
+
+    .Alt {
+        branches: [
+            seq2(.Lit { b: 0xC2u8 }, .Class { bm: c2_lo_hi }),
+            seq2(.Class { bm: bm_range(0xC3u8, 0xDFu8) }, utf8_cont()),
+            seq3(.Lit { b: 0xE0u8 }, .Class { bm: bm_range(0xA0u8, 0xBFu8) }, utf8_cont()),
+            seq3(.Lit { b: 0xE1u8 }, .Class { bm: e1_b2 }, utf8_cont()),
+            seq3(.Lit { b: 0xE1u8 }, .Lit { b: 0x9Au8 }, .Class { bm: bm_range(0x81u8, 0xBFu8) }),
+            seq3(.Lit { b: 0xE2u8 }, .Lit { b: 0x80u8 }, .Class { bm: e2_80_ok }),
+            seq3(.Lit { b: 0xE2u8 }, .Lit { b: 0x81u8 }, .Class { bm: e2_81_ok }),
+            seq3(.Lit { b: 0xE2u8 }, .Class { bm: bm_range(0x82u8, 0xBFu8) }, utf8_cont()),
+            seq3(.Lit { b: 0xE3u8 }, .Lit { b: 0x80u8 }, .Class { bm: bm_range(0x81u8, 0xBFu8) }),
+            seq3(.Lit { b: 0xE3u8 }, .Class { bm: bm_range(0x81u8, 0xBFu8) }, utf8_cont()),
+            seq3(.Class { bm: e4_ee }, utf8_cont(), utf8_cont()),
+            seq3(.Lit { b: 0xEDu8 }, .Class { bm: bm_range(0x80u8, 0x9Fu8) }, utf8_cont()),
+            seq3(.Lit { b: 0xEFu8 }, .Class { bm: ef_b2 }, utf8_cont()),
+            seq3(.Lit { b: 0xEFu8 }, .Lit { b: 0xBBu8 }, .Class { bm: bm_range(0x80u8, 0xBEu8) }),
+            seq4(.Class { bm: bm_range(0xF0u8, 0xF4u8) }, utf8_cont(), utf8_cont(), utf8_cont()),
+        ],
+    }
+}
+
+/// Full ECMAScript `\S` (or negated `[...]` containing `\s`), excluding ASCII bytes in `excluded_ascii`
+/// and all non-ASCII ECMAScript whitespace sequences.
+priv fn make_ecma_non_space_expr(excluded_ascii: Bitmap256) -> Expr {
+    let excl = excluded_ascii
+    bm_set_space(mut excl)
+    // Restrict single-byte branch to ASCII 0x00..0x7F not in `excl`.
+    let ascii_only = Bitmap256 {
+        w0: excl.w0 ^ std.u64.MAX,
+        w1: excl.w1 ^ std.u64.MAX,
+        w2: 0,
+        w3: 0,
+    }
+    .Alt {
+        branches: [
+            .Class { bm: ascii_only },
+            make_ecma_non_space_non_ascii_expr(),
+        ],
+    }
+}
+
 priv fn bm_set_digit(mut bm: Bitmap256) {
     bm_set_range(mut bm, '0', '9', false)
 }
@@ -194,14 +327,10 @@ priv fn parse_escape_atom(mut p: Parser) -> Expr fails { RegexError } {
         return .WordBoundary { negated: true }
     }
     if ch == 's' {
-        let bm = bm_empty()
-        bm_set_space(mut bm)
-        return .Class { bm: bm }
+        return make_ecma_space_expr()
     }
     if ch == 'S' {
-        let bm = bm_empty()
-        bm_set_space(mut bm)
-        return .Class { bm: bm_invert(bm) }
+        return make_ecma_non_space_expr(bm_empty())
     }
     if ch == 'd' {
         let bm = bm_empty()
@@ -244,31 +373,57 @@ priv fn parse_class(mut p: Parser) -> Expr fails { RegexError } {
         p.pos += 1
     }
     let bm = bm_empty()
+    let has_space = false
+    let has_non_space = false
     let first = true
     while p.pos < p.pat.len() {
         let ch = p.pat.byte(p.pos)
         if ch == ']' && !first {
             p.pos += 1
-            let final_bm = if negated { bm_invert(bm) } else { bm }
-            return .Class { bm: final_bm }
+            if !negated {
+                if has_space && !has_non_space {
+                    return .Alt { branches: [.Class { bm: bm }, make_ecma_non_ascii_space_expr()] }
+                }
+                if has_non_space && !has_space {
+                    return .Alt { branches: [.Class { bm: bm }, make_ecma_non_space_non_ascii_expr()] }
+                }
+                return .Class { bm: bm }
+            }
+            if has_space && !has_non_space {
+                return make_ecma_non_space_expr(bm)
+            }
+            if has_non_space && !has_space {
+                return .Alt { branches: [.Class { bm: bm_invert(bm) }, make_ecma_non_ascii_space_expr()] }
+            }
+            return .Class { bm: bm_invert(bm) }
         }
         first = false
-        let (is_single, single_byte, sub_bm) = parse_class_item(mut p)?
-        if is_single && p.pos + 1 < p.pat.len() && p.pat.byte(p.pos) == '-' && p.pat.byte(p.pos + 1) != ']' {
+        let (kind, single_byte, sub_bm) = parse_class_item(mut p)?
+        if kind == 2 {
+            has_space = true
+        } else if kind == 3 {
+            has_non_space = true
+        }
+        if kind == 1 && p.pos + 1 < p.pat.len() && p.pat.byte(p.pos) == '-' && p.pat.byte(p.pos + 1) != ']' {
             p.pos += 1
-            let (hi_single, hi_byte, hi_bm) = parse_class_item(mut p)?
-            if hi_single && single_byte <= hi_byte {
+            let (hi_kind, hi_byte, hi_bm) = parse_class_item(mut p)?
+            if hi_kind == 2 {
+                has_space = true
+            } else if hi_kind == 3 {
+                has_non_space = true
+            }
+            if hi_kind == 1 && single_byte <= hi_byte {
                 bm_set_range(mut bm, single_byte, hi_byte, p.icase)
             } else {
                 bm_set_ci(mut bm, single_byte, p.icase)
                 bm_set_ci(mut bm, '-', p.icase)
-                if hi_single {
+                if hi_kind == 1 {
                     bm_set_ci(mut bm, hi_byte, p.icase)
                 } else {
                     bm = bm_or(bm, hi_bm)
                 }
             }
-        } else if is_single {
+        } else if kind == 1 {
             bm_set_ci(mut bm, single_byte, p.icase)
         } else {
             bm = bm_or(bm, sub_bm)
@@ -277,11 +432,12 @@ priv fn parse_class(mut p: Parser) -> Expr fails { RegexError } {
     fail RegexError { msg: "unclosed character class" }
 }
 
-priv fn parse_class_item(mut p: Parser) -> (bool, u8, Bitmap256) fails { RegexError } {
+// Returns `(kind, byte, bitmap)` where kind: 1=single byte, 0=generic class, 2=\s, 3=\S.
+priv fn parse_class_item(mut p: Parser) -> (u8, u8, Bitmap256) fails { RegexError } {
     let ch = p.pat.byte(p.pos)
     p.pos += 1
     if ch != '\\' {
-        return (true, ch, bm_empty())
+        return (1, ch, bm_empty())
     }
     let .Some(esc) = parser_peek(p) else {
         fail RegexError { msg: "trailing backslash in class" }
@@ -290,45 +446,45 @@ priv fn parse_class_item(mut p: Parser) -> (bool, u8, Bitmap256) fails { RegexEr
     if esc == 's' {
         let bm = bm_empty()
         bm_set_space(mut bm)
-        return (false, 0, bm)
+        return (2, 0, bm)
     }
     if esc == 'S' {
         let bm = bm_empty()
         bm_set_space(mut bm)
-        return (false, 0, bm_invert(bm))
+        return (3, 0, bm_invert(bm))
     }
     if esc == 'd' {
         let bm = bm_empty()
         bm_set_digit(mut bm)
-        return (false, 0, bm)
+        return (0, 0, bm)
     }
     if esc == 'D' {
         let bm = bm_empty()
         bm_set_digit(mut bm)
-        return (false, 0, bm_invert(bm))
+        return (0, 0, bm_invert(bm))
     }
     if esc == 'w' {
         let bm = bm_empty()
         bm_set_word(mut bm)
-        return (false, 0, bm)
+        return (0, 0, bm)
     }
     if esc == 'W' {
         let bm = bm_empty()
         bm_set_word(mut bm)
-        return (false, 0, bm_invert(bm))
+        return (0, 0, bm_invert(bm))
     }
-    if esc == 'n' { return (true, '\n', bm_empty()) }
-    if esc == 'r' { return (true, '\r', bm_empty()) }
-    if esc == 't' { return (true, '\t', bm_empty()) }
+    if esc == 'n' { return (1, '\n', bm_empty()) }
+    if esc == 'r' { return (1, '\r', bm_empty()) }
+    if esc == 't' { return (1, '\t', bm_empty()) }
     if esc == 'x' && p.pos + 1 < p.pat.len() {
         let h1 = parse_hex_digit(p.pat.byte(p.pos))
         let h2 = parse_hex_digit(p.pat.byte(p.pos + 1))
         if h1 is .Some(a) && h2 is .Some(b) {
             p.pos += 2
-            return (true, a * 16 + b, bm_empty())
+            return (1, a * 16 + b, bm_empty())
         }
     }
-    (true, esc, bm_empty())
+    (1, esc, bm_empty())
 }
 
 priv fn try_parse_counted_quant(mut p: Parser) -> Option<(u64, Option<u64>)> {
