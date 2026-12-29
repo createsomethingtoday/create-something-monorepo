@@ -189,7 +189,7 @@ test('US page 2 with existing cs_analytics_session skips GET /api/marketing/cons
     const events = JSON.parse(env.beacons[0].payload).events;
     assert.deepEqual(events.map((e: { action: string }) => e.action), ['page_view', 'session_end']);
     assert.equal(events[0].sessionId, 's_existing_abc');
-    assert.equal(events[1].value, 5);
+    assert.equal(events[1].value, 4);
   } finally {
     bridge.destroy();
   }
@@ -687,6 +687,81 @@ test('superseded visibility refresh aborts initial GET without failing closed or
     await new Promise((r) => setTimeout(r, 10));
     const events = JSON.parse(env.beacons[0].payload).events;
     assert.deepEqual(events.map((e: { action: string }) => e.action), ['page_view', 'booking_cta_click', 'session_end']);
+  } finally {
+    bridge.destroy();
+  }
+});
+
+test('excludes hidden-tab time from reported session_end duration', async () => {
+  let now = 1_790_000_000_000;
+  const env = createEnv({ href: 'https://createsomething.agency/', now: () => now });
+  const bridge = createAgencyPrivacyBridge({
+    ...env,
+    now: () => now,
+    fetch: async (url) => {
+      if (url === '/api/marketing/consent') {
+        return Response.json({
+          marketing: false, available: true, blocked: false, analyticsOptInRequired: false
+        });
+      }
+      return Response.json({ success: true });
+    }
+  });
+  try {
+    await new Promise((r) => setTimeout(r, 10));
+    // 10s visible
+    now += 10_000;
+    env.document.visibilityState = 'hidden';
+    env.fireDoc('visibilitychange');
+    // 10m hidden (excluded)
+    now += 600_000;
+    env.document.visibilityState = 'visible';
+    env.fireDoc('visibilitychange');
+    // 10s visible
+    now += 10_000;
+    env.fireWin('pagehide');
+    await new Promise((r) => setTimeout(r, 10));
+    const allEvents = env.beacons.flatMap((b) => JSON.parse(b.payload).events);
+    const sessionEnd = allEvents.find((e: { action: string }) => e.action === 'session_end');
+    assert.equal(sessionEnd?.value, 20);
+  } finally {
+    bridge.destroy();
+  }
+});
+
+test('re-arms page_view and session_end reporting after a BFCache pageshow restore', async () => {
+  let now = 1_790_000_000_000;
+  const env = createEnv({ href: 'https://createsomething.agency/services', now: () => now });
+  const bridge = createAgencyPrivacyBridge({
+    ...env,
+    now: () => now,
+    fetch: async (url) => {
+      if (url === '/api/marketing/consent') {
+        return Response.json({
+          marketing: false, available: true, blocked: false, analyticsOptInRequired: false
+        });
+      }
+      return Response.json({ success: true });
+    }
+  });
+  try {
+    await new Promise((r) => setTimeout(r, 10));
+    now += 5_000;
+    env.fireWin('pagehide', { persisted: true });
+    await new Promise((r) => setTimeout(r, 10));
+
+    // Restored from BFCache 60s later, viewed for 7s, then departed again.
+    now += 60_000;
+    env.fireWin('pageshow', { persisted: true });
+    now += 7_000;
+    env.fireWin('pagehide');
+    await new Promise((r) => setTimeout(r, 10));
+
+    const allEvents = env.beacons.flatMap((b) => JSON.parse(b.payload).events);
+    const ends = allEvents.filter((e: { action: string }) => e.action === 'session_end');
+    assert.equal(ends.length, 2);
+    assert.equal(ends[0].value, 5);
+    assert.equal(ends[1].value, 12);
   } finally {
     bridge.destroy();
   }

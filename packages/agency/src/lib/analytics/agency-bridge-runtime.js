@@ -144,7 +144,7 @@ function readConsent(storage) {
 /**
  * @param {Storage | undefined} storage
  * @param {number} now
- * @returns {{ id: string; startedAt: number; lastActivityAt: number; sourceProperty?: string } | null}
+ * @returns {{ id: string; startedAt: number; lastActivityAt: number; activeDurationMs?: number; sourceProperty?: string } | null}
  */
 function readValidSession(storage, now) {
   if (!storage) return null;
@@ -219,10 +219,13 @@ export function createAgencyPrivacyBridge(options = {}) {
   /** @type {string | null} */
   let pageViewSessionId = null;
   let sessionEndSent = false;
-  /** @type {{ id: string; startedAt: number; lastActivityAt: number; sourceProperty?: string } | null} */
+  /** @type {{ id: string; startedAt: number; lastActivityAt: number; activeDurationMs?: number; sourceProperty?: string } | null} */
   let memorySession = null;
   /** @type {number | null} */
   let hiddenAt = null;
+  /** @type {number | null} */
+  let visibleSince = !doc || doc.visibilityState === 'visible' ? nowFn() : null;
+  let visibleDurationMs = 0;
   let destroyed = false;
 
   const localBrowserBlocked = isBrowserBlocked(win, nav);
@@ -274,8 +277,45 @@ export function createAgencyPrivacyBridge(options = {}) {
     }
   }
 
+  /**
+   * @param {number} now
+   */
+  function pauseVisibleClock(now) {
+    if (visibleSince !== null) {
+      visibleDurationMs += Math.max(0, now - visibleSince);
+      visibleSince = null;
+    }
+  }
+
+  /**
+   * @param {number} now
+   */
+  function resumeVisibleClock(now) {
+    if (visibleSince === null && (!doc || doc.visibilityState === 'visible')) {
+      visibleSince = now;
+    }
+  }
+
+  /**
+   * @param {number} now
+   */
+  function resetVisibleClock(now) {
+    visibleDurationMs = 0;
+    visibleSince = !doc || doc.visibilityState === 'visible' ? now : null;
+  }
+
+  /**
+   * @param {number} now
+   * @returns {number}
+   */
+  function currentActiveMs(now) {
+    const inFlight = visibleSince !== null ? Math.max(0, now - visibleSince) : 0;
+    return visibleDurationMs + inFlight;
+  }
+
   function clearSessionAndAttribution() {
     memorySession = null;
+    resetVisibleClock(nowFn());
     if (!session) return;
     try {
       session.removeItem(SESSION_KEY);
@@ -286,7 +326,7 @@ export function createAgencyPrivacyBridge(options = {}) {
   }
 
   /**
-   * @returns {{ id: string; startedAt: number; lastActivityAt: number; sourceProperty?: string }}
+   * @returns {{ id: string; startedAt: number; lastActivityAt: number; activeDurationMs?: number; sourceProperty?: string }}
    */
   function ensureSession() {
     const now = nowFn();
@@ -297,11 +337,17 @@ export function createAgencyPrivacyBridge(options = {}) {
     const existing = readValidSession(session, now) ?? validMemory;
     const refSource = detectSourceProperty(doc?.referrer ?? '');
     if (existing) {
+      const priorActive =
+        typeof existing.activeDurationMs === 'number'
+          ? existing.activeDurationMs
+          : Math.max(0, existing.lastActivityAt - existing.startedAt);
       const updated = {
         ...existing,
         lastActivityAt: now,
+        activeDurationMs: priorActive + currentActiveMs(now),
         ...(refSource && !existing.sourceProperty ? { sourceProperty: refSource } : {})
       };
+      resetVisibleClock(now);
       memorySession = updated;
       try {
         session?.setItem(SESSION_KEY, JSON.stringify(updated));
@@ -310,10 +356,12 @@ export function createAgencyPrivacyBridge(options = {}) {
       }
       return updated;
     }
+    resetVisibleClock(now);
     const created = {
       id: randomId('s', nowFn),
       startedAt: now,
       lastActivityAt: now,
+      activeDurationMs: 0,
       ...(refSource ? { sourceProperty: refSource } : {})
     };
     memorySession = created;
@@ -644,12 +692,15 @@ export function createAgencyPrivacyBridge(options = {}) {
 
   function onVisibilityChange() {
     if (destroyed || !doc) return;
+    const now = nowFn();
     if (doc.visibilityState === 'hidden') {
-      hiddenAt = nowFn();
+      pauseVisibleClock(now);
+      hiddenAt = now;
       if (state.analyticsAllowed) flush(true);
       return;
     }
     if (doc.visibilityState === 'visible') {
+      resumeVisibleClock(now);
       if (state.analyticsAllowed && !pageViewSent) {
         pageViewSent = true;
         enqueuePageView();
@@ -657,7 +708,7 @@ export function createAgencyPrivacyBridge(options = {}) {
         pendingEvents = [];
         for (const item of buffered) enqueue(item);
       }
-      const elapsed = hiddenAt === null ? 0 : nowFn() - hiddenAt;
+      const elapsed = hiddenAt === null ? 0 : now - hiddenAt;
       hiddenAt = null;
       if (elapsed >= VISIBILITY_REFRESH_MS && !localBrowserBlocked) {
         startConsentRefresh();
@@ -665,23 +716,49 @@ export function createAgencyPrivacyBridge(options = {}) {
     }
   }
 
+  /**
+   * @param {any} event
+   */
+  function onPageShow(event) {
+    if (destroyed || !event?.persisted) return;
+    const now = nowFn();
+    sessionEndSent = false;
+    pageViewSent = false;
+    pageViewSessionId = null;
+    hiddenAt = null;
+    resumeVisibleClock(now);
+    const stored = localBrowserBlocked ? null : readConsent(local);
+    reconcile({ storedChoice: stored ? stored.analytics : null });
+    if (!localBrowserBlocked) {
+      startConsentRefresh();
+    }
+  }
+
   function onPageHide() {
     if (destroyed) return;
+    const now = nowFn();
+    pauseVisibleClock(now);
     initAbort?.abort();
     initAbort = null;
     pendingEvents = [];
     if (state.analyticsAllowed && pageViewSent && !sessionEndSent) {
-      const now = nowFn();
       const existing =
         readValidSession(session, now) ??
         (memorySession && now - memorySession.lastActivityAt < SESSION_TIMEOUT_MS ? memorySession : null);
       if (existing && pageViewSessionId === existing.id) {
         sessionEndSent = true;
+        const priorActive =
+          typeof existing.activeDurationMs === 'number'
+            ? existing.activeDurationMs
+            : Math.max(0, existing.lastActivityAt - existing.startedAt);
+        const totalActiveMs = priorActive + currentActiveMs(now);
         const duration = Math.min(
-          Math.max(0, Math.round((now - existing.startedAt) / 1000)),
+          Math.max(0, Math.round(totalActiveMs / 1000)),
           MAX_SESSION_DURATION_S
         );
         enqueue({ category: 'navigation', action: 'session_end', value: duration });
+        // Ensure clock stays paused while the page is unloaded or parked in BFCache.
+        pauseVisibleClock(now);
       }
       flush(true);
     }
@@ -756,6 +833,7 @@ export function createAgencyPrivacyBridge(options = {}) {
   }
 
   win?.addEventListener?.('storage', onStorage);
+  win?.addEventListener?.('pageshow', onPageShow);
   win?.addEventListener?.('pagehide', onPageHide);
   doc?.addEventListener?.('visibilitychange', onVisibilityChange);
   doc?.addEventListener?.('click', onClick, true);
@@ -785,6 +863,7 @@ export function createAgencyPrivacyBridge(options = {}) {
       pendingEvents = [];
       listeners.clear();
       win?.removeEventListener?.('storage', onStorage);
+      win?.removeEventListener?.('pageshow', onPageShow);
       win?.removeEventListener?.('pagehide', onPageHide);
       doc?.removeEventListener?.('visibilitychange', onVisibilityChange);
       doc?.removeEventListener?.('click', onClick, true);
