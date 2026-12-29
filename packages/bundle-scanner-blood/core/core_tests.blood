@@ -120,6 +120,21 @@ test "regex engine matches ECMAScript Unicode whitespace in \\s and excludes it 
     assert sm_u[cs..ce] == "café.js.map"
 }
 
+test "get_line_col reports UTF-16 code-unit columns for BMP and astral prefixes" {
+    let bmp_line = "const label = \"café\"; eval(\"1\")"
+    let eval_pos = bmp_line.find("eval")?
+    let lc_bmp = get_line_col(bmp_line, eval_pos)
+    assert lc_bmp.line == 1
+    assert lc_bmp.col == 23
+
+    let astral_line = "const icon = \"💡\"; eval(\"1\")"
+    let eval_pos2 = astral_line.find("eval")?
+    let lc_astral = get_line_col(astral_line, eval_pos2)
+    assert lc_astral.line == 1
+    // `const icon = "` (14) + `💡` (2 UTF-16 units) + `"; ` (3) = 19 -> 1-based col 20
+    assert lc_astral.col == 20
+}
+
 // ============================================================================
 // INVENTORY TESTS
 // ============================================================================

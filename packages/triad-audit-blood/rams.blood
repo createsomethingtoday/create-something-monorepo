@@ -162,6 +162,21 @@ pub fn scan_imports(
             }
             let names: Set<str> = Set.new()
             let cur = j
+            // Dynamic import: `import('pkg')` or `import('./local')`
+            if is_imp && cur < n && content.byte(cur) == '(' {
+                if find_quoted_string(content, cur + 1) is .Some((spec, end_pos)) {
+                    if spec.starts_with(".") {
+                        let resolved = resolve_relative_import(rel_file, spec)
+                        let base = strip_source_ext(resolved)
+                        let _ = names.insert("*")
+                        record_import(mut rel_imports, base, move names)
+                    } else if !spec.starts_with("/") && !spec.starts_with("$") {
+                        let _ = ext_packages.insert(package_name_from_spec(spec))
+                    }
+                    i = end_pos
+                    continue
+                }
+            }
             // Side-effect import: `import 'pkg'` or `import './local'`
             if is_imp && cur < n && (content.byte(cur) == '\'' || content.byte(cur) == '"') {
                 if find_quoted_string(content, cur) is .Some((spec, end_pos)) {
@@ -532,11 +547,11 @@ pub fn collect_rams_metrics(root_path: str, files: Vec<SourceFile>) -> RamsMetri
     }
 }
 
-test "Rams collector detects dead exports, unused deps, and empty files on MemFs" {
+test "Rams collector detects dead exports, unused deps, dynamic imports, and empty files on MemFs" {
     provide { std.sys.MemFs } {
         std.sys.Fs.make_dir_all("proj/src")?
-        std.sys.write_text("proj/package.json", "{\"name\":\"demo\",\"dependencies\":{\"used-pkg\":\"1.0.0\",\"dead-pkg\":\"1.0.0\"}}")?
-        std.sys.write_text("proj/src/index.ts", "import { liveFn } from './util.js';\nimport 'used-pkg';\nexport const x = liveFn();\n")?
+        std.sys.write_text("proj/package.json", "{\"name\":\"demo\",\"dependencies\":{\"used-pkg\":\"1.0.0\",\"dyn-pkg\":\"1.0.0\",\"dead-pkg\":\"1.0.0\"}}")?
+        std.sys.write_text("proj/src/index.ts", "import { liveFn } from './util.js';\nimport 'used-pkg';\nexport async function load() { return await import('dyn-pkg'); }\nexport const x = liveFn();\n")?
         std.sys.write_text("proj/src/util.ts", "export function liveFn() { return 1; }\nexport function unusedFn() { return 2; }\n")?
         std.sys.write_text("proj/src/empty.ts", "/* only a comment */\n// nothing here\n")?
 

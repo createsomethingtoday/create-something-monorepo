@@ -6,7 +6,7 @@ pub struct LineCol {
     pub col: u64,
 }
 
-/// Calculate 1-based line and column from a byte offset (parity with scanner/scan.ts).
+/// Calculate 1-based line and UTF-16 code-unit column from a byte offset (parity with scanner/scan.ts).
 pub fn get_line_col(text: str, index: u64) -> LineCol {
     if text.is_empty() {
         return LineCol { line: 1, col: 1 }
@@ -20,13 +20,22 @@ pub fn get_line_col(text: str, index: u64) -> LineCol {
             last_nl = .Some(i)
         }
     }
-    let col = match last_nl {
-        .Some(pos) => clamped - pos
-        .None => clamped + 1
+    let line_start: u64 = match last_nl {
+        .Some(pos) => pos + 1
+        .None => 0
+    }
+    let safe_end = text.floor_char_boundary(clamped)
+    let utf16_units: u64 = 0
+    let p = line_start
+    while p < safe_end {
+        let step = std.text.scalar_len(text.byte(p))
+        let cp = std.text.scalar_at(text, p)
+        utf16_units += if cp <= 0xFFFFu32 { 1 } else { 2 }
+        p += if step == 0 { 1 } else { step }
     }
     LineCol {
         line: newlines + 1,
-        col: col,
+        col: utf16_units + 1,
     }
 }
 

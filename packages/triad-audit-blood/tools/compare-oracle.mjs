@@ -141,7 +141,7 @@ try {
 		path.join(dirtyDir, 'package.json'),
 		JSON.stringify({
 			name: 'dirty-repo',
-			dependencies: { 'used-dep': '1.0.0', 'unused-dep': '2.0.0' },
+			dependencies: { 'used-dep': '1.0.0', 'dyn-used-dep': '1.0.0', 'unused-dep': '2.0.0' },
 			devDependencies: { typescript: '5.0.0', 'unused-dev-tool': '1.0.0' },
 		}),
 	);
@@ -167,7 +167,7 @@ try {
 
 	fs.writeFileSync(
 		path.join(dirtyDir, 'src', 'index.ts'),
-		`import { cycleA } from './cycleA.js';\nimport 'used-dep';\nexport const start = () => cycleA();\n`,
+		`import { cycleA } from './cycleA.js';\nimport 'used-dep';\nexport const loadDyn = async () => await import('dyn-used-dep');\nexport const start = () => cycleA();\n`,
 	);
 	fs.writeFileSync(
 		path.join(dirtyDir, 'src', 'cycleA.ts'),
@@ -211,6 +211,10 @@ try {
 	assert.ok(
 		!dirtyAudit.rams.unusedDependencies.some((d) => d.name === 'used-dep'),
 		'must not flag used-dep',
+	);
+	assert.ok(
+		!dirtyAudit.rams.unusedDependencies.some((d) => d.name === 'dyn-used-dep'),
+		'must not flag dynamically imported dyn-used-dep',
 	);
 	assert.ok(dirtyAudit.rams.emptyFiles.includes('src/empty.ts'), 'must detect empty.ts');
 	assert.ok(

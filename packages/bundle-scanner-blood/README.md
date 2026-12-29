@@ -15,7 +15,7 @@ This is the Phase 1 shadow/parity port of [`packages/bundle-scanner-core`](../bu
 | **WASM Build Time** | — | **2.13s** cold / **0.45s** cached |
 | **Workspace `blood check`** | — | **0.14s** cold / **0.01s** cached |
 | **Workspace `blood lint`** | — | **0 findings** (`0.01s`) |
-| **Workspace `blood test`** | 44 Vitest tests | **27 tests** passing (unit + 3 `std.Tape` property tests + 4 `MemFs`/`Clock.Fixed`/`Stdio.Capture` CLI tests + WASM export tests) |
+| **Workspace `blood test`** | 44 Vitest tests | **28 tests** passing (unit + 3 `std.Tape` property tests + 4 `MemFs`/`Clock.Fixed`/`Stdio.Capture` CLI tests + WASM export tests) |
 | **Differential Oracle (`compare-oracle.mjs`)** | Reference oracle | **27/27 checks passed, 0 differences** |
 | **Cold CLI Scan (51 files, ~95 KB JS, 18 rules / 36 matchers)** | — | **68.5 ms** (process start + JSON + scan + report) |
 | **Compile-time Capabilities** | Unbounded Node process | `core`: `[]`, `wasm`: `[]`, `cli`: `[.Fs, .Env, .Stdio, .Clock]` |
