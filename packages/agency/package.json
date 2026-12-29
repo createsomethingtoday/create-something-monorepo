@@ -90,7 +90,7 @@
     "smoke:handoff-scene-motion": "node ./test/handoff-scene-motion.browser.mjs",
     "test:workshop-tour": "node --import tsx --test test/waypoint-guide.test.ts",
     "smoke:image-entrances": "node ./scripts/verify-image-entrances.mjs",
-    "test:meta-marketing": "node --import tsx --test test/identity-session.test.ts test/meta-policy.test.ts test/meta-marketing-client.test.ts test/meta-marketing.test.ts test/marketing-attribution.test.ts test/marketing-attribution-report.test.mjs",
+    "test:meta-marketing": "node --import tsx --test test/identity-session.test.ts test/meta-policy.test.ts test/meta-marketing-client.test.ts test/meta-marketing.test.ts test/analytics-bridge.test.ts test/marketing-attribution.test.ts test/marketing-attribution-report.test.mjs",
     "astryx": "node node_modules/@astryxdesign/cli/clients/cli/bin/astryx.mjs",
     "npg:build": "node scripts/build-npg-chat.mjs",
     "npg:preview": "pnpm npg:build && node --import tsx test/npg-ui/serve.mjs",

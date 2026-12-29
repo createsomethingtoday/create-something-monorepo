@@ -51,8 +51,9 @@
 
     <p class="body-text">
       {#if property === 'agency'}
-        We collect information to provide our services and, if you choose, measure our campaigns.
-        First-party analytics and Meta marketing have separate privacy choices. We do not use data brokers.
+        We collect minimal information to provide our services, run cookieless first-party
+        analytics, and—only if you separately allow it—measure our Meta campaigns. First-party
+        analytics and Meta marketing have separate privacy choices. We do not use data brokers.
       {:else}
         We collect only what's necessary to provide our services. No tracking pixels. No advertising
         networks. No data brokers.
@@ -80,7 +81,12 @@
     </ul>
     <p class="body-text">
       {#if property === 'agency'}
-        First-party analytics stay separate from Meta marketing. Allowing analytics does not allow
+        We do <strong class="emphasis">not</strong> use cookies for first-party analytics, strip
+        URL query strings on ingestion, and do <strong class="emphasis">not</strong> track you
+        across sites. Outside regions that require prior storage consent (the EEA, UK, and
+        Switzerland), cookieless first-party analytics runs by default unless you opt out or send
+        Do Not Track / Global Privacy Control; in those regions, it stays off unless you opt in.
+        First-party analytics stay separate from Meta marketing—allowing analytics does not allow
         us to share your visits or inquiries with Meta.
       {:else}
         We do <strong class="emphasis">not</strong> use cookies for analytics. We do
@@ -274,8 +280,10 @@
     </p>
     {#if property === 'agency'}
       <p class="body-text">
-        On Agency, open Privacy choices to change Meta marketing independently of analytics.
-        Choosing Necessary only turns both off. If the marketing service is unavailable, it stays off.
+        On Agency, open Privacy choices to opt in or out of first-party analytics and manage Meta
+        marketing independently. Do Not Track and Global Privacy Control keep both off. Choosing
+        Necessary only turns both off and clears tab analytics session state. If the marketing
+        service is unavailable, it stays off.
       </p>
     {/if}
   </section>
@@ -317,8 +325,15 @@
     </ul>
 
     <p class="body-text">
-      We apply these protections to all users, regardless of jurisdiction. Privacy shouldn't depend
-      on where you live.
+      {#if property === 'agency'}
+        We apply access, export, deletion, opt-out, Do Not Track, Global Privacy Control, and
+        opt-in-only Meta marketing protections to all users, regardless of jurisdiction. In regions
+        that require prior storage consent (the EEA, UK, and Switzerland), cookieless first-party
+        analytics also stays off until you opt in.
+      {:else}
+        We apply these protections to all users, regardless of jurisdiction. Privacy shouldn't depend
+        on where you live.
+      {/if}
     </p>
   </section>
 

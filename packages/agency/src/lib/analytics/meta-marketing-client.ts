@@ -2,6 +2,7 @@ export interface MetaMarketingConsent {
   marketing: boolean;
   available: boolean;
   blocked: boolean;
+  analyticsOptInRequired: boolean;
 }
 
 interface MetaMarketingClientOptions {
@@ -11,7 +12,12 @@ interface MetaMarketingClientOptions {
   eventId?: () => string;
 }
 
-const unavailable = (): MetaMarketingConsent => ({ marketing: false, available: false, blocked: false });
+const unavailable = (): MetaMarketingConsent => ({
+  marketing: false,
+  available: false,
+  blocked: false,
+  analyticsOptInRequired: true
+});
 
 export function browserBlocksMetaMarketing(): boolean {
   if (typeof window === 'undefined' || typeof navigator === 'undefined') return true;
@@ -47,11 +53,17 @@ export function createMetaMarketingClient(options: MetaMarketingClientOptions) {
     if (!result || typeof result !== 'object' ||
       !('marketing' in result) || typeof result.marketing !== 'boolean' ||
       !('available' in result) || typeof result.available !== 'boolean' ||
-      !('blocked' in result) || typeof result.blocked !== 'boolean') {
+      !('blocked' in result) || typeof result.blocked !== 'boolean' ||
+      !('analyticsOptInRequired' in result) || typeof result.analyticsOptInRequired !== 'boolean') {
       throw new Error('We could not confirm your privacy choice. Please try again.');
     }
     const blocked = result.blocked || privacyBlocked();
-    return { marketing: result.marketing && result.available && !blocked, available: result.available, blocked };
+    return {
+      marketing: result.marketing && result.available && !blocked,
+      available: result.available,
+      blocked,
+      analyticsOptInRequired: result.analyticsOptInRequired
+    };
   }
 
   async function setConsent(marketing: boolean): Promise<MetaMarketingConsent> {

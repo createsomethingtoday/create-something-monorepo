@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createMetaMarketingClient } from '../src/lib/analytics/meta-marketing-client.ts';
 import { sanitizeMetaPageUrl } from '../src/lib/analytics/meta-policy.ts';
 
-const accepted = { marketing: true, available: true, blocked: false };
+const accepted = { marketing: true, available: true, blocked: false, analyticsOptInRequired: true };
 const denied = { ...accepted, marketing: false };
 const publicUrl = sanitizeMetaPageUrl;
 
@@ -79,16 +79,34 @@ test('withdrawal wins over a stale consent read', async () => {
 });
 
 test('failed or malformed consent responses fail closed without breaking analytics choices', async () => {
-  for (const response of [Response.json({ marketing: true }), new Response(null, { status: 503 })]) {
+  for (const response of [
+    Response.json({ marketing: true }),
+    Response.json({ marketing: true, available: true, blocked: false }),
+    new Response(null, { status: 503 })
+  ]) {
     const client = createMetaMarketingClient({
       sanitizePageUrl: publicUrl,
       privacyBlocked: () => false,
       fetch: async () => response
     });
+    assert.equal(client.state.analyticsOptInRequired, true);
     await assert.rejects(client.refresh(), /privacy choice/);
     assert.equal(client.state.marketing, false);
     assert.equal(client.state.available, false);
+    assert.equal(client.state.analyticsOptInRequired, true);
   }
+});
+
+test('preserves analyticsOptInRequired from server consent responses', async () => {
+  const client = createMetaMarketingClient({
+    sanitizePageUrl: publicUrl,
+    privacyBlocked: () => false,
+    fetch: async () => Response.json({ marketing: false, available: true, blocked: false, analyticsOptInRequired: false })
+  });
+  assert.equal(client.state.analyticsOptInRequired, true);
+  const next = await client.refresh();
+  assert.equal(next.analyticsOptInRequired, false);
+  assert.equal(client.state.analyticsOptInRequired, false);
 });
 
 test('a refresh cannot restore consent while withdrawal is pending', async () => {

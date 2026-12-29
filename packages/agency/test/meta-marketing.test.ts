@@ -52,7 +52,7 @@ test('marketing defaults off, requires its own explicit consent and can be withd
     assert.equal((await readMetaConsent(request(), f.env)).marketing, false);
     assert.equal((await readMetaConsent(request('GET', undefined, 'cs_consent=analytics-accepted'), f.env)).marketing, false);
     const reply = await metaConsentResponse(request('POST', { marketing: true }), f.env);
-    assert.deepEqual(await reply.json(), { marketing: true, available: true, blocked: false });
+    assert.deepEqual(await reply.json(), { marketing: true, available: true, blocked: false, analyticsOptInRequired: true });
     const cookie = reply.headers.get('set-cookie')!;
     assert.match(cookie, /HttpOnly/); assert.match(cookie, /SameSite=Strict/); assert.match(cookie, /Secure/);
     assert.equal((await readMetaConsent(request('GET', undefined, cookie), f.env)).marketing, true);
@@ -78,7 +78,7 @@ test('signed consent requires the same freshly verified account and never downgr
     assert.deepEqual(await f.db.prepare('SELECT account_subject, revoked_at FROM meta_marketing_consents').first(), { account_subject: 'account-one', revoked_at: null });
     assert.equal((await readMetaConsent(source, f.env, false, undefined, 'account-one')).marketing, true);
     const downgrade = await metaConsentResponse(request('POST', { marketing: true }, cookie), f.env);
-    assert.deepEqual(await downgrade.json(), { marketing: false, available: true, blocked: true });
+    assert.deepEqual(await downgrade.json(), { marketing: false, available: true, blocked: true, analyticsOptInRequired: true });
     assert.equal((await f.db.prepare('SELECT count(*) n FROM meta_marketing_consents').first<{ n: number }>())!.n, 1);
   } finally { await f.dispose(); }
 });
@@ -122,9 +122,9 @@ test('an invalid or unavailable account session cannot grant or use anonymous ma
     const cookie = await grant(f.env);
     const invalidSession = `${cookie}; cs_access_token=invalid-fixture`;
     const source = request('GET', undefined, invalidSession);
-    assert.deepEqual(await readMetaConsent(source, f.env), { marketing: false, available: true, blocked: true });
+    assert.deepEqual(await readMetaConsent(source, f.env), { marketing: false, available: true, blocked: true, analyticsOptInRequired: true });
     const response = await metaConsentResponse(request('POST', { marketing: true }, invalidSession), f.env);
-    assert.deepEqual(await response.json(), { marketing: false, available: true, blocked: true });
+    assert.deepEqual(await response.json(), { marketing: false, available: true, blocked: true, analyticsOptInRequired: true });
     assert.equal(response.headers.get('Set-Cookie'), null);
     assert.equal(await prepareMetaLead(source, f.env, { requestId: 'invalid-session-request', email: 'fixture@example.invalid' }), undefined);
     let sends = 0;
@@ -155,7 +155,7 @@ test('DNT, GPC, opt-out, missing configuration, and expired consent prevent deli
   try {
     for (const headers of [{ DNT: '1' }, { 'Sec-GPC': '1' }] as Record<string, string>[]) {
       const reply = await metaConsentResponse(request('POST', { marketing: true }, undefined, headers), f.env);
-      assert.deepEqual(await reply.json(), { marketing: false, available: true, blocked: true });
+      assert.deepEqual(await reply.json(), { marketing: false, available: true, blocked: true, analyticsOptInRequired: true });
     }
     assert.equal((await readMetaConsent(request(), f.env, true)).blocked, true);
     assert.equal((await readMetaConsent(request(), { ...f.env, META_CAPI_ACCESS_TOKEN: undefined })).available, false);
@@ -257,7 +257,35 @@ test('direct Meta measurement is available without Zaraz relay configuration', a
   try {
     assert.equal((await readMetaConsent(request(), f.env)).available, true);
     const choice = await metaConsentResponse(request('POST', { marketing: true }), f.env);
-    assert.deepEqual(await choice.json(), { marketing: true, available: true, blocked: false });
+    assert.deepEqual(await choice.json(), { marketing: true, available: true, blocked: false, analyticsOptInRequired: true });
+  } finally { await f.dispose(); }
+});
+
+test('analyticsOptInRequired enforces opt-in in EEA, UK, Switzerland, and unknown regions while allowing opt-out elsewhere', async () => {
+  const f = await fixture();
+  try {
+    for (const country of ['US', 'CA', 'JP', 'AU', 'BR']) {
+      const reply = await metaConsentResponse(request('GET', undefined, undefined, { 'CF-IPCountry': country }), f.env);
+      assert.match(reply.headers.get('vary') ?? '', /CF-IPCountry/);
+      assert.equal(reply.headers.get('cache-control'), 'no-store, private');
+      assert.deepEqual(await reply.json(), {
+        marketing: false,
+        available: true,
+        blocked: false,
+        analyticsOptInRequired: false
+      }, country);
+    }
+    for (const country of ['DE', 'FR', 'GB', 'NO', 'IS', 'LI', 'CH', 'XX', 'T1']) {
+      const reply = await metaConsentResponse(request('GET', undefined, undefined, { 'CF-IPCountry': country }), f.env);
+      assert.equal((await reply.json() as { analyticsOptInRequired: boolean }).analyticsOptInRequired, true, country);
+    }
+    // Missing header fails closed; Cloudflare cf.isEUCountry='1' also enforces opt-in.
+    const missing = await metaConsentResponse(request('GET'), f.env);
+    assert.equal((await missing.json() as { analyticsOptInRequired: boolean }).analyticsOptInRequired, true);
+    const euCfReq = request('GET', undefined, undefined, { 'CF-IPCountry': 'US' });
+    Object.defineProperty(euCfReq, 'cf', { value: { isEUCountry: '1' } });
+    const euCfReply = await metaConsentResponse(euCfReq, f.env);
+    assert.equal((await euCfReply.json() as { analyticsOptInRequired: boolean }).analyticsOptInRequired, true);
   } finally { await f.dispose(); }
 });
 

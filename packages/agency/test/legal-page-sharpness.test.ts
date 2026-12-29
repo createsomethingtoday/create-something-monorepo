@@ -34,7 +34,7 @@ test('preserves the Canon policy sources and Agency-specific legal boundary', ()
   assert.match(privacy, /PrivacyPolicyContent/);
   assert.match(privacy, /property="agency"/);
   assert.match(privacy, /domain="createsomething\.agency"/);
-  assert.match(privacy, /lastUpdated="November 5, 2026"/);
+  assert.match(privacy, /lastUpdated="December 29, 2026"/);
   assert.match(privacy, /First-party analytics and Meta marketing are separate choices\./);
 
   const terms = readRoute('terms');

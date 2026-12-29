@@ -154,21 +154,19 @@ export function clearConsentState(): void {
  * @returns true if analytics tracking is allowed
  */
 export function hasAnalyticsConsent(isAuthenticated: boolean): boolean {
-	// Anonymous users: analytics always allowed (no PII collected)
+	const state = getConsentState();
+
+	// Honor explicit opt-out for both anonymous and authenticated visitors.
+	if (state) {
+		return state.analytics;
+	}
+
+	// No explicit choice recorded — default to opted in (anonymous cookieless analytics)
 	if (!isAuthenticated) {
 		return true;
 	}
 
-	// Authenticated users: check consent state
-	const state = getConsentState();
-
-	// No explicit consent recorded - default to opted in
-	// (user can opt out via settings)
-	if (!state) {
-		return true;
-	}
-
-	return state.analytics;
+	return true;
 }
 
 /**
@@ -275,8 +273,8 @@ export async function updateAndSyncConsent(
 // =============================================================================
 
 /**
- * Check if Do Not Track is enabled in browser
- * DNT is always respected regardless of consent state
+ * Check if Do Not Track or Global Privacy Control is enabled in browser.
+ * DNT/GPC is always respected regardless of consent state.
  */
 export function isDNTEnabled(): boolean {
 	if (typeof window === 'undefined' || typeof navigator === 'undefined') {
@@ -285,7 +283,8 @@ export function isDNTEnabled(): boolean {
 
 	return (
 		navigator.doNotTrack === '1' ||
-		(window as unknown as { doNotTrack?: string }).doNotTrack === '1'
+		(window as unknown as { doNotTrack?: string }).doNotTrack === '1' ||
+		(navigator as Navigator & { globalPrivacyControl?: boolean }).globalPrivacyControl === true
 	);
 }
 
