@@ -35,6 +35,8 @@ const DECLARED_TRAFFIC_CLASSES = new Set([
   'automated',
   'test'
 ]);
+const FUNNEL_METADATA_KEYS = ['source', 'intent', 'lane', 'stage'];
+const FUNNEL_TOKEN_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 
 const PRIVATE_PATH_RE =
   /(?:^|\/)(?:admin|api|auth|login|logout|account|dashboard|profile|progress|preferences|billing|settings|oauth|callback|confirm|unsubscribe|check-in|reset|verify|token|share|workspace|customer|portal|room|join|manage|delivery|prospects|mcp-access)(?:\/|$)/i;
@@ -105,6 +107,21 @@ function stripUrlQuery(rawUrl) {
   }
 }
 
+/**
+ * Extract allowlisted funnel parameters from a booking CTA URL before stripping query strings.
+ * @param {URL | null} parsedUrl
+ * @returns {Record<string, string> | undefined}
+ */
+function readBookingFunnelMetadata(parsedUrl) {
+  if (!parsedUrl) return undefined;
+  /** @type {Record<string, string>} */
+  const meta = {};
+  for (const key of FUNNEL_METADATA_KEYS) {
+    const value = parsedUrl.searchParams.get(key)?.trim();
+    if (value && FUNNEL_TOKEN_RE.test(value)) meta[key] = value;
+  }
+  return Object.keys(meta).length > 0 ? meta : undefined;
+}
 /**
  * Extract an allowlisted ?traffic_class=... declaration before stripping query parameters.
  * @param {string} rawUrl
@@ -855,10 +872,12 @@ export function createAgencyPrivacyBridge(options = {}) {
       );
 
     if (isBookingCta) {
+      const funnelMetadata = readBookingFunnelMetadata(parsedHref);
       recordInteraction({
-        category: 'interaction',
+        category: 'conversion',
         action: 'booking_cta_click',
-        target: parsedHref ? stripUrlQuery(parsedHref.href) : targetEl.textContent?.trim()?.slice(0, 80)
+        target: parsedHref ? stripUrlQuery(parsedHref.href) : targetEl.textContent?.trim()?.slice(0, 80),
+        ...(funnelMetadata ? { metadata: funnelMetadata } : {})
       });
       return;
     }

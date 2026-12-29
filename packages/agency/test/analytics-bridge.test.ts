@@ -128,7 +128,9 @@ test('US fresh tab starts loading, buffers booking CTA click, creates sessionSto
     assert.equal(env.sessionStorage.getItem('cs_analytics_session'), null);
 
     // Click during loading window is buffered in memory (no storage yet).
-    env.fireDoc('click', makeClickTarget({ href: '/book?intent=mapping' }));
+    env.fireDoc('click', makeClickTarget({
+      href: '/book?source=technical-review&intent=technical-review&lane=workflow_infrastructure&secret=drop-me'
+    }));
     assert.equal(env.sessionStorage.getItem('cs_analytics_session'), null);
 
     resolveConsent(Response.json({
@@ -152,7 +154,14 @@ test('US fresh tab starts loading, buffers booking CTA click, creates sessionSto
       : eventBatches.flatMap((b) => b.events);
     assert.deepEqual(sent.map((e: { action: string }) => e.action), ['page_view', 'booking_cta_click']);
     assert.equal(sent[0].url, 'https://createsomething.agency/');
+    assert.equal(sent[1].category, 'conversion');
     assert.equal(sent[1].target, 'https://createsomething.agency/book');
+    assert.deepEqual(sent[1].metadata, {
+      source: 'technical-review',
+      intent: 'technical-review',
+      lane: 'workflow_infrastructure'
+    });
+    assert.doesNotMatch(JSON.stringify(sent), /drop-me/);
     assert.equal(sent[0].sessionId, storedSession.id);
     assert.equal(sent[1].sessionId, storedSession.id);
   } finally {
