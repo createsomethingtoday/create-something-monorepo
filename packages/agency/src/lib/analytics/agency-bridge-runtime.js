@@ -221,14 +221,15 @@ export function createAgencyPrivacyBridge(options = {}) {
   let hiddenAt = null;
   let destroyed = false;
 
-  const browserBlocked = isBrowserBlocked(win, nav);
-  const initialStored = browserBlocked ? null : readConsent(local);
+  const localBrowserBlocked = isBrowserBlocked(win, nav);
+  let serverBlocked = false;
+  const initialStored = localBrowserBlocked ? null : readConsent(local);
   const existingSession =
-    !browserBlocked && initialStored === null ? readValidSession(session, nowFn()) : null;
+    !localBrowserBlocked && initialStored === null ? readValidSession(session, nowFn()) : null;
 
   // Pages 2+ in an already-established non-opt-in tab skip blocking on GET /api/marketing/consent.
   const canStartImmediately =
-    browserBlocked || initialStored !== null || existingSession !== null;
+    localBrowserBlocked || initialStored !== null || existingSession !== null;
 
   /** @type {Readonly<CsPrivacyState>} */
   let state = Object.freeze({
@@ -236,7 +237,7 @@ export function createAgencyPrivacyBridge(options = {}) {
     analyticsAllowed: false,
     storedChoice: initialStored ? initialStored.analytics : null,
     optInRequired: existingSession ? false : true,
-    browserBlocked,
+    browserBlocked: localBrowserBlocked,
     needsChoice: false,
     marketingActive: false,
     preferencesUrl: PREFERENCES_URL
@@ -408,24 +409,25 @@ export function createAgencyPrivacyBridge(options = {}) {
    */
   function reconcile(patch, opts = {}) {
     const merged = { ...state, ...patch };
+    const effectiveBlocked = localBrowserBlocked || serverBlocked;
     const analyticsAllowed =
-      !merged.browserBlocked &&
+      !effectiveBlocked &&
       (merged.storedChoice === true ||
         (merged.storedChoice === null && merged.status === 'ready' && !merged.optInRequired));
     const needsChoice =
       merged.status === 'ready' &&
       merged.optInRequired &&
       merged.storedChoice === null &&
-      !merged.browserBlocked;
+      !effectiveBlocked;
 
     state = Object.freeze({
       status: merged.status,
       analyticsAllowed,
       storedChoice: merged.storedChoice,
       optInRequired: merged.optInRequired,
-      browserBlocked: merged.browserBlocked,
+      browserBlocked: effectiveBlocked,
       needsChoice,
-      marketingActive: merged.browserBlocked ? false : merged.marketingActive,
+      marketingActive: effectiveBlocked ? false : merged.marketingActive,
       preferencesUrl: PREFERENCES_URL
     });
 
@@ -433,8 +435,10 @@ export function createAgencyPrivacyBridge(options = {}) {
       queue.length = 0;
       pendingEvents = [];
       clearFlushTimer();
-      if (state.storedChoice === false || state.browserBlocked) {
+      if (state.storedChoice === false || effectiveBlocked) {
         clearSessionAndAttribution();
+        pageViewSent = false;
+        sessionEndSent = false;
       }
     } else if (!pageViewSent && (!doc || doc.visibilityState === 'visible')) {
       pageViewSent = true;
@@ -479,7 +483,7 @@ export function createAgencyPrivacyBridge(options = {}) {
   }
 
   function startConsentRefresh() {
-    if (destroyed || state.browserBlocked || !sendFetch) return;
+    if (destroyed || localBrowserBlocked || !sendFetch) return;
     const reqVersion = version;
     initAbort?.abort();
     const controller = typeof AbortController === 'function' ? new AbortController() : null;
@@ -488,6 +492,7 @@ export function createAgencyPrivacyBridge(options = {}) {
       .then((server) => {
         if (destroyed || reqVersion !== version) return;
         initAbort = null;
+        serverBlocked = server.blocked;
         reconcile({
           status: 'ready',
           optInRequired: server.analyticsOptInRequired,
@@ -573,6 +578,7 @@ export function createAgencyPrivacyBridge(options = {}) {
     try {
       const result = await write;
       if (!destroyed && reqVersion === version) {
+        serverBlocked = Boolean(result.blocked);
         reconcile({
           optInRequired: result.analyticsOptInRequired,
           marketingActive: Boolean(result.marketing)
@@ -624,7 +630,7 @@ export function createAgencyPrivacyBridge(options = {}) {
       }
       const elapsed = hiddenAt === null ? 0 : nowFn() - hiddenAt;
       hiddenAt = null;
-      if (elapsed >= VISIBILITY_REFRESH_MS && !state.browserBlocked) {
+      if (elapsed >= VISIBILITY_REFRESH_MS && !localBrowserBlocked) {
         startConsentRefresh();
       }
     }
@@ -710,7 +716,7 @@ export function createAgencyPrivacyBridge(options = {}) {
 
   // Initial synchronous reconciliation + conditional edge jurisdiction check.
   reconcile({}, { silent: true });
-  if (!browserBlocked && !existingSession) {
+  if (!localBrowserBlocked && !existingSession) {
     startConsentRefresh();
   }
 

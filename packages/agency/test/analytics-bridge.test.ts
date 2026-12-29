@@ -489,6 +489,77 @@ test('default-on page opened in a background tab defers session creation and pag
   }
 });
 
+test('honors server-side account opt-out (blocked: true) even outside opt-in regions', async () => {
+  const posted: string[] = [];
+  const env = createEnv({ href: 'https://createsomething.agency/' });
+  const bridge = createAgencyPrivacyBridge({
+    ...env,
+    fetch: async (url) => {
+      if (url === '/api/marketing/consent') {
+        return Response.json({
+          marketing: false, available: true, blocked: true, analyticsOptInRequired: false
+        });
+      }
+      posted.push(String(url));
+      return Response.json({ success: true });
+    }
+  });
+  try {
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(bridge.getState().status, 'ready');
+    assert.equal(bridge.getState().browserBlocked, true);
+    assert.equal(bridge.getState().analyticsAllowed, false);
+    assert.equal(bridge.getState().needsChoice, false);
+    assert.equal(env.sessionStorage.getItem('cs_analytics_session'), null);
+    await bridge.setAnalytics(true);
+    assert.equal(bridge.getState().analyticsAllowed, false);
+    env.fireWin('pagehide');
+    await new Promise((r) => setTimeout(r, 10));
+    assert.deepEqual(posted, []);
+    assert.equal(env.beacons.length, 0);
+  } finally {
+    bridge.destroy();
+  }
+});
+
+test('opting out then opting back in resets pageViewSent so the replacement session records page_view before session_end', async () => {
+  const env = createEnv({ href: 'https://createsomething.agency/services' });
+  const bridge = createAgencyPrivacyBridge({
+    ...env,
+    fetch: async (url) => {
+      if (url === '/api/marketing/consent') {
+        return Response.json({
+          marketing: false, available: true, blocked: false, analyticsOptInRequired: false
+        });
+      }
+      return Response.json({ success: true });
+    }
+  });
+  try {
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(bridge.getState().analyticsAllowed, true);
+    const firstSession = JSON.parse(env.sessionStorage.getItem('cs_analytics_session')!).id;
+
+    // Opt out clears session and resets pageViewSent
+    await bridge.setAnalytics(false);
+    assert.equal(env.sessionStorage.getItem('cs_analytics_session'), null);
+
+    // Opt back in creates a fresh session and records page_view
+    await bridge.setAnalytics(true);
+    const secondSession = JSON.parse(env.sessionStorage.getItem('cs_analytics_session')!).id;
+    assert.notEqual(secondSession, firstSession);
+
+    env.fireWin('pagehide');
+    await new Promise((r) => setTimeout(r, 10));
+    const events = JSON.parse(env.beacons[0].payload).events;
+    assert.deepEqual(events.map((e: { action: string }) => e.action), ['page_view', 'session_end']);
+    assert.equal(events[0].sessionId, secondSession);
+    assert.equal(events[1].sessionId, secondSession);
+  } finally {
+    bridge.destroy();
+  }
+});
+
 test('Canon AnalyticsClient.setUserOptOut(false) does not persist explicit cs_consent', async () => {
   const source = readFileSync(
     new URL('../../canon/src/lib/analytics/client.ts', import.meta.url),
