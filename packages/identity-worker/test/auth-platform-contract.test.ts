@@ -27,6 +27,7 @@ test('identity worker publishes the AI-readable auth platform contract', async (
   assert.equal(body.endpoints.login, 'https://id.createsomething.space/v1/auth/login');
   assert.equal(body.endpoints.me, 'https://id.createsomething.space/v1/users/me');
   assert.deepEqual(body.jwt.algorithms, ['ES256']);
+  assert.equal(body.jwt.application_audiences.artifactsReview, 'artifacts-review');
   assert.ok(body.policy_dimensions.includes('email_domain'));
   assert.deepEqual(body.mcp.resources, ['auth://platform/contract', 'auth://platform/openapi']);
   assert.deepEqual(body.mcp.tools, ['auth_config_validate']);

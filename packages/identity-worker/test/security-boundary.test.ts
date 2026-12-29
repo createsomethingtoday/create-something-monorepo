@@ -62,3 +62,14 @@ test('OAuth authorization requires S256 and safe exact redirect URIs for every r
 	assert.equal(isOAuthRedirectUriAllowed('http://attacker.example/callback'), false);
 	assert.equal(isOAuthRedirectUriAllowed('https://chatgpt.com/callback#fragment'), false);
 });
+
+test('Artifacts reviewer sessions are scoped to the review application', () => {
+	const review = 'artifacts-review';
+	const token = { kind: 'identity_access_token', session_version: 2, email_verified: true, aud: [review] };
+	assert.equal(resolveIdentityLoginAudience(review, 'agency'), review);
+	assert.equal(isIdentityAccessSession(token, review), true);
+	assert.equal(isIdentityAccessSession(token, 'agency'), false);
+	assert.equal(isIdentityAccessSession(token, 'mcp-session'), false);
+	assert.equal(isIdentityAccessSession({ ...token, aud: ['agency'] }, review), false);
+	assert.equal(isIdentityAccessSession({ ...token, aud: [review, 'agency'] }, review), false);
+});
