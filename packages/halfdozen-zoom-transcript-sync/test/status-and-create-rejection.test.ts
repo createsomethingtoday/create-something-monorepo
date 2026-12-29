@@ -373,3 +373,147 @@ test('rejected creation cap stops infinite loops after 5 rejections', async () =
     f.close();
   }
 });
+
+test('Status fallback parses pretty-printed top-level JSON and rejects nested message or missing request_id', async (t) => {
+  const env = { NOTION_API_KEY: 'synthetic', NOTION_DATABASE_ID: 'synthetic', NOTION_WRITE_MODE: 'api' } as any;
+  const transport = notionTestExports.createNotionTransport(env);
+
+  // Pretty-printed valid Notion error succeeds on stripped resend.
+  const bodies: any[] = [];
+  t.mock.method(globalThis, 'fetch', async (_u: any, init: any) => {
+    bodies.push(JSON.parse(init.body));
+    if (bodies.length === 1) {
+      return new Response(
+        JSON.stringify({
+          object: 'error',
+          status: 400,
+          code: 'validation_error',
+          message: 'Status is not a property that exists.',
+          request_id: 'req-pretty-1',
+        }, null, 2),
+        { status: 400, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+    return Response.json({ id: 'page-pretty' });
+  });
+  await transport.createPage({ Status: { select: { name: 'Active' } }, Item: { title: [] } });
+  assert.equal(bodies.length, 2);
+  assert.ok(!('Status' in bodies[1].properties));
+
+  // Nested message or missing request_id / object:'error' must NOT resend Status.
+  const ambiguousPayloads = [
+    { object: 'error', status: 400, code: 'validation_error', message: 'outer', details: { message: 'Status is not a property that exists.' }, request_id: 'req-nested' },
+    { object: 'error', status: 400, code: 'validation_error', message: 'Status is not a property that exists.' },
+    { status: 400, code: 'validation_error', message: 'Status is not a property that exists.', request_id: 'req-no-object' },
+  ];
+  for (const payload of ambiguousPayloads) {
+    let sends = 0;
+    t.mock.method(globalThis, 'fetch', async () => {
+      sends++;
+      return Response.json(payload, { status: 400 });
+    });
+    await assert.rejects(transport.createPage({ Status: { select: { name: 'Active' } }, Item: { title: [] } }));
+    assert.equal(sends, 1, `Ambiguous 400 payload must not resend: ${JSON.stringify(payload)}`);
+  }
+});
+
+test('stale owner after lease handoff cannot append :rejected:400 receipt', async () => {
+  const f = await setupScenario('stale-owner-reject');
+  try {
+    f.setFetch(async (input, init) => {
+      const req = new Request(input, init);
+      if (req.method === 'POST' && new URL(req.url).pathname === '/v1/pages') {
+        const body = await req.clone().json() as any;
+        if (body.parent?.database_id) {
+          // Simulate a successor taking over the lease while createPage was in flight.
+          f.sql.prepare("UPDATE transcript_ingestion SET owner = 'successor-owner', expires_at = '2099-01-01T00:00:00.000Z'").run();
+          return Response.json(
+            { object: 'error', status: 400, code: 'validation_error', message: 'Source is not a property that exists.', request_id: 'req-stale-owner' },
+            { status: 400 },
+          );
+        }
+      }
+      return f.provider.handle(req);
+    });
+
+    await assert.rejects(f.deliver(), /Source is not a property that exists\./);
+    const journalRows = f.sql.prepare('SELECT operation_key FROM transcript_write_journal').all() as Array<{ operation_key: string }>;
+    assert.ok(!journalRows.some(r => r.operation_key.includes(':rejected:')), 'Stale owner must never append :rejected:400 after lease handoff');
+  } finally {
+    f.close();
+  }
+});
+
+for (const malformed of [':rejected:400:', ':rejected:400:bad id', ':rejected:reconciled:', ':rejected:reconciled:nothex', ':rejected:garbage'] as const) {
+  test(`malformed stored rejection receipt (${malformed}) fails closed without dispatching create`, async () => {
+    const f = await setupScenario(`malformed-${malformed.replace(/[^a-z0-9]/gi, '-')}`);
+    try {
+      const creationKey = `meeting-page:${f.c.canonicalMeetingKey}:${f.c.meetingDate}`;
+      const prefix = `meeting-create-v1:${JSON.stringify([creationKey, f.c.sourceUrl])}:nonce:`;
+      const oldNonce = '61fc951b-2dfd-4b0c-afe2-2aca4acd1c53';
+      f.sql.prepare('INSERT INTO transcript_write_journal VALUES (?, ?)').run(creationKey, '2026-12-28T20:00:24.535Z');
+      f.sql.prepare('INSERT INTO transcript_write_journal VALUES (?, ?)').run(prefix + oldNonce, '2026-12-28T20:00:24.874Z');
+      f.sql.prepare('INSERT INTO transcript_write_journal VALUES (?, ?)').run(`${prefix}${oldNonce}${malformed}`, '2026-12-29T19:30:00.000Z');
+
+      let createCalls = 0;
+      f.setFetch(async (input, init) => {
+        const req = new Request(input, init);
+        if (req.method === 'POST' && new URL(req.url).pathname === '/v1/pages') createCalls++;
+        return f.provider.handle(req);
+      });
+
+      await assert.rejects(f.deliver(true), /Uncertain Notion page creation requires reconciliation/);
+      assert.equal(createCalls, 0);
+    } finally {
+      f.close();
+    }
+  });
+}
+
+test('definitive 400 during managed body append on attempt 1 projects Needs Attention before early queue ack', async () => {
+  const f = await setupScenario('body-400-attempt1');
+  try {
+    f.setFetch(async (input, init) => {
+      const req = new Request(input, init);
+      if (req.method === 'PATCH' && /^\/v1\/blocks\/[^/]+\/children$/.test(new URL(req.url).pathname)) {
+        return Response.json(
+          { object: 'error', status: 400, code: 'validation_error', message: 'body failed validation', request_id: 'req-body-400' },
+          { status: 400 },
+        );
+      }
+      return f.provider.handle(req);
+    });
+
+    let acked = 0;
+    let retried = 0;
+    await worker.queue(
+      {
+        messages: [{
+          id: 'msg-body-400',
+          timestamp: new Date(),
+          attempts: 1,
+          body: f.payload,
+          ack() { acked++; },
+          retry() { retried++; },
+        }],
+      } as any,
+      f.env,
+    );
+
+    assert.equal(acked, 1);
+    assert.equal(retried, 0);
+    const ledger = await getLedgerByDedupKey(f.db, f.c.dedupKey);
+    assert.equal(ledger?.status, 'failed');
+    assert.match(ledger?.last_error ?? '', /body failed validation/);
+
+    const page = [...f.provider.pages.values()].find((p: any) => p.parent?.database_id);
+    assert.ok(page, 'Managed page should exist');
+    assert.equal(page.properties['Transcript Status'].select?.name, 'Needs Attention');
+    assert.match(
+      (page.properties['Transcript Status Reason']?.rich_text ?? []).map((x: any) => x.text?.content ?? '').join(''),
+      /Review the sync failure ledger/,
+    );
+  } finally {
+    f.close();
+  }
+});

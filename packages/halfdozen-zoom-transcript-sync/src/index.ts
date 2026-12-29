@@ -340,11 +340,12 @@ async function processTranscriptMessage(env: Env, payload: TranscriptQueueMessag
     return 'processed';
   } catch (error) {
     if (!(error instanceof InlineContinuation)) {
+      const isTerminal = terminal || Boolean(parseDefinitiveNotionValidationError(error));
       await lease.invalidateReady();
       try {
         if (gatePage) await invalidateNotionReadiness(env, gatePage, lease);
-        if (terminal && failedWork) await failNotionReadiness(env, failedWork.page, failedWork.token, lease);
-        else if (terminal) await failExistingWritingReadiness(env, current, gatePage, lease);
+        if (isTerminal && failedWork) await failNotionReadiness(env, failedWork.page, failedWork.token, lease);
+        else if (isTerminal) await failExistingWritingReadiness(env, current, gatePage, lease);
       } catch (projectionError) {
         // The queue/ledger retains the original failure independently of Notion.
         console.error('Transcript failure status could not be verified; inspect ledger and pending gate intent', projectionError);

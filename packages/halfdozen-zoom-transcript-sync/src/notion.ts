@@ -137,8 +137,7 @@ export async function syncTranscriptToNotion(
       const rejection = parseDefinitiveNotionValidationError(error);
       if (rejection) {
         try {
-          await journal.assertOwner();
-          await journal.reserve(`${prefix}${nonce}:rejected:400:${rejection.requestId}`);
+          await recordCreationRejection(env, journal, prefix + nonce, rejection.requestId);
         } catch (journalError) {
           console.error('Failed to record rejected Notion page creation receipt; leaving uncertain for reconciliation', journalError);
         }
@@ -190,6 +189,55 @@ function pristineText(block: BlockObject, type: string, text: string): boolean {
       && !item.href && Object.entries(item.annotations ?? {}).every(([key, value]) => key === 'color' ? value === 'default' : value === false));
 }
 const MAX_REJECTED_CREATIONS = 5;
+const REQUEST_ID_RE = /^[A-Za-z0-9._-]{1,128}$/;
+const RECONCILED_SHA_RE = /^[a-f0-9]{16,64}$/;
+
+function isValidCreationRejection(reason: string): boolean {
+  if (reason.startsWith('400:')) {
+    return REQUEST_ID_RE.test(reason.slice('400:'.length));
+  }
+  if (reason.startsWith('reconciled:')) {
+    return RECONCILED_SHA_RE.test(reason.slice('reconciled:'.length));
+  }
+  return false;
+}
+
+async function recordCreationRejection(env: Env, journal: WriteJournal, nonceKey: string, requestId: string): Promise<void> {
+  if (!REQUEST_ID_RE.test(requestId)) return;
+  const rejectionKey = `${nonceKey}:rejected:400:${requestId}`;
+  const fence = journal.projectionFence?.();
+  if (fence) {
+    const now = new Date().toISOString();
+    await env.DB.prepare(
+      `INSERT OR IGNORE INTO transcript_write_journal (operation_key, reserved_at)
+       SELECT ?, ?
+       WHERE EXISTS (
+         SELECT 1 FROM transcript_ingestion
+         WHERE meeting_key = ? AND selected_key = ? AND owner = ? AND expires_at > ?
+       )
+       AND EXISTS (
+         SELECT 1 FROM transcript_write_journal WHERE operation_key = ?
+       )
+       AND NOT EXISTS (
+         SELECT 1 FROM transcript_write_journal
+         WHERE operation_key >= ? AND operation_key < ?
+       )`,
+    ).bind(
+      rejectionKey,
+      now,
+      fence.key,
+      fence.selected,
+      fence.owner,
+      now,
+      nonceKey,
+      `${nonceKey}:page:`,
+      `${nonceKey}:page;`,
+    ).run();
+    return;
+  }
+  await journal.assertOwner();
+  await journal.reserve(rejectionKey);
+}
 
 interface CreationNonceRecord {
   nonce: string;
@@ -234,8 +282,13 @@ async function inspectCreationAttempts(env: Env, prefix: string): Promise<Creati
     }
     if (suffix.startsWith(':page:') && suffix.length > ':page:'.length) {
       record.bindings.push(suffix.slice(':page:'.length));
-    } else if (suffix.startsWith(':rejected:') && suffix.length > ':rejected:'.length) {
-      record.rejections.push(suffix.slice(':rejected:'.length));
+    } else if (suffix.startsWith(':rejected:')) {
+      const reason = suffix.slice(':rejected:'.length);
+      if (isValidCreationRejection(reason)) {
+        record.rejections.push(reason);
+      } else {
+        ambiguous = true;
+      }
     } else {
       ambiguous = true;
     }
@@ -447,12 +500,11 @@ export function parseDefinitiveNotionValidationError(error: unknown): { requestI
     const parsed = JSON.parse(error.payload) as Record<string, unknown>;
     const requestId = typeof parsed?.request_id === 'string' ? parsed.request_id.trim() : '';
     if (
-      parsed?.object === 'error'
-      && parsed?.status === 400
-      && parsed?.code === 'validation_error'
-      && requestId.length > 0
-      && requestId.length <= 128
-      && !/[\s\x00-\x1f]/.test(requestId)
+      isRecord(parsed)
+      && parsed.object === 'error'
+      && parsed.status === 400
+      && parsed.code === 'validation_error'
+      && REQUEST_ID_RE.test(requestId)
     ) {
       return { requestId };
     }
@@ -696,9 +748,15 @@ function safeJson(value: unknown): string {
   }
 }
 
-function extractUnknownPropertyName(message: string): string | null {
-  const match = message.match(/"message":"(.+?) is not a property that exists\."/);
-  return match?.[1] ?? null;
+function extractUnknownPropertyName(error: NotionApiError): string | null {
+  try {
+    const parsed = JSON.parse(error.payload) as Record<string, unknown>;
+    if (!isRecord(parsed) || typeof parsed.message !== 'string') return null;
+    const match = parsed.message.match(/^(.+?) is not a property that exists\.$/);
+    return match?.[1] ?? null;
+  } catch {
+    return null;
+  }
 }
 
 function omitProperty(properties: Record<string, unknown>, propertyName: string): Record<string, unknown> {
@@ -837,11 +895,12 @@ class DirectNotionTransport implements NotionTransport {
       try {
         return await this.request<T>(path, method, buildBody(nextProperties), false, correctionRejection);
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        const unknownProperty = extractUnknownPropertyName(message);
+        const unknownProperty = error instanceof NotionApiError ? extractUnknownPropertyName(error) : null;
+        const requiresDefinitiveEvidence = unknownProperty === 'Status';
         if (
           !(error instanceof NotionApiError && error.status === 400 && error.code === 'validation_error')
           || !unknownProperty
+          || (requiresDefinitiveEvidence && !parseDefinitiveNotionValidationError(error))
           || skippedProperties.has(unknownProperty)
           || !(unknownProperty in nextProperties)
           || !this.optionalPropertyFallbacks.has(unknownProperty)
