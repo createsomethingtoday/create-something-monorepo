@@ -129,3 +129,11 @@ test('domain comparison covers each condition with one bit per criterion', () =>
     }
   }
 });
+
+test('Linear API-key alternative keeps the OAuth endpoint and references only the environment', () => {
+  const { linear } = servers('.mcp.json');
+  assert.equal(linear.url, 'https://mcp.linear.app/mcp');
+  assert.deepEqual(servers('config/mcp-auth/linear.json'), {
+    linear: { ...linear, headers: { Authorization: 'Bearer ${LINEAR_API_KEY}' } }
+  });
+});
