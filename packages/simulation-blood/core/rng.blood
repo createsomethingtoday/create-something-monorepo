@@ -1,0 +1,121 @@
+namespace simulation
+
+/// Deterministic xorshift64 pseudo-random number generator.
+/// Same seed produces the exact same sequence across Rust and Blood.
+@derive(std.Copy, std.Eq, std.Show)
+pub struct Rng {
+    priv state: u64,
+}
+
+/// Create a new RNG with the given seed (zero falls back to 0xDEADBEEF).
+pub fn Rng.new(seed: u64) -> Rng {
+    let state: u64 = if seed == 0 { 0xDEADBEEF } else { seed }
+    Rng { state }
+}
+
+/// Create an RNG seeded from two values using wrapping 64-bit mixing.
+@overflow(wrap)
+pub fn Rng.seeded(seed: u64, modifier: u64) -> Rng {
+    let combined = seed * 0x517cc1b727220a95 + modifier
+    Rng.new(combined)
+}
+
+/// Return the next random u64 via xorshift64 (shifts 13, 7, 17).
+pub fn Rng.next_u64(mut r: Rng) -> u64 {
+    let x = r.state
+    x = x ^ (x << 13)
+    x = x ^ (x >> 7)
+    x = x ^ (x << 17)
+    r.state = x
+    x
+}
+
+/// Return the lower 32 bits of the next random u64.
+pub fn Rng.next_u32(mut r: Rng) -> u32 {
+    (r.next_u64() & 0xFFFFFFFF).to_u32()
+}
+
+/// Return a random float in [0.0, 1.0) using 53 bits of precision.
+pub fn Rng.next_f64(mut r: Rng) -> f64 {
+    (r.next_u64() >> 11).to_f64() / (1u64 << 53).to_f64()
+}
+
+/// Return a random integer in [0, max), or 0 when max == 0.
+pub fn Rng.next_range(mut r: Rng, max: u64) -> u64 {
+    if max == 0 { return 0 }
+    r.next_u64() % max
+}
+
+/// Return a random signed integer in [min, max), or min when max <= min.
+@overflow(wrap)
+pub fn Rng.next_range_i64(mut r: Rng, min: i64, max: i64) -> i64 {
+    if max <= min { return min }
+    let range = (max - min).cast_unsigned()
+    min + r.next_range(range).cast_signed()
+}
+
+/// Pick a random element from a slice.
+pub fn Rng.pick<T: std.Clone>(mut r: Rng, items: [T]) -> Option<T> {
+    if items.len() == 0 {
+        .None
+    } else {
+        let idx = r.next_range(items.len())
+        .Some(items[idx].clone())
+    }
+}
+
+/// Shuffle a vector in place using Fisher-Yates (descending i from len-1 to 1).
+pub fn Rng.shuffle<T>(mut r: Rng, mut items: Vec<T>) {
+    let len = items.len()
+    if len <= 1 { return }
+    let i = len - 1
+    while i >= 1 {
+        let j = r.next_range(i + 1)
+        items.swap(i, j)
+        i -= 1
+    }
+}
+
+/// Pick a random item weighted by positive u32 weights.
+pub fn Rng.weighted_pick<T: std.Clone>(mut r: Rng, items: [(T, u32)]) -> Option<T> {
+    if items.len() == 0 { return .None }
+
+    let total_weight: u32 = 0
+    for i in 0..items.len() {
+        total_weight += items[i].1
+    }
+    if total_weight == 0 { return .None }
+
+    let roll = r.next_range(total_weight.to_u64()).to_u32()
+    for i in 0..items.len() {
+        let weight = items[i].1
+        if roll < weight {
+            return .Some(items[i].0.clone())
+        }
+        roll -= weight
+    }
+
+    .Some(items[items.len() - 1].0.clone())
+}
+
+priv fn hex_nibble(v: u8) -> u8 {
+    if v < 10 { '0' + v } else { 'a' + (v - 10) }
+}
+
+/// Format a u32 as 8 lowercase hexadecimal digits.
+pub fn u32_to_hex(val: u32) -> str {
+    let b = std.bytes.Bytes.with_capacity(8)
+    let shift: u32 = 28
+    for _ in 0..8 {
+        let nib = ((val >> shift) & 15).to_u8()
+        b.push_byte(hex_nibble(nib))
+        if shift >= 4 { shift -= 4 }
+    }
+    b.to_str() ?? "00000000"
+}
+
+/// Generate a random prefixed ID formatted as "<prefix>-<8 lowercase hex digits>".
+pub fn Rng.random_id(mut r: Rng, prefix: str) -> str {
+    let hex = u32_to_hex(r.next_u32())
+    "$prefix-$hex"
+}

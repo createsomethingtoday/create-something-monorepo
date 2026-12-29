@@ -1,0 +1,77 @@
+namespace bundle_scanner_wasm
+
+priv const DEFAULT_WASM_TIMESTAMP: str = "1970-01-01T00:00:00Z"
+
+/// Copy UTF-8 bytes of `text` into `out` if it fits; always returns `text.len().to_i32()`.
+/// Callers can check `returned <= out_len` (written) vs `returned > out_len` (reallocate and retry).
+priv fn write_result(text: str, mut out: [u8]) -> i32 {
+    let n = text.len()
+    if n <= out.len {
+        for i in 0..n {
+            out[i] = text.byte(i)
+        }
+    }
+    n.to_i32()
+}
+
+/// Scan a JSON manifest (`{ files, sourceMaps?, includeSourceMapSummary?, createdAt?, nowNs? }`)
+/// and write the `ScanReport` JSON into `out`.
+/// Returns `>= 0` (output byte length), `-1` (invalid UTF-8), or `-2` (invalid JSON).
+@export("scan_manifest_json")
+pub fn scan_manifest_json(input: [u8], mut out: [u8]) -> i32 {
+    let text = std.text.from_utf8_slice(input) catch {
+        std.Malformed { .. } => return -1
+    }
+    let req = std.json.decode<bundle_scanner_core.ScanManifestRequest>(text) catch {
+        std.json.Bad { .. } => return -2
+    }
+    let report = bundle_scanner_core.scan_manifest_request(req, 0, DEFAULT_WASM_TIMESTAMP)
+    let encoded = std.json.encode(report)
+    write_result(encoded, mut out)
+}
+
+/// Score and sort a submission queue JSON payload.
+/// Returns `>= 0` (output byte length), `-1` (invalid UTF-8), or `-2` (invalid JSON).
+@export("priority_queue_json")
+pub fn priority_queue_json(input: [u8], mut out: [u8]) -> i32 {
+    let text = std.text.from_utf8_slice(input) catch {
+        std.Malformed { .. } => return -1
+    }
+    let encoded = bundle_scanner_core.run_priority_json(text) catch {
+        std.json.Bad { .. } => return -2
+    }
+    write_result(encoded, mut out)
+}
+
+/// Route single or batch submissions JSON payload.
+/// Returns `>= 0` (output byte length), `-1` (invalid UTF-8), or `-2` (invalid JSON).
+@export("route_submission_json")
+pub fn route_submission_json(input: [u8], mut out: [u8]) -> i32 {
+    let text = std.text.from_utf8_slice(input) catch {
+        std.Malformed { .. } => return -1
+    }
+    let encoded = bundle_scanner_core.run_route_json(text) catch {
+        std.json.Bad { .. } => return -2
+    }
+    write_result(encoded, mut out)
+}
+
+/// Run correlation analytics on recorded submissions JSON payload.
+/// Returns `>= 0` (output byte length), `-1` (invalid UTF-8), or `-2` (invalid JSON).
+@export("correlate_json")
+pub fn correlate_json(input: [u8], mut out: [u8]) -> i32 {
+    let text = std.text.from_utf8_slice(input) catch {
+        std.Malformed { .. } => return -1
+    }
+    let encoded = bundle_scanner_core.run_correlate_json(text, DEFAULT_WASM_TIMESTAMP) catch {
+        std.json.Bad { .. } => return -2
+    }
+    write_result(encoded, mut out)
+}
+
+/// Return the default ruleset JSON.
+@export("ruleset_json")
+pub fn ruleset_json(mut out: [u8]) -> i32 {
+    let encoded = std.json.encode(bundle_scanner_core.default_ruleset())
+    write_result(encoded, mut out)
+}

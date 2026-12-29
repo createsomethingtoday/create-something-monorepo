@@ -1,0 +1,390 @@
+namespace bundle_scanner_core
+
+@derive(std.Copy, std.Eq, std.Show)
+pub struct LineCol {
+    pub line: u64,
+    pub col: u64,
+}
+
+/// Calculate 1-based line and UTF-16 code-unit column from a byte offset (parity with scanner/scan.ts).
+pub fn get_line_col(text: str, index: u64) -> LineCol {
+    if text.is_empty() {
+        return LineCol { line: 1, col: 1 }
+    }
+    let clamped = if index > text.len() { text.len() } else { index }
+    let newlines: u64 = 0
+    let last_nl: Option<u64> = .None
+    for i in 0..clamped {
+        if text.byte(i) == '\n' {
+            newlines += 1
+            last_nl = .Some(i)
+        }
+    }
+    let line_start: u64 = match last_nl {
+        .Some(pos) => pos + 1
+        .None => 0
+    }
+    let safe_end = text.floor_char_boundary(clamped)
+    let utf16_units: u64 = 0
+    let p = line_start
+    while p < safe_end {
+        let step = std.text.scalar_len(text.byte(p))
+        let cp = std.text.scalar_at(text, p)
+        utf16_units += if cp <= 0xFFFFu32 { 1 } else { 2 }
+        p += if step == 0 { 1 } else { step }
+    }
+    LineCol {
+        line: newlines + 1,
+        col: utf16_units + 1,
+    }
+}
+
+/// Extract contextual lines around a match (default 3 lines before/after).
+pub fn get_contextual_snippet(
+    content: str,
+    match_index: u64,
+    match_length: u64,
+    context_lines: u64,
+) -> str {
+    if content.is_empty() {
+        return ""
+    }
+    let len = content.len()
+    let start = if match_index > len { len } else { match_index }
+    let end = if match_index + match_length > len { len } else { match_index + match_length }
+    let lines_before: u64 = 0
+    let lines_after: u64 = 0
+
+    while start > 0 && lines_before <= context_lines {
+        start -= 1
+        if content.byte(start) == '\n' {
+            lines_before += 1
+        }
+    }
+    if start < len && content.byte(start) == '\n' {
+        start += 1
+    }
+
+    while end < len && lines_after <= context_lines {
+        if content.byte(end) == '\n' {
+            lines_after += 1
+        }
+        end += 1
+    }
+
+    let safe_start = content.floor_char_boundary(start)
+    let safe_end = content.floor_char_boundary(end)
+    if safe_start > safe_end {
+        return ""
+    }
+    content[safe_start..safe_end].clone()
+}
+
+priv fn replace_first(text: str, needle: str, replacement: str) -> str {
+    if needle.is_empty() {
+        return text.clone()
+    }
+    let pos = text.find(needle) catch {
+        std.NotFound { .. } => return text.clone()
+    }
+    let before: view str = text[0..pos]
+    let after: view str = text[(pos + needle.len())..text.len()]
+    "$before$replacement$after"
+}
+
+priv fn char_offsets(s: str) -> Vec<u64> {
+    let offs: Vec<u64> = []
+    let i: u64 = 0
+    while i < s.len() {
+        offs.push(i)
+        let step = std.text.scalar_len(s.byte(i))
+        i += if step == 0 { 1 } else { step }
+    }
+    offs
+}
+
+priv fn redact_secret_token(token: str) -> str {
+    let offs = char_offsets(token)
+    if offs.len() <= 8 {
+        return token.clone()
+    }
+    let head_end = offs[4]
+    let tail_start = offs[offs.len() - 4]
+    let head: view str = token[0..head_end]
+    let tail: view str = token[tail_start..token.len()]
+    "${head}***${tail}"
+}
+
+priv fn truncate_token_50(token: str) -> str {
+    let offs = char_offsets(token)
+    if offs.len() <= 50 {
+        return token.clone()
+    }
+    token[0..offs[50]].clone()
+}
+
+priv fn get_line_at(content: str, index: u64) -> str {
+    let len = content.len()
+    let clamped = if index > len { len } else { index }
+    let line_start: u64 = 0
+    let i = clamped
+    while i > 0 {
+        i -= 1
+        if content.byte(i) == '\n' {
+            line_start = i + 1
+            break
+        }
+    }
+    let line_end = clamped
+    while line_end < len && content.byte(line_end) != '\n' {
+        line_end += 1
+    }
+    let s = content.floor_char_boundary(line_start)
+    let e = content.floor_char_boundary(line_end)
+    if s > e { "" } else { content[s..e].clone() }
+}
+
+priv struct CompiledOverride {
+    regex: Regex,
+    override_cfg: ConditionalOverride,
+}
+
+priv struct CompiledAllowlist {
+    raw: str,
+    regex: Option<Regex>,
+}
+
+priv struct CompiledMatcher {
+    regex: Regex,
+    matcher: RuleMatcher,
+    rule_id: str,
+    rule_category: str,
+    allowlist: Vec<CompiledAllowlist>,
+    overrides: Vec<CompiledOverride>,
+}
+
+/// Run the scanning engine against a file inventory (parity with scanner/scan.ts).
+/// Note: Always scans globally (advancing past each match) so matchers whose flag string
+/// omits `g` (e.g. `flags: "i"`) do not loop redundantly on the first match.
+pub fn run_scan(
+    inventory: Vec<FileEntry>,
+    ruleset: Ruleset,
+    config: ScanConfig,
+) -> Vec<Finding> {
+    let findings: Vec<Finding> = []
+
+    // Pre-compile all regex matchers, allowlist patterns, and conditional overrides.
+    let compiled: Vec<CompiledMatcher> = []
+    for rule in ruleset.rules {
+        for matcher in rule.matchers {
+            if matcher.matcher_type != .Regex {
+                continue
+            }
+            let .Some(pat) = matcher.pattern else { continue }
+            let flags = match matcher.flags {
+                .Some(f) => f.clone()
+                .None => "g"
+            }
+            let re = Regex.compile(pat, flags) catch { RegexError { .. } => continue }
+
+            let allowlist: Vec<CompiledAllowlist> = []
+            for ap in matcher.allowlist_patterns {
+                let are = (try Regex.compile(ap, "i")).ok()
+                allowlist.push(CompiledAllowlist {
+                    raw: ap.clone(),
+                    regex: move are,
+                })
+            }
+
+            let overrides: Vec<CompiledOverride> = []
+            for ov in matcher.conditional_overrides {
+                let oflags = match ov.flags {
+                    .Some(f) => f.clone()
+                    .None => "i"
+                }
+                let ore = Regex.compile(ov.pattern, oflags) catch { RegexError { .. } => continue }
+                overrides.push(CompiledOverride {
+                    regex: move ore,
+                    override_cfg: ov.clone(),
+                })
+            }
+
+            compiled.push(CompiledMatcher {
+                regex: move re,
+                matcher: matcher.clone(),
+                rule_id: rule.rule_id.clone(),
+                rule_category: rule.category.clone(),
+                allowlist: move allowlist,
+                overrides: move overrides,
+            })
+        }
+    }
+
+    let rule_match_counts: Map<str, u64> = Map.new()
+
+    for file in inventory {
+        if !file.is_text_candidate || file.is_ignored {
+            continue
+        }
+        let .Some(content) = file.content else { continue }
+        if content.is_empty() {
+            continue
+        }
+
+        let file_match_count: u64 = 0
+        let lower_path = std.text.ascii_lower_str(file.path)
+        let is_minified_or_generated =
+            file.tags.contains("MINIFIED_FILE") || file.tags.contains("GENERATED_BUNDLE")
+        let is_source_map = file.tags.contains("SOURCE_MAP") || lower_path.ends_with(".map")
+
+        for cm in compiled {
+            let cur_rule_count = rule_match_counts.lookup(cm.rule_id) ?? 0
+            if cur_rule_count >= config.limits.max_matches_per_rule {
+                continue
+            }
+            if file_match_count >= config.limits.max_matches_per_file {
+                break
+            }
+            if !matches_any_glob(file.path, cm.matcher.file_globs) {
+                continue
+            }
+
+            let pos: u64 = 0
+            let loop_count: u64 = 0
+
+            while pos <= content.len() {
+                let .Some(m) = cm.regex.find_from(content, pos) else { break }
+                loop_count += 1
+                if loop_count > 5000 {
+                    break
+                }
+                if file_match_count >= config.limits.max_matches_per_file {
+                    break
+                }
+                let live_rule_count = rule_match_counts.lookup(cm.rule_id) ?? 0
+                if live_rule_count >= config.limits.max_matches_per_rule {
+                    break
+                }
+
+                if m.end <= m.start {
+                    pos = m.end + 1
+                    continue
+                }
+                pos = m.end
+
+                let match_start = content.floor_char_boundary(m.start)
+                let match_end = content.floor_char_boundary(m.end)
+                if match_end <= match_start {
+                    continue
+                }
+                let match_text = content[match_start..match_end].clone()
+                let snippet = get_contextual_snippet(content, match_start, match_end - match_start, 3)
+
+                // Allowlist check
+                let is_allowed = for al in cm.allowlist {
+                    if match_text == al.raw {
+                        break true
+                    }
+                    if al.regex is .Some(are) && are.is_match(snippet) {
+                        break true
+                    }
+                } else {
+                    false
+                }
+                if is_allowed {
+                    continue
+                }
+
+                // Determine location type
+                let loc_type: LocationType = if is_source_map {
+                    .SourceMap
+                } else if lower_path.contains("test") || lower_path.contains("spec") {
+                    .Test
+                } else if lower_path.ends_with(".md") || lower_path.contains("readme") {
+                    .Doc
+                } else if file.ext == ".json" {
+                    .String
+                } else {
+                    .Code
+                }
+
+                let lc = get_line_col(content, match_start)
+                let line_text = get_line_at(content, match_start)
+                let trimmed_line = line_text.trim()
+                if trimmed_line.starts_with("//")
+                    || trimmed_line.starts_with("*")
+                    || trimmed_line.starts_with("/*") {
+                    loc_type = .Comment
+                }
+
+                // Determine confidence
+                let confidence: Confidence = cm.matcher.confidence ?? .Medium
+                let confidence_reason: Option<str> = .None
+
+                if is_minified_or_generated {
+                    confidence = .Low
+                    confidence_reason = .Some("Generated/Minified Code")
+                }
+
+                if loc_type == .Comment || loc_type == .Doc {
+                    confidence = .Low
+                    confidence_reason = .Some("Comment/Doc Match")
+                }
+
+                // Apply conditional overrides
+                let dyn_severity: Option<Severity> = .None
+                let dyn_bucket: Option<ReviewBucket> = .None
+                let dyn_disposition: Option<Disposition> = .None
+
+                for ov in cm.overrides {
+                    if ov.regex.is_match(snippet) {
+                        if ov.override_cfg.new_severity is .Some(s) {
+                            dyn_severity = .Some(s)
+                        }
+                        if ov.override_cfg.new_review_bucket is .Some(b) {
+                            dyn_bucket = .Some(b)
+                        }
+                        if ov.override_cfg.new_disposition is .Some(d) {
+                            dyn_disposition = .Some(d)
+                        }
+                        if ov.override_cfg.note is .Some(n) {
+                            confidence_reason = .Some(n.clone())
+                        }
+                        break
+                    }
+                }
+
+                // Redact sensitive tokens in SECURITY findings (> 8 chars)
+                let final_snippet = if cm.rule_category == "SECURITY" && char_offsets(match_text).len() > 8 {
+                    let masked = redact_secret_token(match_text)
+                    replace_first(snippet, match_text, masked)
+                } else {
+                    move snippet
+                }
+
+                let trigger = truncate_token_50(match_text)
+                findings.push(Finding {
+                    rule_id: cm.rule_id.clone(),
+                    matcher_id: cm.matcher.id.clone(),
+                    file_path: file.path.clone(),
+                    line: lc.line,
+                    col: lc.col,
+                    snippet: move final_snippet,
+                    trigger_token: move trigger,
+                    location_type: loc_type,
+                    confidence: confidence,
+                    confidence_reason: move confidence_reason,
+                    tags: file.tags.clone(),
+                    severity: dyn_severity,
+                    review_bucket: dyn_bucket,
+                    disposition: dyn_disposition,
+                })
+
+                file_match_count += 1
+                rule_match_counts.insert(cm.rule_id.clone(), live_rule_count + 1)
+            }
+        }
+    }
+
+    findings
+}

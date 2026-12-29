@@ -1,0 +1,936 @@
+namespace render_pipeline_core
+
+/// Height profile for a zone or room along a section cut (`HeightZone` parity).
+@derive(std.Eq, std.Show)
+pub struct HeightZone {
+    pub start: f64,
+    pub end: f64,
+    pub floor: f64,
+    pub ceiling: f64,
+    pub slope_to: Option<f64> = .None,
+    pub label: Option<str> = .None,
+}
+
+/// Opening visible in an architectural section (`SectionOpening` parity).
+@derive(std.Eq, std.Show)
+pub struct SectionOpening {
+    pub position: f64,
+    pub width: f64,
+    pub sill: f64,
+    pub head: f64,
+    pub opening_type: str,
+}
+
+/// Section cut definition (`SectionCut` parity).
+@derive(std.Show)
+pub struct SectionCut {
+    pub id: str,
+    pub start_x: f64,
+    pub start_y: f64,
+    pub end_x: f64,
+    pub end_y: f64,
+    pub looking_direction: str,
+    pub height_zones: Vec<HeightZone> = [],
+    pub openings: Vec<SectionOpening> = [],
+    pub ground_extension: Option<f64> = .None,
+    pub roof_overhang: Option<f64> = .None,
+}
+
+/// Complete section data for a building (`SectionData` parity).
+@derive(std.Show)
+pub struct SectionData {
+    pub name: str,
+    pub plan: FloorPlanData,
+    pub sections: Vec<SectionCut> = [],
+    pub default_ceiling_height: f64,
+    pub roof_thickness: Option<f64> = .None,
+    pub floor_thickness: Option<f64> = .None,
+}
+
+/// Render options for section SVG generation (`SectionRenderOptions` parity).
+@derive(std.Show)
+pub struct SectionRenderOptions {
+    pub canon: bool = false,
+    pub font_family: str = "Inter, system-ui, sans-serif",
+    pub scale: Option<f64> = .None,
+    pub show_dimensions: bool = true,
+    pub show_hatching: bool = false,
+}
+
+priv fn push_snum(mut out: std.bytes.Bytes, x: f64) {
+    push_js_number_bytes(mut out, x)
+}
+
+/// Check if a wall intersects a section cut line; returns normalized position `u` in `[0, 1]`.
+priv fn wall_intersects_section(
+    wall: Wall,
+    sx: f64,
+    sy: f64,
+    ex: f64,
+    ey: f64,
+) -> Option<f64> {
+    let denom = (wall.x1 - wall.x2) * (sy - ey) - (wall.y1 - wall.y2) * (sx - ex)
+    if std.f64.abs(denom) < 0.0001 { return .None }
+
+    let t = ((wall.x1 - sx) * (sy - ey) - (wall.y1 - sy) * (sx - ex)) / denom
+    let u = -((wall.x1 - wall.x2) * (wall.y1 - sy) - (wall.y1 - wall.y2) * (wall.x1 - sx)) / denom
+
+    if t >= 0.0 && t <= 1.0 && u >= 0.0 && u <= 1.0 {
+        return .Some(u)
+    }
+    .None
+}
+
+priv fn find_zone_ceiling(zones: Vec<HeightZone>, pos: f64, default_h: f64) -> f64 {
+    for z in zones {
+        if pos >= z.start && pos <= z.end {
+            return z.ceiling
+        }
+    }
+    default_h
+}
+
+/// Replace only the first `\n` with `' '` to match JavaScript `String.prototype.replace('\n', ' ')`.
+priv fn replace_first_newline(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    let replaced = false
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if !replaced && c == '\n' {
+            out.push_byte(' ')
+            replaced = true
+        } else {
+            out.push_byte(c)
+        }
+    }
+    out.to_str() ?? ""
+}
+
+/// Generate section SVG with exact byte-for-byte parity against `generateSectionSvg` in `src/section-svg.ts`.
+pub fn generate_section_svg(
+    section_data: SectionData,
+    section_id: str,
+    options: SectionRenderOptions,
+) -> str fails { RenderError } {
+    let font_family = if options.font_family.is_empty() {
+        "Inter, system-ui, sans-serif"
+    } else {
+        options.font_family.clone()
+    }
+    let scale = options.scale ?? 12.0
+
+    let found_idx: Option<u64> = .None
+    for i in 0..section_data.sections.len() {
+        if section_data.sections[i].id == section_id {
+            found_idx = .Some(i)
+            break
+        }
+    }
+    let .Some(sec_idx) = found_idx else {
+        fail render_err("Section $section_id not found")
+    }
+    let section = section_data.sections[sec_idx]
+
+    if section.height_zones.is_empty() {
+        fail render_err("Section $section_id has no heightZones")
+    }
+
+    let bg = if options.canon { "#000000" } else { "white" }
+    let fg = if options.canon { "#ffffff" } else { "black" }
+    let cut = if options.canon { "#ffffff" } else { "black" }
+    let beyond = if options.canon { "rgba(255,255,255,0.4)" } else { "rgba(0,0,0,0.3)" }
+    let ground = if options.canon { "#333333" } else { "#cccccc" }
+
+    let margin = 40.0
+    let ground_ext = section.ground_extension ?? 5.0
+    let roof_oh = section.roof_overhang ?? 3.0
+    let roof_thickness = section_data.roof_thickness ?? 1.0
+    let floor_thickness = section_data.floor_thickness ?? 0.5
+
+    let dx = section.end_x - section.start_x
+    let dy = section.end_y - section.start_y
+    let section_length = std.f64.sqrt(dx * dx + dy * dy)
+
+    let max_ceiling = section.height_zones[0].ceiling
+    for i in 1..section.height_zones.len() {
+        if section.height_zones[i].ceiling > max_ceiling {
+            max_ceiling = section.height_zones[i].ceiling
+        }
+    }
+    let max_height = max_ceiling + roof_thickness + 2.0
+
+    let svg_width = (section_length + ground_ext * 2.0 + roof_oh * 2.0) * scale + margin * 2.0
+    let svg_height = max_height * scale + margin * 2.0
+
+    let out = std.bytes.Bytes.with_capacity(4096)
+
+    // SVG header
+    out.push_str("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 ")
+    push_snum(mut out, svg_width)
+    out.push_byte(' ')
+    push_snum(mut out, svg_height)
+    out.push_str("\" width=\"")
+    push_snum(mut out, svg_width)
+    out.push_str("\" height=\"")
+    push_snum(mut out, svg_height)
+    out.push_str("\">\n")
+
+    // Background
+    out.push_str("<rect x=\"0\" y=\"0\" width=\"")
+    push_snum(mut out, svg_width)
+    out.push_str("\" height=\"")
+    push_snum(mut out, svg_height)
+    out.push_str("\" fill=\"")
+    out.push_str(bg)
+    out.push_str("\"/>\n")
+
+    // Ground line
+    let ty0 = svg_height - margin
+    out.push_str("<line x1=\"")
+    push_snum(mut out, margin)
+    out.push_str("\" y1=\"")
+    push_snum(mut out, ty0)
+    out.push_str("\" x2=\"")
+    push_snum(mut out, svg_width - margin)
+    out.push_str("\" y2=\"")
+    push_snum(mut out, ty0)
+    out.push_str("\" stroke=\"")
+    out.push_str(fg)
+    out.push_str("\" stroke-width=\"2\"/>\n")
+
+    // Ground fill (below grade)
+    if options.show_hatching {
+        out.push_str("<rect x=\"")
+        push_snum(mut out, margin)
+        out.push_str("\" y=\"")
+        push_snum(mut out, ty0)
+        out.push_str("\" width=\"")
+        push_snum(mut out, svg_width - margin * 2.0)
+        out.push_str("\" height=\"")
+        push_snum(mut out, margin)
+        out.push_str("\" fill=\"")
+        out.push_str(ground)
+        out.push_str("\"/>\n")
+    }
+
+    // Floor slab
+    let tx0 = margin + (ground_ext + roof_oh) * scale
+    out.push_str("<rect x=\"")
+    push_snum(mut out, tx0)
+    out.push_str("\" y=\"")
+    push_snum(mut out, ty0)
+    out.push_str("\" width=\"")
+    push_snum(mut out, section_length * scale)
+    out.push_str("\" height=\"")
+    push_snum(mut out, floor_thickness * scale)
+    out.push_str("\" fill=\"")
+    out.push_str(cut)
+    out.push_str("\" stroke=\"")
+    out.push_str(fg)
+    out.push_str("\" stroke-width=\"1\"/>\n")
+
+    // Height zones (ceiling profiles)
+    let nz = section.height_zones.len()
+    for i in 0..nz {
+        let zone = section.height_zones[i]
+        let x1 = margin + (ground_ext + roof_oh + zone.start) * scale
+        let x2 = margin + (ground_ext + roof_oh + zone.end) * scale
+        let ceiling_y = svg_height - margin - zone.ceiling * scale
+
+        // Ceiling line
+        out.push_str("<line x1=\"")
+        push_snum(mut out, x1)
+        out.push_str("\" y1=\"")
+        push_snum(mut out, ceiling_y)
+        out.push_str("\" x2=\"")
+        push_snum(mut out, x2)
+        out.push_str("\" y2=\"")
+        push_snum(mut out, ceiling_y)
+        out.push_str("\" stroke=\"")
+        out.push_str(fg)
+        out.push_str("\" stroke-width=\"2\"/>\n")
+
+        // Roof slab above ceiling
+        let roof_y = svg_height - margin - (zone.ceiling + roof_thickness) * scale
+        out.push_str("<rect x=\"")
+        push_snum(mut out, x1)
+        out.push_str("\" y=\"")
+        push_snum(mut out, roof_y)
+        out.push_str("\" width=\"")
+        push_snum(mut out, (zone.end - zone.start) * scale)
+        out.push_str("\" height=\"")
+        push_snum(mut out, roof_thickness * scale)
+        out.push_str("\" fill=\"")
+        out.push_str(cut)
+        out.push_str("\" stroke=\"")
+        out.push_str(fg)
+        out.push_str("\" stroke-width=\"1\"/>\n")
+
+        // Connect to next zone if different height
+        if i + 1 < nz {
+            let next_zone = section.height_zones[i + 1]
+            if std.f64.abs(next_zone.ceiling - zone.ceiling) > 0.1 {
+                if zone.slope_to is .Some(st) {
+                    let nx = margin + (ground_ext + roof_oh + next_zone.start) * scale
+                    let sy_to = svg_height - margin - st * scale
+                    out.push_str("<line x1=\"")
+                    push_snum(mut out, x2)
+                    out.push_str("\" y1=\"")
+                    push_snum(mut out, ceiling_y)
+                    out.push_str("\" x2=\"")
+                    push_snum(mut out, nx)
+                    out.push_str("\" y2=\"")
+                    push_snum(mut out, sy_to)
+                    out.push_str("\" stroke=\"")
+                    out.push_str(fg)
+                    out.push_str("\" stroke-width=\"2\"/>\n")
+                } else {
+                    let ny = svg_height - margin - next_zone.ceiling * scale
+                    out.push_str("<line x1=\"")
+                    push_snum(mut out, x2)
+                    out.push_str("\" y1=\"")
+                    push_snum(mut out, ceiling_y)
+                    out.push_str("\" x2=\"")
+                    push_snum(mut out, x2)
+                    out.push_str("\" y2=\"")
+                    push_snum(mut out, ny)
+                    out.push_str("\" stroke=\"")
+                    out.push_str(fg)
+                    out.push_str("\" stroke-width=\"2\"/>\n")
+                }
+            }
+        }
+
+        // Zone label
+        if options.show_dimensions && zone.label is .Some(lbl) && !lbl.is_empty() {
+            let label_x = (x1 + x2) / 2.0
+            let label_y = svg_height - margin - (zone.ceiling / 2.0) * scale
+            out.push_str("<text x=\"")
+            push_snum(mut out, label_x)
+            out.push_str("\" y=\"")
+            push_snum(mut out, label_y)
+            out.push_str("\" font-family=\"")
+            out.push_str(font_family)
+            out.push_str("\" font-size=\"8\" fill=\"")
+            out.push_str(fg)
+            out.push_str("\" text-anchor=\"middle\" dominant-baseline=\"middle\">")
+            out.push_str(lbl)
+            out.push_str("</text>\n")
+        }
+
+        // Height dimension
+        if options.show_dimensions {
+            let dim_x = x1 + 10.0
+            let mid_y = svg_height - margin - (zone.ceiling / 2.0) * scale
+            out.push_str("<line x1=\"")
+            push_snum(mut out, dim_x)
+            out.push_str("\" y1=\"")
+            push_snum(mut out, ty0)
+            out.push_str("\" x2=\"")
+            push_snum(mut out, dim_x)
+            out.push_str("\" y2=\"")
+            push_snum(mut out, ceiling_y)
+            out.push_str("\" stroke=\"")
+            out.push_str(fg)
+            out.push_str("\" stroke-width=\"0.5\" stroke-dasharray=\"2 2\"/>\n")
+
+            out.push_str("<text x=\"")
+            push_snum(mut out, dim_x + 5.0)
+            out.push_str("\" y=\"")
+            push_snum(mut out, mid_y)
+            out.push_str("\" font-family=\"")
+            out.push_str(font_family)
+            out.push_str("\" font-size=\"6\" fill=\"")
+            out.push_str(fg)
+            out.push_str("\" dominant-baseline=\"middle\">")
+            push_snum(mut out, zone.ceiling)
+            out.push_str("'</text>\n")
+        }
+    }
+
+    // End walls (left and right building edges)
+    let first_ceil = section.height_zones[0].ceiling
+    let last_ceil = section.height_zones[nz - 1].ceiling
+    let tx_end = margin + (ground_ext + roof_oh + section_length) * scale
+
+    out.push_str("<line x1=\"")
+    push_snum(mut out, tx0)
+    out.push_str("\" y1=\"")
+    push_snum(mut out, ty0)
+    out.push_str("\" x2=\"")
+    push_snum(mut out, tx0)
+    out.push_str("\" y2=\"")
+    push_snum(mut out, svg_height - margin - first_ceil * scale)
+    out.push_str("\" stroke=\"")
+    out.push_str(fg)
+    out.push_str("\" stroke-width=\"2.5\"/>\n")
+
+    out.push_str("<line x1=\"")
+    push_snum(mut out, tx_end)
+    out.push_str("\" y1=\"")
+    push_snum(mut out, ty0)
+    out.push_str("\" x2=\"")
+    push_snum(mut out, tx_end)
+    out.push_str("\" y2=\"")
+    push_snum(mut out, svg_height - margin - last_ceil * scale)
+    out.push_str("\" stroke=\"")
+    out.push_str(fg)
+    out.push_str("\" stroke-width=\"2.5\"/>\n")
+
+    // Roof overhangs
+    let left_oh_x = margin + (ground_ext + roof_oh - roof_oh) * scale
+    let left_oh_y = svg_height - margin - (first_ceil + roof_thickness) * scale
+    out.push_str("<line x1=\"")
+    push_snum(mut out, left_oh_x)
+    out.push_str("\" y1=\"")
+    push_snum(mut out, left_oh_y)
+    out.push_str("\" x2=\"")
+    push_snum(mut out, tx0)
+    out.push_str("\" y2=\"")
+    push_snum(mut out, left_oh_y)
+    out.push_str("\" stroke=\"")
+    out.push_str(fg)
+    out.push_str("\" stroke-width=\"1\" stroke-dasharray=\"4 2\"/>\n")
+
+    let right_oh_x = margin + (ground_ext + roof_oh + section_length + roof_oh) * scale
+    let right_oh_y = svg_height - margin - (last_ceil + roof_thickness) * scale
+    out.push_str("<line x1=\"")
+    push_snum(mut out, tx_end)
+    out.push_str("\" y1=\"")
+    push_snum(mut out, right_oh_y)
+    out.push_str("\" x2=\"")
+    push_snum(mut out, right_oh_x)
+    out.push_str("\" y2=\"")
+    push_snum(mut out, right_oh_y)
+    out.push_str("\" stroke=\"")
+    out.push_str(fg)
+    out.push_str("\" stroke-width=\"1\" stroke-dasharray=\"4 2\"/>\n")
+
+    // Openings
+    for opening in section.openings {
+        let ox = margin + (ground_ext + roof_oh + opening.position) * scale
+        let half_w = (opening.width * scale) / 2.0
+        let sill_y = svg_height - margin - opening.sill * scale
+        let head_y = svg_height - margin - opening.head * scale
+
+        if opening.opening_type == "glass-wall" {
+            out.push_str("<line x1=\"")
+            push_snum(mut out, ox - half_w)
+            out.push_str("\" y1=\"")
+            push_snum(mut out, sill_y)
+            out.push_str("\" x2=\"")
+            push_snum(mut out, ox - half_w)
+            out.push_str("\" y2=\"")
+            push_snum(mut out, head_y)
+            out.push_str("\" stroke=\"")
+            out.push_str(fg)
+            out.push_str("\" stroke-width=\"0.5\"/>\n")
+
+            out.push_str("<line x1=\"")
+            push_snum(mut out, ox + half_w)
+            out.push_str("\" y1=\"")
+            push_snum(mut out, sill_y)
+            out.push_str("\" x2=\"")
+            push_snum(mut out, ox + half_w)
+            out.push_str("\" y2=\"")
+            push_snum(mut out, head_y)
+            out.push_str("\" stroke=\"")
+            out.push_str(fg)
+            out.push_str("\" stroke-width=\"0.5\"/>\n")
+        } else if opening.opening_type == "window" {
+            out.push_str("<rect x=\"")
+            push_snum(mut out, ox - half_w)
+            out.push_str("\" y=\"")
+            push_snum(mut out, head_y)
+            out.push_str("\" width=\"")
+            push_snum(mut out, opening.width * scale)
+            out.push_str("\" height=\"")
+            push_snum(mut out, (opening.head - opening.sill) * scale)
+            out.push_str("\" fill=\"none\" stroke=\"")
+            out.push_str(fg)
+            out.push_str("\" stroke-width=\"1\"/>\n")
+        } else {
+            out.push_str("<line x1=\"")
+            push_snum(mut out, ox - half_w)
+            out.push_str("\" y1=\"")
+            push_snum(mut out, sill_y)
+            out.push_str("\" x2=\"")
+            push_snum(mut out, ox - half_w)
+            out.push_str("\" y2=\"")
+            push_snum(mut out, head_y)
+            out.push_str("\" stroke=\"")
+            out.push_str(beyond)
+            out.push_str("\" stroke-width=\"0.5\"/>\n")
+
+            out.push_str("<line x1=\"")
+            push_snum(mut out, ox + half_w)
+            out.push_str("\" y1=\"")
+            push_snum(mut out, sill_y)
+            out.push_str("\" x2=\"")
+            push_snum(mut out, ox + half_w)
+            out.push_str("\" y2=\"")
+            push_snum(mut out, head_y)
+            out.push_str("\" stroke=\"")
+            out.push_str(beyond)
+            out.push_str("\" stroke-width=\"0.5\"/>\n")
+        }
+    }
+
+    // Walls intersecting section cut
+    for wall in section_data.plan.walls {
+        if wall_intersects_section(wall, section.start_x, section.start_y, section.end_x, section.end_y) is .Some(u) {
+            let pos = u * section_length
+            let h = find_zone_ceiling(section.height_zones, pos, section_data.default_ceiling_height)
+            let sw = if wall.exterior { "3" } else { "2" }
+            let wx = margin + (ground_ext + roof_oh + pos) * scale
+            out.push_str("<line x1=\"")
+            push_snum(mut out, wx)
+            out.push_str("\" y1=\"")
+            push_snum(mut out, ty0)
+            out.push_str("\" x2=\"")
+            push_snum(mut out, wx)
+            out.push_str("\" y2=\"")
+            push_snum(mut out, svg_height - margin - h * scale)
+            out.push_str("\" stroke=\"")
+            out.push_str(cut)
+            out.push_str("\" stroke-width=\"")
+            out.push_str(sw)
+            out.push_str("\"/>\n")
+        }
+    }
+
+    // Columns on or near section line
+    for col in section_data.plan.columns {
+        let dxs = col.x - section.start_x
+        let dys = col.y - section.start_y
+        let col_to_start = std.f64.sqrt(dxs * dxs + dys * dys)
+        let dxe = col.x - section.end_x
+        let dye = col.y - section.end_y
+        let col_to_end = std.f64.sqrt(dxe * dxe + dye * dye)
+
+        if std.f64.abs(col_to_start + col_to_end - section_length) < 1.0 {
+            let pos = col_to_start
+            let h = find_zone_ceiling(section.height_zones, pos, section_data.default_ceiling_height)
+            let cx = margin + (ground_ext + roof_oh + pos) * scale - 3.0
+            let cy = svg_height - margin - h * scale
+            out.push_str("<rect x=\"")
+            push_snum(mut out, cx)
+            out.push_str("\" y=\"")
+            push_snum(mut out, cy)
+            out.push_str("\" width=\"6\" height=\"")
+            push_snum(mut out, h * scale)
+            out.push_str("\" fill=\"")
+            out.push_str(fg)
+            out.push_str("\"/>\n")
+        }
+    }
+
+    // Section title
+    out.push_str("<text x=\"")
+    push_snum(mut out, margin)
+    out.push_str("\" y=\"")
+    push_snum(mut out, margin - 15.0)
+    out.push_str("\" font-family=\"")
+    out.push_str(font_family)
+    out.push_str("\" font-size=\"10\" font-weight=\"bold\" fill=\"")
+    out.push_str(fg)
+    out.push_str("\">SECTION ")
+    out.push_str(section.id)
+    out.push_str("</text>\n")
+
+    // Looking direction indicator
+    let looking_text = if section.looking_direction == "north" {
+        "Looking North ↑"
+    } else if section.looking_direction == "south" {
+        "Looking South ↓"
+    } else if section.looking_direction == "east" {
+        "Looking East →"
+    } else {
+        "Looking West ←"
+    }
+    out.push_str("<text x=\"")
+    push_snum(mut out, svg_width - margin)
+    out.push_str("\" y=\"")
+    push_snum(mut out, margin - 15.0)
+    out.push_str("\" font-family=\"")
+    out.push_str(font_family)
+    out.push_str("\" font-size=\"8\" fill=\"")
+    out.push_str(fg)
+    out.push_str("\" text-anchor=\"end\">")
+    out.push_str(looking_text)
+    out.push_str("</text>\n")
+
+    // Scale bar
+    if options.show_dimensions {
+        let scale_bar_y = svg_height - margin / 2.0
+        let scale_bar_len = 10.0 * scale
+        out.push_str("<line x1=\"")
+        push_snum(mut out, margin)
+        out.push_str("\" y1=\"")
+        push_snum(mut out, scale_bar_y)
+        out.push_str("\" x2=\"")
+        push_snum(mut out, margin + scale_bar_len)
+        out.push_str("\" y2=\"")
+        push_snum(mut out, scale_bar_y)
+        out.push_str("\" stroke=\"")
+        out.push_str(fg)
+        out.push_str("\" stroke-width=\"1\"/>\n")
+
+        out.push_str("<line x1=\"")
+        push_snum(mut out, margin)
+        out.push_str("\" y1=\"")
+        push_snum(mut out, scale_bar_y - 3.0)
+        out.push_str("\" x2=\"")
+        push_snum(mut out, margin)
+        out.push_str("\" y2=\"")
+        push_snum(mut out, scale_bar_y + 3.0)
+        out.push_str("\" stroke=\"")
+        out.push_str(fg)
+        out.push_str("\" stroke-width=\"1\"/>\n")
+
+        out.push_str("<line x1=\"")
+        push_snum(mut out, margin + scale_bar_len)
+        out.push_str("\" y1=\"")
+        push_snum(mut out, scale_bar_y - 3.0)
+        out.push_str("\" x2=\"")
+        push_snum(mut out, margin + scale_bar_len)
+        out.push_str("\" y2=\"")
+        push_snum(mut out, scale_bar_y + 3.0)
+        out.push_str("\" stroke=\"")
+        out.push_str(fg)
+        out.push_str("\" stroke-width=\"1\"/>\n")
+
+        out.push_str("<text x=\"")
+        push_snum(mut out, margin + scale_bar_len / 2.0)
+        out.push_str("\" y=\"")
+        push_snum(mut out, scale_bar_y - 5.0)
+        out.push_str("\" font-family=\"")
+        out.push_str(font_family)
+        out.push_str("\" font-size=\"6\" fill=\"")
+        out.push_str(fg)
+        out.push_str("\" text-anchor=\"middle\">10'</text>\n")
+    }
+
+    out.push_str("</svg>")
+    out.to_str() ?? ""
+}
+
+/// Generate room section SVG with exact byte-for-byte parity against `generateRoomSectionSvg`.
+pub fn generate_room_section_svg(
+    section_data: SectionData,
+    room_name: str,
+    options: SectionRenderOptions,
+) -> str fails { RenderError } {
+    let needle = to_ascii_lower(room_name)
+    let matched_name: Option<str> = .None
+    for room in section_data.plan.rooms {
+        if to_ascii_lower(room.name).contains(needle) {
+            matched_name = .Some(room.name.clone())
+            break
+        }
+    }
+    let .Some(found_room_name) = matched_name else {
+        fail render_err("Room $room_name not found")
+    }
+
+    let font_family = if options.font_family.is_empty() {
+        "Inter, system-ui, sans-serif"
+    } else {
+        options.font_family.clone()
+    }
+    let scale = options.scale ?? 15.0
+    let bg = if options.canon { "#000000" } else { "white" }
+    let fg = if options.canon { "#ffffff" } else { "black" }
+
+    let room_width = 15.0
+    let ceiling_height = section_data.default_ceiling_height
+    let margin = 30.0
+
+    let svg_width = room_width * scale + margin * 2.0
+    let svg_height = (ceiling_height + 2.0) * scale + margin * 2.0
+    let ty0 = svg_height - margin
+    let ty_ceil = svg_height - margin - ceiling_height * scale
+    let ty_mid = svg_height - margin - (ceiling_height / 2.0) * scale
+
+    let out = std.bytes.Bytes.with_capacity(1024)
+
+    out.push_str("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 ")
+    push_snum(mut out, svg_width)
+    out.push_byte(' ')
+    push_snum(mut out, svg_height)
+    out.push_str("\" width=\"")
+    push_snum(mut out, svg_width)
+    out.push_str("\" height=\"")
+    push_snum(mut out, svg_height)
+    out.push_str("\">\n")
+
+    out.push_str("<rect x=\"0\" y=\"0\" width=\"")
+    push_snum(mut out, svg_width)
+    out.push_str("\" height=\"")
+    push_snum(mut out, svg_height)
+    out.push_str("\" fill=\"")
+    out.push_str(bg)
+    out.push_str("\"/>\n")
+
+    // Floor
+    out.push_str("<line x1=\"")
+    push_snum(mut out, margin)
+    out.push_str("\" y1=\"")
+    push_snum(mut out, ty0)
+    out.push_str("\" x2=\"")
+    push_snum(mut out, svg_width - margin)
+    out.push_str("\" y2=\"")
+    push_snum(mut out, ty0)
+    out.push_str("\" stroke=\"")
+    out.push_str(fg)
+    out.push_str("\" stroke-width=\"2\"/>\n")
+
+    // Ceiling
+    out.push_str("<line x1=\"")
+    push_snum(mut out, margin)
+    out.push_str("\" y1=\"")
+    push_snum(mut out, ty_ceil)
+    out.push_str("\" x2=\"")
+    push_snum(mut out, svg_width - margin)
+    out.push_str("\" y2=\"")
+    push_snum(mut out, ty_ceil)
+    out.push_str("\" stroke=\"")
+    out.push_str(fg)
+    out.push_str("\" stroke-width=\"2\"/>\n")
+
+    // Walls
+    out.push_str("<line x1=\"")
+    push_snum(mut out, margin)
+    out.push_str("\" y1=\"")
+    push_snum(mut out, ty0)
+    out.push_str("\" x2=\"")
+    push_snum(mut out, margin)
+    out.push_str("\" y2=\"")
+    push_snum(mut out, ty_ceil)
+    out.push_str("\" stroke=\"")
+    out.push_str(fg)
+    out.push_str("\" stroke-width=\"2.5\"/>\n")
+
+    out.push_str("<line x1=\"")
+    push_snum(mut out, svg_width - margin)
+    out.push_str("\" y1=\"")
+    push_snum(mut out, ty0)
+    out.push_str("\" x2=\"")
+    push_snum(mut out, svg_width - margin)
+    out.push_str("\" y2=\"")
+    push_snum(mut out, ty_ceil)
+    out.push_str("\" stroke=\"")
+    out.push_str(fg)
+    out.push_str("\" stroke-width=\"2.5\"/>\n")
+
+    // Room label
+    out.push_str("<text x=\"")
+    push_snum(mut out, svg_width / 2.0)
+    out.push_str("\" y=\"")
+    push_snum(mut out, ty_mid)
+    out.push_str("\" font-family=\"")
+    out.push_str(font_family)
+    out.push_str("\" font-size=\"10\" fill=\"")
+    out.push_str(fg)
+    out.push_str("\" text-anchor=\"middle\" dominant-baseline=\"middle\">")
+    out.push_str(replace_first_newline(found_room_name))
+    out.push_str("</text>\n")
+
+    // Height dimension
+    out.push_str("<text x=\"")
+    push_snum(mut out, margin + 10.0)
+    out.push_str("\" y=\"")
+    push_snum(mut out, ty_mid)
+    out.push_str("\" font-family=\"")
+    out.push_str(font_family)
+    out.push_str("\" font-size=\"8\" fill=\"")
+    out.push_str(fg)
+    out.push_str("\" dominant-baseline=\"middle\">")
+    push_snum(mut out, ceiling_height)
+    out.push_str("'</text>\n")
+
+    out.push_str("</svg>")
+    out.to_str() ?? ""
+}
+
+priv fn sec_req_str(c: std.json.Cursor, key: str) -> str fails { RenderError } {
+    let field = c.field(key) catch {
+        std.json.Bad { .. } => fail render_err("section data missing or invalid string field '$key'")
+    }
+    field.as_str() catch {
+        std.json.Bad { .. } => fail render_err("section data missing or invalid string field '$key'")
+    }
+}
+
+priv fn sec_req_f64(c: std.json.Cursor, key: str) -> f64 fails { RenderError } {
+    let field = c.field(key) catch {
+        std.json.Bad { .. } => fail render_err("section data missing or invalid numeric field '$key'")
+    }
+    field.as_f64() catch {
+        std.json.Bad { .. } => fail render_err("section data missing or invalid numeric field '$key'")
+    }
+}
+
+priv fn parse_point_pair(c: std.json.Cursor, key: str) -> (f64, f64) fails { RenderError } {
+    let arr = c.field(key) catch {
+        std.json.Bad { .. } => fail render_err("section cut missing '$key'")
+    }
+    let cur = arr
+    let first = cur.next_elem() catch { std.json.Bad { .. } => fail render_err("invalid '$key'[0]") }
+    let second = cur.next_elem() catch { std.json.Bad { .. } => fail render_err("invalid '$key'[1]") }
+    let .Some(c0) = first else { fail render_err("'$key' must have 2 elements") }
+    let .Some(c1) = second else { fail render_err("'$key' must have 2 elements") }
+    let x = c0.as_f64() catch { std.json.Bad { .. } => fail render_err("invalid '$key'[0]") }
+    let y = c1.as_f64() catch { std.json.Bad { .. } => fail render_err("invalid '$key'[1]") }
+    (x, y)
+}
+
+/// Parse a `SectionData` JSON document from UTF-8 text.
+pub fn parse_section_data_json(text: str) -> SectionData fails { RenderError } {
+    let raw = std.bytes.of_str(text)
+    let cur = std.json.Cursor.new(raw.view_of())
+
+    let name = sec_req_str(cur, "name")?
+    let plan_cur = cur.field("plan") catch {
+        std.json.Bad { .. } => fail render_err("section data missing 'plan'")
+    }
+    let plan = parse_floor_plan_cursor(plan_cur)?
+    let default_ceiling_height = sec_req_f64(cur, "defaultCeilingHeight")?
+    let roof_thickness = cur.opt_f64("roofThickness") catch {
+        std.json.Bad { .. } => fail render_err("invalid 'roofThickness'")
+    }
+    let floor_thickness = cur.opt_f64("floorThickness") catch {
+        std.json.Bad { .. } => fail render_err("invalid 'floorThickness'")
+    }
+
+    let sections: Vec<SectionCut> = []
+    let secs_arr = cur.field("sections") catch {
+        std.json.Bad { .. } => fail render_err("section data missing 'sections'")
+    }
+    let sc = secs_arr
+    while (sc.next_elem() catch { std.json.Bad { .. } => fail render_err("invalid section item") }) is .Some(item) {
+        let id = sec_req_str(item, "id")?
+        let (sx, sy) = parse_point_pair(item, "start")?
+        let (ex, ey) = parse_point_pair(item, "end")?
+        let looking_direction = sec_req_str(item, "lookingDirection")?
+        let ground_extension = item.opt_f64("groundExtension") catch {
+            std.json.Bad { .. } => fail render_err("invalid 'groundExtension'")
+        }
+        let roof_overhang = item.opt_f64("roofOverhang") catch {
+            std.json.Bad { .. } => fail render_err("invalid 'roofOverhang'")
+        }
+
+        let height_zones: Vec<HeightZone> = []
+        let hz_arr = item.field("heightZones") catch {
+            std.json.Bad { .. } => fail render_err("section missing 'heightZones'")
+        }
+        let hzc = hz_arr
+        while (hzc.next_elem() catch { std.json.Bad { .. } => fail render_err("invalid heightZone") }) is .Some(zitem) {
+            let zstart = sec_req_f64(zitem, "start")?
+            let zend = sec_req_f64(zitem, "end")?
+            let zfloor = sec_req_f64(zitem, "floor")?
+            let zceil = sec_req_f64(zitem, "ceiling")?
+            let zslope = zitem.opt_f64("slopeTo") catch {
+                std.json.Bad { .. } => fail render_err("invalid 'slopeTo'")
+            }
+            let zlabel = zitem.opt_str("label") catch {
+                std.json.Bad { .. } => fail render_err("invalid heightZone 'label'")
+            }
+            height_zones.push(HeightZone {
+                start: zstart,
+                end: zend,
+                floor: zfloor,
+                ceiling: zceil,
+                slope_to: zslope,
+                label: move zlabel,
+            })
+        }
+
+        let openings: Vec<SectionOpening> = []
+        let op_opt = item.opt_field("openings") catch {
+            std.json.Bad { .. } => fail render_err("invalid 'openings'")
+        }
+        if op_opt is .Some(op_arr) {
+            let oc = op_arr
+            while (oc.next_elem() catch { std.json.Bad { .. } => fail render_err("invalid opening") }) is .Some(oitem) {
+                let pos = sec_req_f64(oitem, "position")?
+                let ow = sec_req_f64(oitem, "width")?
+                let sill = sec_req_f64(oitem, "sill")?
+                let head = sec_req_f64(oitem, "head")?
+                let otype = sec_req_str(oitem, "type")?
+                openings.push(SectionOpening {
+                    position: pos,
+                    width: ow,
+                    sill,
+                    head,
+                    opening_type: move otype,
+                })
+            }
+        }
+
+        sections.push(SectionCut {
+            id: move id,
+            start_x: sx,
+            start_y: sy,
+            end_x: ex,
+            end_y: ey,
+            looking_direction: move looking_direction,
+            height_zones: move height_zones,
+            openings: move openings,
+            ground_extension,
+            roof_overhang,
+        })
+    }
+
+    SectionData {
+        name: move name,
+        plan: move plan,
+        sections: move sections,
+        default_ceiling_height,
+        roof_thickness,
+        floor_thickness,
+    }
+}
+
+test "generate_section_svg and generate_room_section_svg produce expected SVG elements" {
+    let plan = threshold_dwelling_rev08_plan()
+    let data = SectionData {
+        name: "Test Sections",
+        plan: move plan,
+        sections: [
+            SectionCut {
+                id: "A-A",
+                start_x: 0.0,
+                start_y: 6.5,
+                end_x: 65.0,
+                end_y: 6.5,
+                looking_direction: "south",
+                ground_extension: .Some(5.0),
+                roof_overhang: .Some(8.0),
+                height_zones: [
+                    HeightZone { start: 0.0, end: 12.0, floor: 0.0, ceiling: 9.0, label: .Some("Pantry") },
+                    HeightZone { start: 12.0, end: 24.0, floor: 0.0, ceiling: 9.0, slope_to: .Some(10.0), label: .Some("Kitchen") },
+                    HeightZone { start: 24.0, end: 36.0, floor: 0.0, ceiling: 11.0, label: .Some("Dining") },
+                ],
+                openings: [
+                    SectionOpening { position: 20.0, width: 8.0, sill: 0.0, head: 9.0, opening_type: "glass-wall" },
+                    SectionOpening { position: 9.0, width: 3.0, sill: 0.0, head: 8.0, opening_type: "door" },
+                ],
+            },
+        ],
+        default_ceiling_height: 9.0,
+        roof_thickness: .Some(1.0),
+        floor_thickness: .Some(0.5),
+    }
+
+    let svg = generate_section_svg(data, "A-A", SectionRenderOptions {})?
+    assert svg.contains("SECTION A-A")
+    assert svg.contains("Looking South ↓")
+    assert svg.contains(">Pantry</text>")
+    assert svg.contains(">10'</text>")
+
+    let room_svg = generate_room_section_svg(data, "kitchen", SectionRenderOptions { canon: true })?
+    assert room_svg.contains("fill=\"#000000\"")
+    assert room_svg.contains(">Kitchen</text>")
+    assert room_svg.contains(">9'</text>")
+}

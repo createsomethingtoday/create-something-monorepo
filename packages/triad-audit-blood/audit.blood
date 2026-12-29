@@ -1,0 +1,275 @@
+namespace triad_audit
+
+/// Exact weighted overall score matching `packages/triad-audit/src/audit.ts`:
+/// `Math.round((dry * 0.3 + rams * 0.3 + heidegger * 0.4) * 10) / 10`.
+pub fn compute_overall_score(dry_score: f64, rams_score: f64, heidegger_score: f64) -> f64 {
+    round1((dry_score * 0.3) + (rams_score * 0.3) + (heidegger_score * 0.4))
+}
+
+/// Identify commendations using the exact rules from `packages/triad-audit/src/audit.ts`.
+pub fn identify_commendations(
+    dry: DryMetrics,
+    rams: RamsMetrics,
+    heidegger: HeideggerMetrics,
+) -> Vec<Commendation> {
+    let out: Vec<Commendation> = []
+
+    if dry.score >= 8.0 {
+        out.push(Commendation {
+            level: "dry",
+            component: "Codebase",
+            reason: "Minimal code duplication detected",
+        })
+    }
+    if dry.duplicate_constants.is_empty() {
+        out.push(Commendation {
+            level: "dry",
+            component: "Constants",
+            reason: "No duplicate constant definitions found",
+        })
+    }
+
+    if rams.dead_exports.is_empty() {
+        out.push(Commendation {
+            level: "rams",
+            component: "Exports",
+            reason: "All exports are imported somewhere",
+        })
+    }
+    if rams.unused_dependencies.is_empty() {
+        out.push(Commendation {
+            level: "rams",
+            component: "Dependencies",
+            reason: "No unused dependencies detected",
+        })
+    }
+    if rams.empty_files.is_empty() {
+        out.push(Commendation {
+            level: "rams",
+            component: "Files",
+            reason: "No empty files found",
+        })
+    }
+
+    if heidegger.circular_dependencies.is_empty() {
+        out.push(Commendation {
+            level: "heidegger",
+            component: "Architecture",
+            reason: "No circular dependencies detected",
+        })
+    }
+
+    let complete_count: u64 = 0
+    for p in heidegger.package_completeness {
+        if p.completeness >= 0.999 {
+            complete_count += 1
+        }
+    }
+    if complete_count > 0 {
+        out.push(Commendation {
+            level: "heidegger",
+            component: "Packages",
+            reason: "${complete_count} package(s) are fully complete",
+        })
+    }
+
+    if heidegger.orphaned_files.is_empty() {
+        out.push(Commendation {
+            level: "heidegger",
+            component: "File Structure",
+            reason: "All files are connected to the import graph",
+        })
+    }
+
+    out
+}
+
+priv fn accumulate_summary(
+    group: Vec<Violation>,
+    mut total: u64,
+    mut crit: u64,
+    mut high: u64,
+    mut med: u64,
+    mut low: u64,
+) {
+    for v in group {
+        total += 1
+        if v.severity == "critical" {
+            crit += 1
+        } else if v.severity == "high" {
+            high += 1
+        } else if v.severity == "medium" {
+            med += 1
+        } else {
+            low += 1
+        }
+    }
+}
+
+priv fn count_summary(
+    dry_v: Vec<Violation>,
+    rams_v: Vec<Violation>,
+    heid_v: Vec<Violation>,
+) -> AuditSummary {
+    let total: u64 = 0
+    let crit: u64 = 0
+    let high: u64 = 0
+    let med: u64 = 0
+    let low: u64 = 0
+
+    accumulate_summary(dry_v, mut total, mut crit, mut high, mut med, mut low)
+    accumulate_summary(rams_v, mut total, mut crit, mut high, mut med, mut low)
+    accumulate_summary(heid_v, mut total, mut crit, mut high, mut med, mut low)
+
+    AuditSummary {
+        total_violations: total,
+        critical_count: crit,
+        high_count: high,
+        medium_count: med,
+        low_count: low,
+    }
+}
+
+/// Run the full Subtractive Triad audit over `root_path`.
+pub fn run_audit(root_path: str) -> AuditResult
+    needs { std.sys.Fs, std.sys.Clock }
+    fails { WalkError } {
+    let resolved = std.sys.Fs.resolve(root_path) catch { std.sys.IoError { .. } => root_path.clone() }
+    let project = basename_of(resolved)
+    let timestamp = std.time.format_rfc3339(std.sys.Clock.wall())
+
+    let files = walk_source_files(root_path)?
+    let dry = collect_dry_metrics(files)
+    let rams = collect_rams_metrics(root_path, files)
+    let heidegger = collect_heidegger_metrics(root_path, files)
+
+    let overall = compute_overall_score(dry.score, rams.score, heidegger.score)
+    let commendations = identify_commendations(dry, rams, heidegger)
+    let summary = count_summary(dry.violations, rams.violations, heidegger.violations)
+
+    AuditResult {
+        timestamp: move timestamp,
+        project: move project,
+        path: move resolved,
+        scores: AuditScores {
+            dry: dry.score,
+            rams: rams.score,
+            heidegger: heidegger.score,
+            overall: overall,
+        },
+        dry: move dry,
+        rams: move rams,
+        heidegger: move heidegger,
+        commendations: move commendations,
+        summary: move summary,
+    }
+}
+
+/// Inspect a single file across DRY, Rams, and Heidegger heuristics (for MCP `triad_check_file`).
+pub fn check_single_file(file_path: str) -> SingleFileCheckResult
+    needs { std.sys.Fs }
+    fails { std.sys.IoError, std.Malformed } {
+    let info = std.sys.Fs.stat(file_path)?
+    if info.len > MAX_FILE_BYTES {
+        return SingleFileCheckResult {
+            file: file_path.clone(),
+            lines: 0,
+            exports_count: 0,
+            relative_imports: [],
+            is_empty: false,
+            score: 1.0,
+            violations: [Violation {
+                kind: "oversized_file",
+                severity: "high",
+                message: "File exceeds 1 MiB safety limit (${info.len} bytes)",
+                file: .Some(file_path.clone()),
+                suggestion: "Split generated or oversized asset out of source tree",
+            }],
+        }
+    }
+
+    let content = std.sys.Fs.read_text(file_path)?
+    let lines = count_lines(content)
+    let empty = is_empty_source(content)
+    let exps = extract_exports(content)
+    let rel_imports = extract_local_specifiers(content)
+    let violations: Vec<Violation> = []
+
+    if empty {
+        violations.push(Violation {
+            kind: "empty_file",
+            severity: "low",
+            message: "File is empty or contains only whitespace/comments",
+            file: .Some(file_path.clone()),
+            suggestion: "Remove empty file or add implementation",
+        })
+    }
+    if lines >= LARGE_FILE_THRESHOLD {
+        let sev = if lines >= VERY_LARGE_FILE_THRESHOLD { "high" } else { "medium" }
+        let sug = if lines >= VERY_LARGE_FILE_THRESHOLD {
+            "Consider splitting into multiple modules"
+        } else {
+            "Monitor for growth, consider refactoring"
+        }
+        violations.push(Violation {
+            kind: "large_file",
+            severity: move sev,
+            message: "File has ${lines} lines",
+            file: .Some(file_path.clone()),
+            suggestion: move sug,
+        })
+    }
+    if (file_path.ends_with(".ts") || file_path.ends_with(".tsx")) && lacks_jsdoc_documentation(content) {
+        violations.push(Violation {
+            kind: "missing_documentation",
+            severity: "low",
+            message: "Public exports lack JSDoc documentation",
+            file: .Some(file_path.clone()),
+            suggestion: "Add JSDoc comments to exported functions and types",
+        })
+    }
+
+    let penalty = violations.len().to_f64() * 1.5
+    let score = round1(std.f64.clamp(10.0 - penalty, 1.0, 10.0))
+
+    SingleFileCheckResult {
+        file: file_path.clone(),
+        lines: lines,
+        exports_count: exps.len(),
+        relative_imports: move rel_imports,
+        is_empty: empty,
+        score: score,
+        violations: move violations,
+    }
+}
+
+test "full audit runs deterministically on MemFs + Clock.Fixed with exact weighted score and commendations" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        std.sys.Fs.make_dir_all("clean/src")?
+        std.sys.Fs.make_dir_all("clean/tests")?
+        std.sys.write_text("clean/package.json", "{\"name\":\"clean\",\"dependencies\":{}}")?
+        std.sys.write_text("clean/README.md", "# Clean\n")?
+        std.sys.write_text("clean/src/index.ts", "import { add } from './math.js';\n/** Compute total. */\nexport function run() { return add(1, 2); }\n")?
+        std.sys.write_text("clean/src/math.ts", "/** Add two numbers. */\nexport function add(a: number, b: number) { return a + b; }\n")?
+
+        let res = run_audit("clean")?
+        assert res.timestamp == "1970-01-01T00:00:00Z"
+        assert res.scores.dry == 10.0
+        assert res.scores.rams == 10.0
+        assert res.scores.heidegger == 10.0
+        assert res.scores.overall == 10.0
+        assert res.summary.total_violations == 0
+        assert res.commendations.len() == 8
+    }
+}
+
+test "property: weighted overall score stays in [1.0, 10.0] and equals rounded 0.3/0.3/0.4 sum" (seed: u64, mut random: std.Tape) {
+    let _ = seed
+    let d = random.uint_span(10, 100).to_f64() / 10.0
+    let r = random.uint_span(10, 100).to_f64() / 10.0
+    let h = random.uint_span(10, 100).to_f64() / 10.0
+    let overall = compute_overall_score(d, r, h)
+    let expected = round1((d * 0.3) + (r * 0.3) + (h * 0.4))
+    assert std.f64.abs(overall - expected) < 0.0001
+    assert overall >= 1.0 && overall <= 10.0
+}

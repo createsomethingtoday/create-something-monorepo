@@ -1,0 +1,158 @@
+namespace bundle_scanner_core
+
+/// Attempt strict UTF-8 decoding (parity with `new TextDecoder('utf-8', { fatal: true })`,
+/// validating the full byte slice and stripping one leading UTF-8 BOM `EF BB BF`).
+pub fn decode_utf8_text(data: [u8]) -> Option<str> {
+    let decoded = (try std.text.from_utf8_slice(data)).ok()
+    match decoded {
+        .Some(text) => {
+            if text.len() >= 3
+                && text.byte(0) == 0xEFu8
+                && text.byte(1) == 0xBBu8
+                && text.byte(2) == 0xBFu8 {
+                .Some(text[3..text.len()].clone())
+            } else {
+                .Some(move text)
+            }
+        }
+        .None => .None
+    }
+}
+
+priv fn is_js_or_css_ext(ext: str) -> bool {
+    ext == ".js" || ext == ".css" || ext == ".mjs" || ext == ".cjs"
+}
+
+priv fn is_ecma_ws_scalar(cp: u32) -> bool {
+    cp == 0x09u32
+        || cp == 0x0Au32
+        || cp == 0x0Bu32
+        || cp == 0x0Cu32
+        || cp == 0x0Du32
+        || cp == 0x20u32
+        || cp == 0xA0u32
+        || cp == 0x1680u32
+        || (cp >= 0x2000u32 && cp <= 0x200Au32)
+        || cp == 0x2028u32
+        || cp == 0x2029u32
+        || cp == 0x202Fu32
+        || cp == 0x205Fu32
+        || cp == 0x3000u32
+        || cp == 0xFEFFu32
+}
+
+/// Detect if a file is minified based on line length and whitespace ratio heuristics
+/// (counted in UTF-16 code units with ECMAScript `\s` whitespace, matching JS `content.length`).
+pub fn is_likely_minified(content: str, ext: str) -> bool {
+    if !is_js_or_css_ext(ext) {
+        return false
+    }
+    let byte_len = content.len()
+    if byte_len == 0 {
+        return false
+    }
+
+    let utf16_len: u64 = 0
+    let newlines: u64 = 0
+    let whitespace: u64 = 0
+    let p: u64 = 0
+    while p < byte_len {
+        let step = std.text.scalar_len(content.byte(p))
+        let cp = std.text.scalar_at(content, p)
+        utf16_len += if cp <= 0xFFFFu32 { 1 } else { 2 }
+        if cp == 0x0Au32 {
+            newlines += 1
+            whitespace += 1
+        } else if is_ecma_ws_scalar(cp) {
+            whitespace += 1
+        }
+        p += if step == 0 { 1 } else { step }
+    }
+
+    let lines = newlines + 1
+    let avg_line_len = utf16_len.to_f64() / lines.to_f64()
+    if avg_line_len > 500.0 {
+        return true
+    }
+
+    let ws_ratio = whitespace.to_f64() / utf16_len.to_f64()
+    if ws_ratio < 0.05 && utf16_len > 1000 {
+        return true
+    }
+
+    false
+}
+
+/// Detect if a file is generated/bundled via path hints or bundler signatures.
+pub fn is_likely_generated(file_path: str, content: str, config: ScanConfig) -> bool {
+    let lower_path = std.text.ascii_lower_str(file_path)
+    for hint in config.vendor_heuristics.generated_file_name_hints {
+        let lower_hint = std.text.ascii_lower_str(hint)
+        if lower_path.contains(lower_hint) {
+            return true
+        }
+    }
+
+    content.contains("/*! For license information")
+        || content.contains("//# sourceMappingURL=")
+        || content.contains("/* eslint-disable */")
+        || content.contains("/*! regenerator-runtime")
+        || content.contains("/**\n * @license")
+}
+
+/// Build file inventory from extracted files (parity with scanner/inventory.ts).
+pub fn build_inventory(files: Vec<UnzippedFile>, config: ScanConfig) -> Vec<FileEntry> {
+    let inventory: Vec<FileEntry> = Vec.with_capacity(files.len())
+
+    for file in files {
+        let ext = get_extension(file.path)
+        let tags: Vec<str> = []
+
+        let is_hard_excluded = matches_any_glob(file.path, config.global_scan_config.hard_exclude_globs)
+        let is_text_ext = config.global_scan_config.text_extensions.contains(ext)
+        let is_inventory_only = config.global_scan_config.inventory_only_extensions.contains(ext)
+
+        let content: Option<str> = .None
+        let is_text_candidate = false
+
+        if is_text_ext && !is_hard_excluded {
+            if decode_utf8_text(file.data.view_of()) is .Some(decoded) {
+                is_text_candidate = true
+                if is_likely_minified(decoded, ext) {
+                    tags.push("MINIFIED_FILE")
+                }
+                if is_likely_generated(file.path, decoded, config) {
+                    tags.push("GENERATED_BUNDLE")
+                }
+                content = .Some(move decoded)
+            }
+        }
+
+        if matches_any_glob(file.path, config.vendor_heuristics.vendor_dir_globs) {
+            tags.push("VENDOR_CODE")
+        }
+
+        if ext == ".map" || file.path.ends_with(".js.map") || file.path.ends_with(".css.map") {
+            tags.push("SOURCE_MAP")
+        }
+
+        let lower_path = std.text.ascii_lower_str(file.path)
+        if lower_path.contains("test")
+            || lower_path.contains("spec")
+            || lower_path.contains("__tests__") {
+            tags.push("TEST_FILE")
+        }
+
+        inventory.push(FileEntry {
+            path: file.path.clone(),
+            size_bytes: file.data.len(),
+            ext: move ext,
+            is_text_candidate: is_text_candidate,
+            content: move content,
+            tags: move tags,
+            is_ignored: is_hard_excluded || is_inventory_only,
+        })
+    }
+
+    inventory
+}

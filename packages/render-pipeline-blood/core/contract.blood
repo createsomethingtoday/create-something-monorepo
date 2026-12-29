@@ -1,0 +1,900 @@
+namespace render_pipeline_core
+
+pub const MAX_SAFE_INTEGER_F64: f64 = 9007199254740991.0
+
+@derive(std.Copy, std.Eq, std.Show)
+pub struct Vec3 {
+    pub x: f64,
+    pub y: f64,
+    pub z: f64,
+}
+
+@derive(std.Eq, std.Show)
+pub struct RenderAssetProvenance {
+    pub creator: str,
+    pub source_url: str,
+    pub license_status: str,
+    pub ai_use: str,
+    pub external_upload_allowed: bool,
+}
+
+@derive(std.Eq, std.Show)
+pub struct RenderAssetManifest {
+    pub id: str,
+    pub browser_uri: str,
+    pub source_sha256: str,
+    pub provenance: RenderAssetProvenance,
+}
+
+@derive(std.Eq, std.Show)
+pub struct RenderShot {
+    pub focal_length_mm: f64,
+    pub position: Vec3,
+    pub target: Vec3,
+    pub focus_distance: f64,
+    pub aperture: f64,
+}
+
+@derive(std.Eq, std.Show)
+pub struct RenderStyle {
+    pub background: str,
+    pub court: str,
+    pub line: str,
+    pub structure: str,
+    pub proof: str,
+    pub exposure: f64,
+}
+
+@derive(std.Eq, std.Show)
+pub struct RenderOutputRequest {
+    pub format: str,
+    pub width: f64,
+    pub height: f64,
+    pub pixel_ratio_cap: f64,
+}
+
+@derive(std.Copy, std.Eq, std.Show)
+pub struct RenderBudgets {
+    pub max_source_bytes: f64,
+    pub max_triangles: f64,
+    pub max_draw_calls: f64,
+    pub max_textures: f64,
+}
+
+@derive(std.Copy, std.Eq, std.Show)
+pub struct RenderMotion {
+    pub enabled: bool,
+    pub amplitude: f64,
+    pub period_ms: f64,
+}
+
+@derive(std.Eq, std.Show)
+pub struct RenderRecipeInput {
+    pub version: f64,
+    pub id: str,
+    pub asset: RenderAssetManifest,
+    pub shot: RenderShot,
+    pub style: RenderStyle,
+    pub output: RenderOutputRequest,
+    pub budgets: RenderBudgets,
+    pub motion: Option<RenderMotion> = .None,
+}
+
+@derive(std.Eq, std.Show)
+pub struct NormalizedRenderRecipe {
+    pub version: u64,
+    pub id: str,
+    pub asset: RenderAssetManifest,
+    pub shot: RenderShot,
+    pub style: RenderStyle,
+    pub output_format: str,
+    pub output_width: u64,
+    pub output_height: u64,
+    pub output_pixel_ratio_cap: f64,
+    pub max_source_bytes: u64,
+    pub max_triangles: u64,
+    pub max_draw_calls: u64,
+    pub max_textures: u64,
+    pub motion: RenderMotion,
+}
+
+@derive(std.Copy, std.Eq, std.Show)
+pub struct BrowserRenderMetrics {
+    pub draw_calls: f64,
+    pub triangles: f64,
+    pub textures: f64,
+    pub source_bytes: Option<f64> = .None,
+}
+
+@derive(std.Eq, std.Show)
+pub struct RenderFallbackState {
+    pub available: bool,
+    pub active: bool,
+    pub reason: Option<str> = .None,
+}
+
+@derive(std.Copy, std.Eq, std.Show)
+pub struct RenderBudgetChecks {
+    pub source_bytes: Option<bool>,
+    pub triangles: bool,
+    pub draw_calls: bool,
+    pub textures: bool,
+}
+
+@derive(std.Copy, std.Eq, std.Show)
+pub struct RenderBudgetReceipt {
+    pub pass: bool,
+    pub checks: RenderBudgetChecks,
+}
+
+@derive(std.Eq, std.Show)
+pub struct RenderReceipt {
+    pub version: u64,
+    pub recipe_id: str,
+    pub recipe_hash: str,
+    pub source_sha256: str,
+    pub captured_at: str,
+    pub backend: str,
+    pub duration_ms: f64,
+    pub output_format: str,
+    pub output_width: u64,
+    pub output_height: u64,
+    pub render: BrowserRenderMetrics,
+    pub budgets: RenderBudgetReceipt,
+    pub fallback: RenderFallbackState,
+}
+
+@derive(std.Show)
+pub struct ReceiptInput {
+    pub recipe: NormalizedRenderRecipe,
+    pub recipe_hash: str,
+    pub backend: str,
+    pub duration_ms: f64,
+    pub render: BrowserRenderMetrics,
+    pub fallback: RenderFallbackState,
+    pub captured_at: Option<str> = .None,
+}
+
+priv fn assert_non_empty(value: str, label: str) -> str fails { RenderError } {
+    let normalized = value.trim()
+    if normalized.is_empty() {
+        fail render_err("$label must be non-empty")
+    }
+    normalized
+}
+
+priv fn assert_finite_range(value: f64, label: str, min: f64, max: f64) -> f64 fails { RenderError } {
+    if !std.f64.is_finite(value) || value < min || value > max {
+        fail render_err("$label must be between ${format_js_number(min)} and ${format_js_number(max)}")
+    }
+    value
+}
+
+priv fn normalize_vector(v: Vec3, label: str) -> Vec3 fails { RenderError } {
+    let x = assert_finite_range(v.x, "${label}[0]", -10000.0, 10000.0)?
+    let y = assert_finite_range(v.y, "${label}[1]", -10000.0, 10000.0)?
+    let z = assert_finite_range(v.z, "${label}[2]", -10000.0, 10000.0)?
+    Vec3 { x, y, z }
+}
+
+priv fn normalize_color(value: str, label: str) -> str fails { RenderError } {
+    let color = to_ascii_lower(value.trim())
+    if !is_lower_hex_color_6(color) {
+        fail render_err("$label must be a six-digit hex color")
+    }
+    color
+}
+
+priv fn normalize_local_browser_uri(value: str) -> str fails { RenderError } {
+    let uri = value.trim()
+    let valid_prefix = uri.starts_with("/") || uri.starts_with("./")
+    if uri.is_empty()
+        || !valid_prefix
+        || uri.starts_with("//")
+        || uri.contains("..")
+        || uri.contains("\\")
+        || has_uri_scheme(uri) {
+        fail render_err("asset.browserUri must be a local browser URI")
+    }
+    uri
+}
+
+priv fn normalize_positive_integer(value: f64, label: str, max_val: f64) -> u64 fails { RenderError } {
+    if !std.f64.is_finite(value)
+        || std.f64.floor(value) != value
+        || value <= 0.0
+        || value > max_val
+        || value > MAX_SAFE_INTEGER_F64 {
+        fail render_err("$label must be a positive integer no greater than ${format_js_number(max_val)}")
+    }
+    value.to_u64()
+}
+
+/// Normalize and validate a render recipe with exact parity to `normalizeRenderRecipe`.
+pub fn normalize_render_recipe(input: RenderRecipeInput) -> NormalizedRenderRecipe fails { RenderError } {
+    if input.version != 1.0 {
+        fail render_err("recipe.version must be 1")
+    }
+
+    let source_sha256 = to_ascii_lower(input.asset.source_sha256.trim())
+    if !is_lower_hex_64(source_sha256) {
+        fail render_err("asset.sourceSha256 must be a SHA-256 hex digest")
+    }
+
+    if input.asset.provenance.external_upload_allowed {
+        fail render_err("external upload must remain disabled for local render assets")
+    }
+
+    let source_url = input.asset.provenance.source_url.trim()
+    if !starts_with_https_ci(source_url) {
+        fail render_err("asset.provenance.sourceUrl must be an HTTPS provenance URL")
+    }
+
+    let ai_use = input.asset.provenance.ai_use.clone()
+    if ai_use != "permitted" && ai_use != "prohibited" && ai_use != "not-applicable" {
+        fail render_err("asset.provenance.aiUse must be permitted, prohibited, or not-applicable")
+    }
+
+    let output_width = normalize_positive_integer(input.output.width, "output.width", 8192.0)?
+    let output_height = normalize_positive_integer(input.output.height, "output.height", 8192.0)?
+    if output_width < 64 || output_height < 64 {
+        fail render_err("output width and height must be at least 64 pixels")
+    }
+    if input.output.format != "png" {
+        fail render_err("output.format must be png")
+    }
+
+    let raw_motion = input.motion ?? RenderMotion { enabled: false, amplitude: 0.0, period_ms: 8000.0 }
+
+    let id = assert_non_empty(input.id, "recipe.id")?
+    let asset_id = assert_non_empty(input.asset.id, "asset.id")?
+    let browser_uri = normalize_local_browser_uri(input.asset.browser_uri)?
+    let creator = assert_non_empty(input.asset.provenance.creator, "provenance.creator")?
+    let license_status = assert_non_empty(input.asset.provenance.license_status, "provenance.licenseStatus")?
+
+    let focal_length_mm = assert_finite_range(input.shot.focal_length_mm, "shot.focalLengthMm", 12.0, 300.0)?
+    let position = normalize_vector(input.shot.position, "shot.position")?
+    let target = normalize_vector(input.shot.target, "shot.target")?
+    let focus_distance = assert_finite_range(input.shot.focus_distance, "shot.focusDistance", 0.01, 1000.0)?
+    let aperture = assert_finite_range(input.shot.aperture, "shot.aperture", 0.0, 0.1)?
+
+    let background = normalize_color(input.style.background, "style.background")?
+    let court = normalize_color(input.style.court, "style.court")?
+    let line = normalize_color(input.style.line, "style.line")?
+    let structure = normalize_color(input.style.structure, "style.structure")?
+    let proof = normalize_color(input.style.proof, "style.proof")?
+    let exposure = assert_finite_range(input.style.exposure, "style.exposure", 0.1, 4.0)?
+
+    let pixel_ratio_cap = assert_finite_range(input.output.pixel_ratio_cap, "output.pixelRatioCap", 0.5, 3.0)?
+
+    let max_source_bytes = normalize_positive_integer(
+        input.budgets.max_source_bytes, "budgets.maxSourceBytes", MAX_SAFE_INTEGER_F64,
+    )?
+    let max_triangles = normalize_positive_integer(
+        input.budgets.max_triangles, "budgets.maxTriangles", MAX_SAFE_INTEGER_F64,
+    )?
+    let max_draw_calls = normalize_positive_integer(
+        input.budgets.max_draw_calls, "budgets.maxDrawCalls", MAX_SAFE_INTEGER_F64,
+    )?
+    let max_textures = normalize_positive_integer(
+        input.budgets.max_textures, "budgets.maxTextures", MAX_SAFE_INTEGER_F64,
+    )?
+
+    let motion_amp = assert_finite_range(raw_motion.amplitude, "motion.amplitude", 0.0, 1.0)?
+    let motion_period = assert_finite_range(raw_motion.period_ms, "motion.periodMs", 250.0, 120000.0)?
+
+    NormalizedRenderRecipe {
+        version: 1,
+        id: move id,
+        asset: RenderAssetManifest {
+            id: move asset_id,
+            browser_uri: move browser_uri,
+            source_sha256: move source_sha256,
+            provenance: RenderAssetProvenance {
+                creator: move creator,
+                source_url: move source_url,
+                license_status: move license_status,
+                ai_use: move ai_use,
+                external_upload_allowed: false,
+            },
+        },
+        shot: RenderShot {
+            focal_length_mm,
+            position,
+            target,
+            focus_distance,
+            aperture,
+        },
+        style: RenderStyle {
+            background: move background,
+            court: move court,
+            line: move line,
+            structure: move structure,
+            proof: move proof,
+            exposure,
+        },
+        output_format: "png",
+        output_width,
+        output_height,
+        output_pixel_ratio_cap: pixel_ratio_cap,
+        max_source_bytes,
+        max_triangles,
+        max_draw_calls,
+        max_textures,
+        motion: RenderMotion {
+            enabled: raw_motion.enabled,
+            amplitude: motion_amp,
+            period_ms: motion_period,
+        },
+    }
+}
+
+priv fn push_bool(mut out: std.bytes.Bytes, v: bool) {
+    if v { out.push_str("true") } else { out.push_str("false") }
+}
+
+priv fn push_vec3_json(mut out: std.bytes.Bytes, v: Vec3) {
+    out.push_byte('[')
+    push_json_f64(mut out, v.x)
+    out.push_byte(',')
+    push_json_f64(mut out, v.y)
+    out.push_byte(',')
+    push_json_f64(mut out, v.z)
+    out.push_byte(']')
+}
+
+/// Canonical lexicographically-key-sorted JSON matching `serializeRenderRecipe` byte-for-byte.
+pub fn serialize_render_recipe(recipe: NormalizedRenderRecipe) -> str {
+    let out = std.bytes.Bytes.with_capacity(768)
+
+    // Top-level sorted keys: asset, budgets, id, motion, output, shot, style, version
+    out.push_str("{\"asset\":{\"browserUri\":")
+    push_json_str(mut out, recipe.asset.browser_uri)
+    out.push_str(",\"id\":")
+    push_json_str(mut out, recipe.asset.id)
+    out.push_str(",\"provenance\":{\"aiUse\":")
+    push_json_str(mut out, recipe.asset.provenance.ai_use)
+    out.push_str(",\"creator\":")
+    push_json_str(mut out, recipe.asset.provenance.creator)
+    out.push_str(",\"externalUploadAllowed\":")
+    push_bool(mut out, recipe.asset.provenance.external_upload_allowed)
+    out.push_str(",\"licenseStatus\":")
+    push_json_str(mut out, recipe.asset.provenance.license_status)
+    out.push_str(",\"sourceUrl\":")
+    push_json_str(mut out, recipe.asset.provenance.source_url)
+    out.push_str("},\"sourceSha256\":")
+    push_json_str(mut out, recipe.asset.source_sha256)
+
+    out.push_str("},\"budgets\":{\"maxDrawCalls\":")
+    out.push_u64(recipe.max_draw_calls)
+    out.push_str(",\"maxSourceBytes\":")
+    out.push_u64(recipe.max_source_bytes)
+    out.push_str(",\"maxTextures\":")
+    out.push_u64(recipe.max_textures)
+    out.push_str(",\"maxTriangles\":")
+    out.push_u64(recipe.max_triangles)
+
+    out.push_str("},\"id\":")
+    push_json_str(mut out, recipe.id)
+
+    out.push_str(",\"motion\":{\"amplitude\":")
+    push_json_f64(mut out, recipe.motion.amplitude)
+    out.push_str(",\"enabled\":")
+    push_bool(mut out, recipe.motion.enabled)
+    out.push_str(",\"periodMs\":")
+    push_json_f64(mut out, recipe.motion.period_ms)
+
+    out.push_str("},\"output\":{\"format\":")
+    push_json_str(mut out, recipe.output_format)
+    out.push_str(",\"height\":")
+    out.push_u64(recipe.output_height)
+    out.push_str(",\"pixelRatioCap\":")
+    push_json_f64(mut out, recipe.output_pixel_ratio_cap)
+    out.push_str(",\"width\":")
+    out.push_u64(recipe.output_width)
+
+    out.push_str("},\"shot\":{\"aperture\":")
+    push_json_f64(mut out, recipe.shot.aperture)
+    out.push_str(",\"focalLengthMm\":")
+    push_json_f64(mut out, recipe.shot.focal_length_mm)
+    out.push_str(",\"focusDistance\":")
+    push_json_f64(mut out, recipe.shot.focus_distance)
+    out.push_str(",\"position\":")
+    push_vec3_json(mut out, recipe.shot.position)
+    out.push_str(",\"target\":")
+    push_vec3_json(mut out, recipe.shot.target)
+
+    out.push_str("},\"style\":{\"background\":")
+    push_json_str(mut out, recipe.style.background)
+    out.push_str(",\"court\":")
+    push_json_str(mut out, recipe.style.court)
+    out.push_str(",\"exposure\":")
+    push_json_f64(mut out, recipe.style.exposure)
+    out.push_str(",\"line\":")
+    push_json_str(mut out, recipe.style.line)
+    out.push_str(",\"proof\":")
+    push_json_str(mut out, recipe.style.proof)
+    out.push_str(",\"structure\":")
+    push_json_str(mut out, recipe.style.structure)
+
+    out.push_str("},\"version\":")
+    out.push_u64(recipe.version)
+    out.push_byte('}')
+
+    out.to_str() ?? ""
+}
+
+/// Non-cryptographic deterministic FNV-1a-64 structural digest of canonical serialized recipe.
+/// Per ADR: avoids Blood's unaudited `std.crypto` / BLAKE3 modules.
+pub fn digest_render_recipe_fnv1a(recipe: NormalizedRenderRecipe) -> str {
+    structural_digest_str(serialize_render_recipe(recipe))
+}
+
+/// Create a `RenderReceipt` validating `recipeHash` and evaluating render budgets (`createRenderReceipt` parity).
+pub fn create_render_receipt(
+    input: ReceiptInput,
+    fallback_captured_at: str,
+) -> RenderReceipt fails { RenderError } {
+    if !is_lower_hex_64(input.recipe_hash) {
+        fail render_err("recipeHash must be a SHA-256 hex digest")
+    }
+    if input.backend != "webgl2" && input.backend != "webgpu" && input.backend != "static-fallback" {
+        fail render_err("backend must be webgl2, webgpu, or static-fallback")
+    }
+
+    let source_bytes_check: Option<bool> = match input.render.source_bytes {
+        .None => .None
+        .Some(sb) => .Some(sb <= input.recipe.max_source_bytes.to_f64())
+    }
+    let triangles_ok = input.render.triangles <= input.recipe.max_triangles.to_f64()
+    let draw_calls_ok = input.render.draw_calls <= input.recipe.max_draw_calls.to_f64()
+    let textures_ok = input.render.textures <= input.recipe.max_textures.to_f64()
+
+    let sb_not_false = match source_bytes_check {
+        .Some(v) => v
+        .None => true
+    }
+    let pass = sb_not_false && triangles_ok && draw_calls_ok && textures_ok
+
+    let captured_at = match input.captured_at {
+        .Some(ts) => ts.clone()
+        .None => fallback_captured_at.clone()
+    }
+
+    RenderReceipt {
+        version: 1,
+        recipe_id: input.recipe.id.clone(),
+        recipe_hash: input.recipe_hash.clone(),
+        source_sha256: input.recipe.asset.source_sha256.clone(),
+        captured_at: move captured_at,
+        backend: input.backend.clone(),
+        duration_ms: input.duration_ms,
+        output_format: input.recipe.output_format.clone(),
+        output_width: input.recipe.output_width,
+        output_height: input.recipe.output_height,
+        render: input.render,
+        budgets: RenderBudgetReceipt {
+            pass,
+            checks: RenderBudgetChecks {
+                source_bytes: source_bytes_check,
+                triangles: triangles_ok,
+                draw_calls: draw_calls_ok,
+                textures: textures_ok,
+            },
+        },
+        fallback: RenderFallbackState {
+            available: input.fallback.available,
+            active: input.fallback.active,
+            reason: input.fallback.reason.clone(),
+        },
+    }
+}
+
+/// Serialize `RenderReceipt` to JSON matching TypeScript `createRenderReceipt` structure.
+pub fn serialize_render_receipt(r: RenderReceipt) -> str {
+    let out = std.bytes.Bytes.with_capacity(512)
+    out.push_str("{\"version\":")
+    out.push_u64(r.version)
+    out.push_str(",\"recipeId\":")
+    push_json_str(mut out, r.recipe_id)
+    out.push_str(",\"recipeHash\":")
+    push_json_str(mut out, r.recipe_hash)
+    out.push_str(",\"sourceSha256\":")
+    push_json_str(mut out, r.source_sha256)
+    out.push_str(",\"capturedAt\":")
+    push_json_str(mut out, r.captured_at)
+    out.push_str(",\"backend\":")
+    push_json_str(mut out, r.backend)
+    out.push_str(",\"durationMs\":")
+    push_json_f64(mut out, r.duration_ms)
+    out.push_str(",\"output\":{\"format\":")
+    push_json_str(mut out, r.output_format)
+    out.push_str(",\"width\":")
+    out.push_u64(r.output_width)
+    out.push_str(",\"height\":")
+    out.push_u64(r.output_height)
+    out.push_str("},\"render\":{\"drawCalls\":")
+    push_json_f64(mut out, r.render.draw_calls)
+    out.push_str(",\"triangles\":")
+    push_json_f64(mut out, r.render.triangles)
+    out.push_str(",\"textures\":")
+    push_json_f64(mut out, r.render.textures)
+    if r.render.source_bytes is .Some(sb) {
+        out.push_str(",\"sourceBytes\":")
+        push_json_f64(mut out, sb)
+    }
+    out.push_str("},\"budgets\":{\"pass\":")
+    push_bool(mut out, r.budgets.pass)
+    out.push_str(",\"checks\":{\"sourceBytes\":")
+    match r.budgets.checks.source_bytes {
+        .None => out.push_str("null")
+        .Some(v) => push_bool(mut out, v)
+    }
+    out.push_str(",\"triangles\":")
+    push_bool(mut out, r.budgets.checks.triangles)
+    out.push_str(",\"drawCalls\":")
+    push_bool(mut out, r.budgets.checks.draw_calls)
+    out.push_str(",\"textures\":")
+    push_bool(mut out, r.budgets.checks.textures)
+    out.push_str("}},\"fallback\":{\"available\":")
+    push_bool(mut out, r.fallback.available)
+    out.push_str(",\"active\":")
+    push_bool(mut out, r.fallback.active)
+    out.push_str(",\"reason\":")
+    match r.fallback.reason {
+        .None => out.push_str("null")
+        .Some(reason) => push_json_str(mut out, reason)
+    }
+    out.push_str("}}")
+    out.to_str() ?? ""
+}
+
+priv fn c_req_str(c: std.json.Cursor, key: str) -> str fails { RenderError } {
+    let field = c.field(key) catch {
+        std.json.Bad { .. } => fail render_err("missing or invalid string field '$key'")
+    }
+    field.as_str() catch {
+        std.json.Bad { .. } => fail render_err("missing or invalid string field '$key'")
+    }
+}
+
+priv fn c_req_f64(c: std.json.Cursor, key: str) -> f64 fails { RenderError } {
+    let field = c.field(key) catch {
+        std.json.Bad { .. } => fail render_err("missing or invalid numeric field '$key'")
+    }
+    field.as_f64() catch {
+        std.json.Bad { .. } => fail render_err("missing or invalid numeric field '$key'")
+    }
+}
+
+priv fn c_req_bool(c: std.json.Cursor, key: str) -> bool fails { RenderError } {
+    let field = c.field(key) catch {
+        std.json.Bad { .. } => fail render_err("missing or invalid boolean field '$key'")
+    }
+    field.as_bool() catch {
+        std.json.Bad { .. } => fail render_err("missing or invalid boolean field '$key'")
+    }
+}
+
+priv fn parse_vec3_cursor(c: std.json.Cursor, key: str) -> Vec3 fails { RenderError } {
+    let arr = c.field(key) catch {
+        std.json.Bad { .. } => fail render_err("$key must contain exactly three coordinates")
+    }
+    let cur = arr
+    let e0 = cur.next_elem() catch { std.json.Bad { .. } => fail render_err("$key must contain exactly three coordinates") }
+    let e1 = cur.next_elem() catch { std.json.Bad { .. } => fail render_err("$key must contain exactly three coordinates") }
+    let e2 = cur.next_elem() catch { std.json.Bad { .. } => fail render_err("$key must contain exactly three coordinates") }
+    let extra = cur.next_elem() catch { std.json.Bad { .. } => fail render_err("$key must contain exactly three coordinates") }
+    if extra is .Some(_) {
+        fail render_err("$key must contain exactly three coordinates")
+    }
+    let .Some(c0) = e0 else { fail render_err("$key must contain exactly three coordinates") }
+    let .Some(c1) = e1 else { fail render_err("$key must contain exactly three coordinates") }
+    let .Some(c2) = e2 else { fail render_err("$key must contain exactly three coordinates") }
+    let x = c0.as_f64() catch { std.json.Bad { .. } => fail render_err("$key[0] must be a finite number") }
+    let y = c1.as_f64() catch { std.json.Bad { .. } => fail render_err("$key[1] must be a finite number") }
+    let z = c2.as_f64() catch { std.json.Bad { .. } => fail render_err("$key[2] must be a finite number") }
+    Vec3 { x, y, z }
+}
+
+/// Parse a `RenderRecipeInput` JSON object from a `std.json.Cursor`.
+pub fn parse_render_recipe_cursor(cur: std.json.Cursor) -> RenderRecipeInput fails { RenderError } {
+    let version = c_req_f64(cur, "version")?
+    let id = c_req_str(cur, "id")?
+
+    let asset_cur = cur.field("asset") catch {
+        std.json.Bad { .. } => fail render_err("missing 'asset'")
+    }
+    let asset_id = c_req_str(asset_cur, "id")?
+    let browser_uri = c_req_str(asset_cur, "browserUri")?
+    let source_sha256 = c_req_str(asset_cur, "sourceSha256")?
+
+    let prov_cur = asset_cur.field("provenance") catch {
+        std.json.Bad { .. } => fail render_err("missing 'asset.provenance'")
+    }
+    let creator = c_req_str(prov_cur, "creator")?
+    let source_url = c_req_str(prov_cur, "sourceUrl")?
+    let license_status = c_req_str(prov_cur, "licenseStatus")?
+    let ai_use = c_req_str(prov_cur, "aiUse")?
+    let external_upload_allowed = c_req_bool(prov_cur, "externalUploadAllowed")?
+
+    let shot_cur = cur.field("shot") catch {
+        std.json.Bad { .. } => fail render_err("missing 'shot'")
+    }
+    let focal_length_mm = c_req_f64(shot_cur, "focalLengthMm")?
+    let position = parse_vec3_cursor(shot_cur, "position")?
+    let target = parse_vec3_cursor(shot_cur, "target")?
+    let focus_distance = c_req_f64(shot_cur, "focusDistance")?
+    let aperture = c_req_f64(shot_cur, "aperture")?
+
+    let style_cur = cur.field("style") catch {
+        std.json.Bad { .. } => fail render_err("missing 'style'")
+    }
+    let background = c_req_str(style_cur, "background")?
+    let court = c_req_str(style_cur, "court")?
+    let line = c_req_str(style_cur, "line")?
+    let structure = c_req_str(style_cur, "structure")?
+    let proof = c_req_str(style_cur, "proof")?
+    let exposure = c_req_f64(style_cur, "exposure")?
+
+    let output_cur = cur.field("output") catch {
+        std.json.Bad { .. } => fail render_err("missing 'output'")
+    }
+    let format = c_req_str(output_cur, "format")?
+    let width = c_req_f64(output_cur, "width")?
+    let height = c_req_f64(output_cur, "height")?
+    let pixel_ratio_cap = c_req_f64(output_cur, "pixelRatioCap")?
+
+    let budgets_cur = cur.field("budgets") catch {
+        std.json.Bad { .. } => fail render_err("missing 'budgets'")
+    }
+    let max_source_bytes = c_req_f64(budgets_cur, "maxSourceBytes")?
+    let max_triangles = c_req_f64(budgets_cur, "maxTriangles")?
+    let max_draw_calls = c_req_f64(budgets_cur, "maxDrawCalls")?
+    let max_textures = c_req_f64(budgets_cur, "maxTextures")?
+
+    let motion: Option<RenderMotion> = .None
+    let motion_opt = cur.opt_field("motion") catch {
+        std.json.Bad { .. } => fail render_err("invalid 'motion'")
+    }
+    if motion_opt is .Some(mc) {
+        let enabled = c_req_bool(mc, "enabled")?
+        let amplitude = c_req_f64(mc, "amplitude")?
+        let period_ms = c_req_f64(mc, "periodMs")?
+        motion = .Some(RenderMotion { enabled, amplitude, period_ms })
+    }
+
+    RenderRecipeInput {
+        version,
+        id: move id,
+        asset: RenderAssetManifest {
+            id: move asset_id,
+            browser_uri: move browser_uri,
+            source_sha256: move source_sha256,
+            provenance: RenderAssetProvenance {
+                creator: move creator,
+                source_url: move source_url,
+                license_status: move license_status,
+                ai_use: move ai_use,
+                external_upload_allowed,
+            },
+        },
+        shot: RenderShot {
+            focal_length_mm,
+            position,
+            target,
+            focus_distance,
+            aperture,
+        },
+        style: RenderStyle {
+            background: move background,
+            court: move court,
+            line: move line,
+            structure: move structure,
+            proof: move proof,
+            exposure,
+        },
+        output: RenderOutputRequest {
+            format: move format,
+            width,
+            height,
+            pixel_ratio_cap,
+        },
+        budgets: RenderBudgets {
+            max_source_bytes,
+            max_triangles,
+            max_draw_calls,
+            max_textures,
+        },
+        motion,
+    }
+}
+
+/// Parse a `RenderRecipeInput` JSON string.
+pub fn parse_render_recipe_json(text: str) -> RenderRecipeInput fails { RenderError } {
+    let raw = std.bytes.of_str(text)
+    let cur = std.json.Cursor.new(raw.view_of())
+    parse_render_recipe_cursor(cur)?
+}
+
+/// Normalize a JSON recipe string and emit its canonical sorted JSON string.
+pub fn normalize_and_serialize_recipe_json(text: str) -> str fails { RenderError } {
+    let parsed = parse_render_recipe_json(text)?
+    let normalized = normalize_render_recipe(parsed)?
+    serialize_render_recipe(normalized)
+}
+
+/// Parse a `ReceiptInput` JSON document (normalizing the embedded `recipe`).
+pub fn parse_receipt_input_json(text: str) -> ReceiptInput fails { RenderError } {
+    let raw = std.bytes.of_str(text)
+    let cur = std.json.Cursor.new(raw.view_of())
+
+    let recipe_cur = cur.field("recipe") catch {
+        std.json.Bad { .. } => fail render_err("receipt input missing 'recipe'")
+    }
+    let raw_recipe = parse_render_recipe_cursor(recipe_cur)?
+    let recipe = normalize_render_recipe(raw_recipe)?
+
+    let recipe_hash = c_req_str(cur, "recipeHash")?
+    let backend = c_req_str(cur, "backend")?
+    let duration_ms = c_req_f64(cur, "durationMs")?
+
+    let render_cur = cur.field("render") catch {
+        std.json.Bad { .. } => fail render_err("receipt input missing 'render'")
+    }
+    let draw_calls = c_req_f64(render_cur, "drawCalls")?
+    let triangles = c_req_f64(render_cur, "triangles")?
+    let textures = c_req_f64(render_cur, "textures")?
+    let source_bytes = render_cur.opt_f64("sourceBytes") catch {
+        std.json.Bad { .. } => fail render_err("invalid 'render.sourceBytes'")
+    }
+
+    let fb_cur = cur.field("fallback") catch {
+        std.json.Bad { .. } => fail render_err("receipt input missing 'fallback'")
+    }
+    let fb_available = c_req_bool(fb_cur, "available")?
+    let fb_active = c_req_bool(fb_cur, "active")?
+    let fb_reason = fb_cur.opt_str("reason") catch {
+        std.json.Bad { .. } => fail render_err("invalid 'fallback.reason'")
+    }
+
+    let captured_at = cur.opt_str("capturedAt") catch {
+        std.json.Bad { .. } => fail render_err("invalid 'capturedAt'")
+    }
+
+    ReceiptInput {
+        recipe: move recipe,
+        recipe_hash: move recipe_hash,
+        backend: move backend,
+        duration_ms,
+        render: BrowserRenderMetrics {
+            draw_calls,
+            triangles,
+            textures,
+            source_bytes,
+        },
+        fallback: RenderFallbackState {
+            available: fb_available,
+            active: fb_active,
+            reason: move fb_reason,
+        },
+        captured_at: move captured_at,
+    }
+}
+
+priv fn sample_valid_recipe_input() -> RenderRecipeInput {
+    RenderRecipeInput {
+        version: 1.0,
+        id: "  street-court-macro-01  ",
+        asset: RenderAssetManifest {
+            id: "street-court",
+            browser_uri: "/asset.glb",
+            source_sha256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            provenance: RenderAssetProvenance {
+                creator: "Fixture Artist",
+                source_url: "https://example.com/assets/street-court",
+                license_status: "local-test-license",
+                ai_use: "prohibited",
+                external_upload_allowed: false,
+            },
+        },
+        shot: RenderShot {
+            focal_length_mm: 82.0,
+            position: Vec3 { x: 5.8, y: 2.65, z: 0.85 },
+            target: Vec3 { x: 0.0, y: 0.0, z: 0.1 },
+            focus_distance: 6.2,
+            aperture: 0.00009,
+        },
+        style: RenderStyle {
+            background: "#030404",
+            court: "#111414",
+            line: "#D8D3C6",
+            structure: "#0754cf",
+            proof: "#176f43",
+            exposure: 0.93,
+        },
+        output: RenderOutputRequest {
+            format: "png",
+            width: 1920.0,
+            height: 1080.0,
+            pixel_ratio_cap: 1.5,
+        },
+        budgets: RenderBudgets {
+            max_source_bytes: 70000000.0,
+            max_triangles: 125000.0,
+            max_draw_calls: 48.0,
+            max_textures: 24.0,
+        },
+        motion: .Some(RenderMotion { enabled: true, amplitude: 0.012, period_ms: 8000.0 }),
+    }
+}
+
+test "normalize_render_recipe normalizes fields and produces sorted canonical JSON" {
+    let norm = normalize_render_recipe(sample_valid_recipe_input())?
+    assert norm.id == "street-court-macro-01"
+    assert norm.style.line == "#d8d3c6"
+    let json = serialize_render_recipe(norm)
+    assert json.starts_with("{\"asset\":{\"browserUri\":\"/asset.glb\"")
+    assert json.contains("\"aperture\":0.00009")
+    assert json.ends_with(",\"version\":1}")
+    let dig = digest_render_recipe_fnv1a(norm)
+    assert dig.starts_with("fnv1a64:")
+}
+
+test "normalize_render_recipe rejects remote URIs, uploads, bad dimensions, and bad aiUse" {
+    let r1 = sample_valid_recipe_input()
+    r1.asset.browser_uri = "https://example.com/court.glb"
+    assert (try normalize_render_recipe(r1)).is_err()
+
+    let r2 = sample_valid_recipe_input()
+    r2.asset.browser_uri = "/../secret.glb"
+    assert (try normalize_render_recipe(r2)).is_err()
+
+    let r3 = sample_valid_recipe_input()
+    r3.asset.browser_uri = "//cdn.example.com/a.glb"
+    assert (try normalize_render_recipe(r3)).is_err()
+
+    let r4 = sample_valid_recipe_input()
+    r4.asset.provenance.external_upload_allowed = true
+    assert (try normalize_render_recipe(r4)).is_err()
+
+    let r5 = sample_valid_recipe_input()
+    r5.output.width = 9000.0
+    assert (try normalize_render_recipe(r5)).is_err()
+
+    let r6 = sample_valid_recipe_input()
+    r6.output.height = 32.0
+    assert (try normalize_render_recipe(r6)).is_err()
+
+    let r7 = sample_valid_recipe_input()
+    r7.asset.provenance.ai_use = "unknown"
+    assert (try normalize_render_recipe(r7)).is_err()
+}
+
+test "create_render_receipt evaluates budgets and serializes JSON" {
+    let norm = normalize_render_recipe(sample_valid_recipe_input())?
+    let hash = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    let receipt = create_render_receipt(
+        ReceiptInput {
+            recipe: move norm,
+            recipe_hash: move hash,
+            backend: "webgl2",
+            duration_ms: 412.0,
+            render: BrowserRenderMetrics {
+                draw_calls: 18.0,
+                triangles: 107880.0,
+                textures: 15.0,
+                source_bytes: .None,
+            },
+            fallback: RenderFallbackState { available: true, active: false, reason: .None },
+            captured_at: .Some("2026-08-09T23:00:00.000Z"),
+        },
+        "1970-01-01T00:00:00Z",
+    )?
+    assert receipt.budgets.pass
+    assert receipt.budgets.checks.source_bytes is .None
+    let s = serialize_render_receipt(receipt)
+    assert s.contains("\"recipeId\":\"street-court-macro-01\"")
+    assert s.contains("\"sourceBytes\":null")
+    assert s.contains("\"pass\":true")
+}

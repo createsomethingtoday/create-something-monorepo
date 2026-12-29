@@ -1,0 +1,46 @@
+namespace render_pipeline_cli
+
+test "CLI massing-glb and inspect-glb round-trip on MemFs and Clock.Fixed" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Stdio.Capture } {
+        let rc_gen = dispatch(["massing-glb", "out.glb"])?
+        assert rc_gen == 0
+        assert std.sys.Fs.exists("out.glb")?
+
+        let rc_ins = dispatch(["inspect-glb", "out.glb"])?
+        assert rc_ins == 0
+    }
+}
+
+test "CLI normalize-recipe and receipt commands work with MemFs and Clock.Fixed" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Stdio.Capture } {
+        let recipe_json = "{\"version\":1,\"id\":\"  court-01  \",\"asset\":{\"id\":\"court\",\"browserUri\":\"/asset.glb\",\"sourceSha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"provenance\":{\"creator\":\"Artist\",\"sourceUrl\":\"https://example.com/a\",\"licenseStatus\":\"local\",\"aiUse\":\"prohibited\",\"externalUploadAllowed\":false}},\"shot\":{\"focalLengthMm\":82,\"position\":[5.8,2.65,0.85],\"target\":[0,0,0.1],\"focusDistance\":6.2,\"aperture\":0.00009},\"style\":{\"background\":\"#030404\",\"court\":\"#111414\",\"line\":\"#d8d3c6\",\"structure\":\"#0754cf\",\"proof\":\"#176f43\",\"exposure\":0.93},\"output\":{\"format\":\"png\",\"width\":1920,\"height\":1080,\"pixelRatioCap\":1.5},\"budgets\":{\"maxSourceBytes\":70000000,\"maxTriangles\":125000,\"maxDrawCalls\":48,\"maxTextures\":24}}"
+        std.sys.write_text("recipe.json", recipe_json)?
+        let rc_norm = dispatch(["normalize-recipe", "recipe.json"])?
+        assert rc_norm == 0
+
+        let receipt_in = "{\"recipe\":$recipe_json,\"recipeHash\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"backend\":\"webgl2\",\"durationMs\":412,\"render\":{\"drawCalls\":18,\"triangles\":1000,\"textures\":4},\"fallback\":{\"available\":true,\"active\":false,\"reason\":null}}"
+        std.sys.write_text("receipt.json", receipt_in)?
+        let rc_rec = dispatch(["receipt", "receipt.json"])?
+        assert rc_rec == 0
+    }
+}
+
+test "CLI floor-plan, section, prompt, version, and error handling on MemFs" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Stdio.Capture } {
+        let plan_json = "{\"name\":\"Mini\",\"width\":20,\"depth\":10,\"zones\":[{\"x\":0,\"y\":0,\"width\":20,\"height\":10,\"type\":\"open\"}],\"walls\":[{\"x1\":0,\"y1\":0,\"x2\":20,\"y2\":0,\"exterior\":true}],\"rooms\":[{\"x\":10,\"y\":5,\"name\":\"Kitchen\"}]}"
+        std.sys.write_text("plan.json", plan_json)?
+        assert dispatch(["floor-plan", "plan.json"])? == 0
+        assert dispatch(["floor-plan", "plan.json", "--canon", "--font", "Inter"])? == 0
+
+        let sec_json = "{\"name\":\"Secs\",\"plan\":$plan_json,\"defaultCeilingHeight\":9,\"sections\":[{\"id\":\"A-A\",\"start\":[0,5],\"end\":[20,5],\"lookingDirection\":\"south\",\"heightZones\":[{\"start\":0,\"end\":20,\"floor\":0,\"ceiling\":9,\"label\":\"Kitchen\"}]}]}"
+        std.sys.write_text("sec.json", sec_json)?
+        assert dispatch(["section", "sec.json", "--section", "A-A"])? == 0
+        assert dispatch(["section", "sec.json", "--room", "kitchen", "--canon"])? == 0
+
+        assert dispatch(["prompt", "--material", "modern-minimal", "--lighting", "golden-hour", "--angle", "wide", "--room", "living"])? == 0
+        assert dispatch(["version"])? == 0
+        assert dispatch(["help"])? == 0
+        assert dispatch(["unknown-cmd"])? == 1
+        assert dispatch(["floor-plan", "missing.json"])? == 1
+    }
+}

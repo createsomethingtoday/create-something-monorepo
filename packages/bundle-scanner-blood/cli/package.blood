@@ -1,0 +1,9 @@
+Package {
+    name: "bundle_scanner_cli"
+    version: "0.1.0"
+    entry: "bundle_scanner_cli.main"
+    caps: [.Fs, .Env, .Stdio, .Clock]
+    deps: [
+        Dep { name: "bundle_scanner_core", caps: [] }
+    ]
+}

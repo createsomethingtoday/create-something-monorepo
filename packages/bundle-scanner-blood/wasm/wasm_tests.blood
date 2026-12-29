@@ -1,0 +1,31 @@
+namespace bundle_scanner_wasm
+
+test "wasm exports handle scan, priority, route, correlate, and buffer probing" {
+    let manifest = "{\"files\":[{\"path\":\"src/app.js\",\"content\":\"const x = eval(y);\"}]}"
+    let in_bytes = std.bytes.of_str(manifest)
+    let small: Vec<u8> = []
+    let needed = scan_manifest_json(in_bytes.view_of(), mut small.items.slice_mut(0, 0))
+    assert needed > 0
+
+    let buf: Vec<u8> = Vec.filled(needed.to_u64(), 0u8)
+    let written = scan_manifest_json(in_bytes.view_of(), mut buf.items.slice_mut(0, buf.len()))
+    assert written == needed
+    let json = std.text.from_utf8_slice(buf.view_of())?
+    let report = std.json.decode<bundle_scanner_core.ScanReport>(json)?
+    assert report.verdict == .Rejected
+    assert report.findings.contains("SEC-NO-DCE")
+
+    // Invalid JSON returns -2
+    let bad = std.bytes.of_str("{not json")
+    assert scan_manifest_json(bad.view_of(), mut buf.items.slice_mut(0, buf.len())) == -2
+
+    // Priority export
+    let q_in = std.bytes.of_str("[{\"submissionId\":\"a\",\"assetType\":\"app\",\"creatorTier\":\"returning\",\"daysInQueue\":5,\"previousRejections\":0}]")
+    let p_need = priority_queue_json(q_in.view_of(), mut small.items.slice_mut(0, 0))
+    assert p_need > 0
+    let p_buf: Vec<u8> = Vec.filled(p_need.to_u64(), 0u8)
+    let p_written = priority_queue_json(q_in.view_of(), mut p_buf.items.slice_mut(0, p_buf.len()))
+    assert p_written == p_need
+    let p_json = std.text.from_utf8_slice(p_buf.view_of())?
+    assert p_json.contains("\"specialist\"")
+}

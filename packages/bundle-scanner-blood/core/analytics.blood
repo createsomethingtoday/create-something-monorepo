@@ -1,0 +1,1185 @@
+namespace bundle_scanner_core
+
+// ============================================================================
+// CORRELATION ANALYTICS (parity with analytics/correlation.ts)
+// ============================================================================
+
+@derive(std.Copy, std.Eq, std.Show, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum ReviewOutcome {
+    Approved,
+    Rejected,
+    ChangesRequested,
+    Pending,
+}
+
+@derive(std.Copy, std.Eq, std.Show, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum CorrelationConfidence {
+    High,
+    Medium,
+    Low,
+}
+
+@derive(std.Copy, std.Eq, std.Show, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum RiskLevel {
+    Critical,
+    High,
+    Medium,
+    Low,
+}
+
+@derive(std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct RecordedSubmission {
+    pub submission_id: str,
+    pub scan_run_id: str,
+    pub scan_verdict: Verdict,
+    pub rule_ids: Vec<str>,
+    pub finding_counts: Map<str, u64>,
+    pub review_outcome: ReviewOutcome,
+    pub recorded_at: str = "",
+}
+
+@derive(std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct RuleCorrelation {
+    pub rule_id: str,
+    pub rule_name: str,
+    pub category: str,
+    pub times_triggered: u64,
+    pub rejected_when_triggered: u64,
+    pub approved_when_triggered: u64,
+    pub rejection_rate: f64,
+    pub baseline_rejection_rate: f64,
+    pub lift: f64,
+    pub sample_size: u64,
+    pub confidence: CorrelationConfidence,
+}
+
+@derive(std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct CategoryInsight {
+    pub category: str,
+    pub avg_rejection_rate_when_triggered: f64,
+    pub rule_count: u64,
+    pub top_rule: str,
+}
+
+@derive(std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct CorrelationReport {
+    pub generated_at: str,
+    pub submission_count: u64,
+    pub rejection_count: u64,
+    pub baseline_rejection_rate: f64,
+    pub top_rejection_predictors: Vec<RuleCorrelation>,
+    pub low_signal_rules: Vec<RuleCorrelation>,
+    pub category_insights: Vec<CategoryInsight>,
+    pub recommendations: Vec<str>,
+}
+
+@derive(std.Eq, std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct SubmissionPriorityScore {
+    pub priority_score: u64,
+    pub risk_level: RiskLevel,
+    pub top_risk_factors: Vec<str>,
+}
+
+@derive(std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct RuleMeta {
+    pub rule_id: str,
+    pub name: str,
+    pub category: str,
+}
+
+pub struct CorrelationAnalyzer {
+    priv submissions: Vec<RecordedSubmission>,
+    priv rule_metadata: Map<str, RuleMeta>,
+}
+
+@derive(std.Copy)
+priv struct RuleStats {
+    triggered: u64,
+    rejected_when: u64,
+    approved_when: u64,
+}
+
+priv struct CategoryAccum {
+    sum_rate: f64,
+    count: u64,
+    top_rule: str,
+    top_lift: f64,
+}
+
+priv fn cmp_f64_desc(a: f64, b: f64) -> Ordering {
+    if a > b {
+        .Less
+    } else if a < b {
+        .Greater
+    } else {
+        .Equal
+    }
+}
+
+priv fn js_round_u64(v: f64) -> u64 {
+    if v <= 0.0 {
+        0
+    } else {
+        std.f64.floor(v + 0.5).to_u64()
+    }
+}
+
+pub fn CorrelationAnalyzer.new() -> CorrelationAnalyzer {
+    CorrelationAnalyzer {
+        submissions: [],
+        rule_metadata: Map.new(),
+    }
+}
+
+pub fn CorrelationAnalyzer.register_rule_meta(mut a: CorrelationAnalyzer, meta: RuleMeta) {
+    if !a.rule_metadata.contains(meta.rule_id) {
+        a.rule_metadata.insert(meta.rule_id.clone(), meta.clone())
+    }
+}
+
+pub fn CorrelationAnalyzer.record_at(
+    mut a: CorrelationAnalyzer,
+    submission_id: str,
+    scan_report: ScanReport,
+    outcome: ReviewOutcome,
+    rules: Vec<ScanRule>,
+    recorded_at: str,
+) {
+    let rule_ids: Vec<str> = []
+    let finding_counts: Map<str, u64> = Map.new()
+
+    for rule_id in scan_report.findings.keys_view() {
+        let .Some(group) = scan_report.findings.get_view(rule_id) else { continue }
+        rule_ids.push(rule_id.clone())
+        finding_counts.insert(rule_id.clone(), group.count)
+        if !a.rule_metadata.contains(rule_id) {
+            a.rule_metadata.insert(
+                rule_id.clone(),
+                RuleMeta {
+                    rule_id: rule_id.clone(),
+                    name: group.rule.name.clone(),
+                    category: group.rule.category.clone(),
+                },
+            )
+        }
+    }
+
+    for rule in rules {
+        if !a.rule_metadata.contains(rule.rule_id) {
+            a.rule_metadata.insert(
+                rule.rule_id.clone(),
+                RuleMeta {
+                    rule_id: rule.rule_id.clone(),
+                    name: rule.name.clone(),
+                    category: rule.category.clone(),
+                },
+            )
+        }
+    }
+
+    a.submissions.push(RecordedSubmission {
+        submission_id: submission_id.clone(),
+        scan_run_id: scan_report.run_id.clone(),
+        scan_verdict: scan_report.verdict,
+        rule_ids: move rule_ids,
+        finding_counts: move finding_counts,
+        review_outcome: outcome,
+        recorded_at: recorded_at.clone(),
+    })
+}
+
+pub fn CorrelationAnalyzer.export(a: CorrelationAnalyzer) -> Vec<RecordedSubmission> {
+    a.submissions.clone()
+}
+
+pub fn CorrelationAnalyzer.import_submissions(mut a: CorrelationAnalyzer, subs: Vec<RecordedSubmission>) {
+    for sub in subs {
+        a.submissions.push(sub.clone())
+    }
+}
+
+pub fn CorrelationAnalyzer.clear(mut a: CorrelationAnalyzer) {
+    a.submissions.clear()
+}
+
+priv fn correlation_confidence(sample_size: u64, total: u64) -> CorrelationConfidence {
+    let total_f = total.to_f64()
+    let min_high = std.f64.max(30.0, total_f * 0.1)
+    let min_med = std.f64.max(10.0, total_f * 0.03)
+    let ss = sample_size.to_f64()
+    if ss >= min_high {
+        .High
+    } else if ss >= min_med {
+        .Medium
+    } else {
+        .Low
+    }
+}
+
+pub fn CorrelationAnalyzer.analyze_at(a: CorrelationAnalyzer, generated_at: str) -> CorrelationReport {
+    let total = a.submissions.len()
+    let rejected: u64 = 0
+    for sub in a.submissions {
+        if sub.review_outcome == .Rejected {
+            rejected += 1
+        }
+    }
+    let baseline_rate = if total > 0 { rejected.to_f64() / total.to_f64() } else { 0.0 }
+
+    let rule_stats: Map<str, RuleStats> = Map.new()
+    for sub in a.submissions {
+        for rule_id in sub.rule_ids {
+            let outcome = sub.review_outcome
+            let updated = rule_stats.modify(rule_id, { mut st =>
+                st.triggered += 1
+                if outcome == .Rejected {
+                    st.rejected_when += 1
+                } else if outcome == .Approved {
+                    st.approved_when += 1
+                }
+            })
+            if !updated {
+                let rej: u64 = if outcome == .Rejected { 1 } else { 0 }
+                let app: u64 = if outcome == .Approved { 1 } else { 0 }
+                rule_stats.insert(
+                    rule_id.clone(),
+                    RuleStats { triggered: 1, rejected_when: rej, approved_when: app },
+                )
+            }
+        }
+    }
+
+    let correlations: Vec<RuleCorrelation> = []
+    for rule_id in rule_stats.keys_view() {
+        let .Some(stats) = rule_stats.get_view(rule_id) else { continue }
+        let (rule_name, category) = match a.rule_metadata.get_view(rule_id) {
+            .Some(m) => (m.name.clone(), m.category.clone())
+            .None => (rule_id.clone(), "UNKNOWN")
+        }
+        let rej_rate = if stats.triggered > 0 {
+            stats.rejected_when.to_f64() / stats.triggered.to_f64()
+        } else {
+            0.0
+        }
+        let lift = if baseline_rate > 0.0 { rej_rate / baseline_rate } else { 1.0 }
+        correlations.push(RuleCorrelation {
+            rule_id: rule_id.clone(),
+            rule_name: move rule_name,
+            category: move category,
+            times_triggered: stats.triggered,
+            rejected_when_triggered: stats.rejected_when,
+            approved_when_triggered: stats.approved_when,
+            rejection_rate: rej_rate,
+            baseline_rejection_rate: baseline_rate,
+            lift: lift,
+            sample_size: stats.triggered,
+            confidence: correlation_confidence(stats.triggered, total),
+        })
+    }
+
+    correlations.sort_by { a, b => cmp_f64_desc(a.lift, b.lift) }
+
+    let top_predictors: Vec<RuleCorrelation> = []
+    for c in correlations {
+        if c.lift > 1.2 && c.confidence != .Low {
+            top_predictors.push(c.clone())
+            if top_predictors.len() >= 10 {
+                break
+            }
+        }
+    }
+
+    let low_signal: Vec<RuleCorrelation> = []
+    for c in correlations {
+        if c.lift < 1.1 && c.times_triggered >= 5 {
+            low_signal.push(c.clone())
+            if low_signal.len() >= 5 {
+                break
+            }
+        }
+    }
+
+    let cat_map: Map<str, CategoryAccum> = Map.new()
+    for c in correlations {
+        let updated = cat_map.modify(c.category, { mut acc =>
+            acc.sum_rate += c.rejection_rate
+            acc.count += 1
+            if c.lift > acc.top_lift {
+                acc.top_lift = c.lift
+                acc.top_rule = c.rule_name.clone()
+            }
+        })
+        if !updated {
+            let top_rule = if c.lift > 0.0 { c.rule_name.clone() } else { "" }
+            let top_lift = if c.lift > 0.0 { c.lift } else { 0.0 }
+            cat_map.insert(
+                c.category.clone(),
+                CategoryAccum {
+                    sum_rate: c.rejection_rate,
+                    count: 1,
+                    top_rule: move top_rule,
+                    top_lift: top_lift,
+                },
+            )
+        }
+    }
+
+    let category_insights: Vec<CategoryInsight> = []
+    for cat_key in cat_map.keys_view() {
+        let .Some(acc) = cat_map.get_view(cat_key) else { continue }
+        let avg = acc.sum_rate / acc.count.to_f64()
+        category_insights.push(CategoryInsight {
+            category: cat_key.clone(),
+            avg_rejection_rate_when_triggered: avg,
+            rule_count: acc.count,
+            top_rule: acc.top_rule.clone(),
+        })
+    }
+    category_insights.sort_by { a, b =>
+        cmp_f64_desc(a.avg_rejection_rate_when_triggered, b.avg_rejection_rate_when_triggered)
+    }
+
+    let recs: Vec<str> = []
+    if top_predictors.len() > 0 {
+        let top = top_predictors[0]
+        let lift_s = format_fixed_1(top.lift)
+        recs.push(
+            "Rule \"${top.rule_name}\" has ${lift_s}x rejection lift. Consider auto-flagging submissions with this finding.",
+        )
+    }
+
+    for ci in category_insights {
+        if ci.category == "SECURITY" && ci.avg_rejection_rate_when_triggered > 0.7 {
+            let pct_s = format_fixed_0(ci.avg_rejection_rate_when_triggered * 100.0)
+            recs.push(
+                "SECURITY findings predict rejection ${pct_s}% of the time. Route these to senior reviewers.",
+            )
+            break
+        }
+    }
+
+    if !low_signal.is_empty() {
+        let names: Vec<str> = []
+        for l in low_signal {
+            names.push(l.rule_name.clone())
+        }
+        let joined = std.text.join(names, ", ")
+        recs.push(
+            "Rules [$joined] trigger often but rarely correlate with rejection. Consider reducing severity or improving precision.",
+        )
+    }
+
+    if total < 50 {
+        recs.push(
+            "Only ${total} submissions recorded. Collect more data for statistically significant insights.",
+        )
+    }
+
+    CorrelationReport {
+        generated_at: generated_at.clone(),
+        submission_count: total,
+        rejection_count: rejected,
+        baseline_rejection_rate: baseline_rate,
+        top_rejection_predictors: move top_predictors,
+        low_signal_rules: move low_signal,
+        category_insights: move category_insights,
+        recommendations: move recs,
+    }
+}
+
+priv struct RiskFactorEntry {
+    rule_id: str,
+    lift: f64,
+}
+
+/// Score a submission's priority based on historical rule correlations.
+pub fn score_submission_priority(
+    scan_report: ScanReport,
+    correlation_report: CorrelationReport,
+) -> SubmissionPriorityScore {
+    let lift_map: Map<str, f64> = Map.new()
+    for c in correlation_report.top_rejection_predictors {
+        lift_map.insert(c.rule_id.clone(), c.lift)
+    }
+
+    let total_lift: f64 = 0.0
+    let max_lift: f64 = 0.0
+    let rule_count: u64 = 0
+    let risk_factors: Vec<RiskFactorEntry> = []
+
+    for rule_id in scan_report.findings.keys_view() {
+        rule_count += 1
+        let lift = match lift_map.lookup(rule_id) {
+            .Some(v) => if v != 0.0 { v } else { 1.0 }
+            .None => 1.0
+        }
+        total_lift += lift
+        if lift > max_lift {
+            max_lift = lift
+        }
+        if lift > 1.2 {
+            risk_factors.push(RiskFactorEntry {
+                rule_id: rule_id.clone(),
+                lift: lift,
+            })
+        }
+    }
+
+    let avg_lift = if rule_count > 0 { total_lift / rule_count.to_f64() } else { 1.0 }
+    let raw_score = 50.0 + (avg_lift - 1.0) * 30.0 + (max_lift - 1.0) * 10.0
+    let score = std.f64.clamp(raw_score, 0.0, 100.0)
+
+    let risk_level: RiskLevel = if score >= 80.0 || max_lift >= 3.0 {
+        .Critical
+    } else if score >= 65.0 || max_lift >= 2.0 {
+        .High
+    } else if score >= 45.0 {
+        .Medium
+    } else {
+        .Low
+    }
+
+    risk_factors.sort_by { a, b => cmp_f64_desc(a.lift, b.lift) }
+    let top_factors: Vec<str> = []
+    let take = if risk_factors.len() < 3 { risk_factors.len() } else { 3 }
+    for i in 0..take {
+        top_factors.push(risk_factors[i].rule_id.clone())
+    }
+
+    SubmissionPriorityScore {
+        priority_score: js_round_u64(score),
+        risk_level: risk_level,
+        top_risk_factors: move top_factors,
+    }
+}
+
+// ============================================================================
+// PRIORITY SCORING (parity with analytics/priority.ts)
+// ============================================================================
+
+@derive(std.Copy, std.Eq, std.Show, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum AssetType {
+    Template,
+    App,
+}
+
+@derive(std.Copy, std.Eq, std.Show, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum CreatorTier {
+    New,
+    Returning,
+    Established,
+    Partner,
+}
+
+@derive(std.Copy, std.Eq, std.Show, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum Urgency {
+    Critical,
+    High,
+    Normal,
+    Low,
+}
+
+@derive(std.Copy, std.Eq, std.Show, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum SuggestedReviewer {
+    Senior,
+    Specialist,
+    Any,
+}
+
+@derive(std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct SubmissionContext {
+    pub submission_id: str,
+    pub asset_type: AssetType,
+    pub creator_tier: CreatorTier,
+    pub created_at: str = "",
+    pub days_in_queue: u64,
+    pub previous_rejections: u64 = 0,
+    @std.Json(omit_empty)
+    pub scan_report: Option<ScanReport> = .None,
+    @std.Json(omit_empty)
+    pub correlation_report: Option<CorrelationReport> = .None,
+}
+
+@derive(std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct PriorityFactor {
+    pub name: str,
+    pub weight: f64,
+    pub raw_value: f64,
+    pub contribution: f64,
+    pub description: str,
+}
+
+@derive(std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct PriorityScore {
+    pub score: u64,
+    pub factors: Vec<PriorityFactor>,
+    pub urgency: Urgency,
+    pub suggested_reviewer: SuggestedReviewer,
+    pub reasoning: Vec<str>,
+}
+
+@derive(std.Copy, std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct PriorityScoringConfig {
+    pub time_weight: f64 = 0.30,
+    pub creator_weight: f64 = 0.15,
+    pub asset_type_weight: f64 = 0.10,
+    pub risk_weight: f64 = 0.25,
+    pub correlation_weight: f64 = 0.20,
+    pub urgent_days: u64 = 5,
+    pub critical_days: u64 = 10,
+}
+
+@derive(std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct PrioritizedSubmission {
+    pub submission_id: str,
+    pub asset_type: AssetType,
+    pub creator_tier: CreatorTier,
+    pub created_at: str,
+    pub days_in_queue: u64,
+    pub previous_rejections: u64,
+    @std.Json(omit_empty)
+    pub scan_report: Option<ScanReport> = .None,
+    @std.Json(omit_empty)
+    pub correlation_report: Option<CorrelationReport> = .None,
+    pub priority: PriorityScore,
+}
+
+pub fn default_priority_config() -> PriorityScoringConfig {
+    PriorityScoringConfig {}
+}
+
+priv fn score_time_in_queue(days: u64, config: PriorityScoringConfig) -> f64 {
+    if days == 0 { return 20.0 }
+    if days <= 2 { return 35.0 }
+    if days <= 4 { return 50.0 }
+    if days < config.urgent_days { return 60.0 }
+    if days < config.critical_days { return 80.0 }
+    let extra = (days - config.critical_days).to_f64() * 5.0
+    std.f64.min(100.0, 80.0 + extra)
+}
+
+priv fn score_creator_tier(tier: CreatorTier) -> f64 {
+    match tier {
+        .Partner => 80.0
+        .Established => 65.0
+        .Returning => 50.0
+        .New => 35.0
+    }
+}
+
+priv fn creator_tier_label(tier: CreatorTier) -> str {
+    match tier {
+        .Partner => "partner"
+        .Established => "established"
+        .Returning => "returning"
+        .New => "new"
+    }
+}
+
+priv fn score_asset_type(asset: AssetType) -> f64 {
+    match asset {
+        .App => 70.0
+        .Template => 50.0
+    }
+}
+
+priv fn asset_type_label(asset: AssetType) -> str {
+    match asset {
+        .App => "app"
+        .Template => "template"
+    }
+}
+
+priv fn verdict_label(v: Verdict) -> str {
+    match v {
+        .Pass => "PASS"
+        .ActionRequired => "ACTION_REQUIRED"
+        .Rejected => "REJECTED"
+    }
+}
+
+/// Calculate priority score for a submission (parity with analytics/priority.ts).
+pub fn calculate_priority_score(
+    submission: SubmissionContext,
+    config: PriorityScoringConfig,
+) -> PriorityScore {
+    let factors: Vec<PriorityFactor> = []
+    let reasoning: Vec<str> = []
+
+    // 1. Time in Queue
+    let time_score = score_time_in_queue(submission.days_in_queue, config)
+    factors.push(PriorityFactor {
+        name: "Time in Queue",
+        weight: config.time_weight,
+        raw_value: submission.days_in_queue.to_f64(),
+        contribution: time_score * config.time_weight,
+        description: "${submission.days_in_queue} days waiting",
+    })
+    if submission.days_in_queue >= config.critical_days {
+        reasoning.push("Critical: ${submission.days_in_queue} days in queue (>= ${config.critical_days})")
+    } else if submission.days_in_queue >= config.urgent_days {
+        reasoning.push("Urgent: ${submission.days_in_queue} days in queue (>= ${config.urgent_days})")
+    }
+
+    // 2. Creator Tier
+    let creator_score = score_creator_tier(submission.creator_tier)
+    factors.push(PriorityFactor {
+        name: "Creator Tier",
+        weight: config.creator_weight,
+        raw_value: creator_score,
+        contribution: creator_score * config.creator_weight,
+        description: "${creator_tier_label(submission.creator_tier)} creator",
+    })
+    if submission.creator_tier == .Partner {
+        reasoning.push("Partner submission - prioritize")
+    } else if submission.creator_tier == .Established {
+        reasoning.push("Established creator - likely clean")
+    }
+
+    // 3. Asset Type
+    let asset_score = score_asset_type(submission.asset_type)
+    factors.push(PriorityFactor {
+        name: "Asset Type",
+        weight: config.asset_type_weight,
+        raw_value: asset_score,
+        contribution: asset_score * config.asset_type_weight,
+        description: asset_type_label(submission.asset_type),
+    })
+
+    // 4. Scan Risk Score
+    let risk_score: f64 = 50.0
+    let risk_desc = "Not scanned"
+    if submission.scan_report is .Some(sr) {
+        risk_desc = verdict_label(sr.verdict)
+        if submission.correlation_report is .Some(cr) {
+            let sp = score_submission_priority(sr, cr)
+            risk_score = sp.priority_score.to_f64()
+            if sp.risk_level == .Critical {
+                let joined = std.text.join(sp.top_risk_factors, ", ")
+                reasoning.push("Critical risk: $joined")
+            } else if sp.risk_level == .High {
+                reasoning.push("High risk findings detected")
+            }
+        } else {
+            risk_score = match sr.verdict {
+                .Pass => 30.0
+                .ActionRequired => 60.0
+                .Rejected => 90.0
+            }
+        }
+    }
+    factors.push(PriorityFactor {
+        name: "Scan Risk",
+        weight: config.risk_weight,
+        raw_value: risk_score,
+        contribution: risk_score * config.risk_weight,
+        description: move risk_desc,
+    })
+
+    // 5. Resubmission
+    let resubmit_score: f64 = if submission.previous_rejections > 0 { 70.0 } else { 50.0 }
+    let resubmit_desc = if submission.previous_rejections > 0 {
+        "Resubmission #${submission.previous_rejections + 1}"
+    } else {
+        "First submission"
+    }
+    factors.push(PriorityFactor {
+        name: "Resubmission",
+        weight: config.correlation_weight,
+        raw_value: resubmit_score,
+        contribution: resubmit_score * config.correlation_weight,
+        description: move resubmit_desc,
+    })
+    if submission.previous_rejections > 0 {
+        reasoning.push("Resubmission - creator addressed feedback")
+    }
+
+    let total_score: f64 = 0.0
+    for f in factors {
+        total_score += f.contribution
+    }
+
+    let urgency: Urgency = if total_score >= 75.0 || submission.days_in_queue >= config.critical_days {
+        .Critical
+    } else if total_score >= 60.0 || submission.days_in_queue >= config.urgent_days {
+        .High
+    } else if total_score >= 40.0 {
+        .Normal
+    } else {
+        .Low
+    }
+
+    let suggested_reviewer: SuggestedReviewer = if submission.asset_type == .App {
+        .Specialist
+    } else if risk_score >= 70.0 || submission.creator_tier == .New {
+        .Senior
+    } else {
+        .Any
+    }
+
+    PriorityScore {
+        score: js_round_u64(total_score),
+        factors: move factors,
+        urgency: urgency,
+        suggested_reviewer: suggested_reviewer,
+        reasoning: move reasoning,
+    }
+}
+
+/// Sort a queue of submissions by descending priority score.
+pub fn sort_queue_by_priority(
+    submissions: Vec<SubmissionContext>,
+    config: PriorityScoringConfig,
+) -> Vec<PrioritizedSubmission> {
+    let out: Vec<PrioritizedSubmission> = Vec.with_capacity(submissions.len())
+    for s in submissions {
+        let prio = calculate_priority_score(s, config)
+        out.push(PrioritizedSubmission {
+            submission_id: s.submission_id.clone(),
+            asset_type: s.asset_type,
+            creator_tier: s.creator_tier,
+            created_at: s.created_at.clone(),
+            days_in_queue: s.days_in_queue,
+            previous_rejections: s.previous_rejections,
+            scan_report: s.scan_report.clone(),
+            correlation_report: s.correlation_report.clone(),
+            priority: move prio,
+        })
+    }
+    out.sort_by { a, b =>
+        if a.priority.score > b.priority.score {
+            .Less
+        } else if a.priority.score < b.priority.score {
+            .Greater
+        } else {
+            .Equal
+        }
+    }
+    out
+}
+
+/// Filter queue by reviewer type (parity with analytics/priority.ts).
+pub fn filter_for_reviewer(
+    queue: Vec<PrioritizedSubmission>,
+    reviewer_type: SuggestedReviewer,
+) -> Vec<PrioritizedSubmission> {
+    if reviewer_type == .Any {
+        return queue.clone()
+    }
+    let out: Vec<PrioritizedSubmission> = []
+    for item in queue {
+        if item.priority.suggested_reviewer == reviewer_type || item.priority.suggested_reviewer == .Any {
+            out.push(item.clone())
+        }
+    }
+    out
+}
+
+// ============================================================================
+// SMART ROUTING (parity with analytics/routing.ts)
+// ============================================================================
+
+@derive(std.Copy, std.Eq, std.Show, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum AssetCategory {
+    Portfolio,
+    Business,
+    Ecommerce,
+    Agency,
+    Blog,
+    Saas,
+    Other,
+}
+
+priv fn asset_category_key(cat: AssetCategory) -> str {
+    match cat {
+        .Portfolio => "portfolio"
+        .Business => "business"
+        .Ecommerce => "ecommerce"
+        .Agency => "agency"
+        .Blog => "blog"
+        .Saas => "saas"
+        .Other => "other"
+    }
+}
+
+@derive(std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct ReviewerProfile {
+    pub id: str,
+    pub name: str,
+    pub asset_types: Vec<AssetType>,
+    pub category_expertise: Map<str, f64>,
+    pub senior_reviewer: bool,
+    pub current_workload: u64,
+    pub target_workload: u64,
+    pub accuracy_rate: f64,
+    pub avg_review_time: f64,
+    pub available: bool,
+}
+
+@derive(std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct SubmissionForRouting {
+    pub id: str,
+    pub asset_type: AssetType,
+    @std.Json(omit_empty)
+    pub category: Option<AssetCategory> = .None,
+    @std.Json(omit_empty)
+    pub priority: Option<PriorityScore> = .None,
+    @std.Json(omit_empty)
+    pub requires_senior: Option<bool> = .None,
+}
+
+@derive(std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct RoutingDecision {
+    pub reviewer_id: str,
+    pub reviewer_name: str,
+    pub confidence: f64,
+    pub reasons: Vec<str>,
+    pub alternative_reviewers: Vec<str>,
+}
+
+@derive(std.Copy, std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct RoutingConfig {
+    pub expertise_weight: f64 = 0.35,
+    pub workload_weight: f64 = 0.30,
+    pub accuracy_weight: f64 = 0.20,
+    pub speed_weight: f64 = 0.15,
+    pub max_workload_factor: f64 = 1.5,
+}
+
+pub fn default_routing_config() -> RoutingConfig {
+    RoutingConfig {}
+}
+
+pub fn default_reviewers() -> Vec<ReviewerProfile> {
+    let mariana_exp: Map<str, f64> = Map.new()
+    mariana_exp.insert("portfolio", 0.9)
+    mariana_exp.insert("business", 0.8)
+    mariana_exp.insert("agency", 0.8)
+
+    let natalia_exp: Map<str, f64> = Map.new()
+    natalia_exp.insert("ecommerce", 0.85)
+    natalia_exp.insert("business", 0.8)
+    natalia_exp.insert("saas", 0.75)
+
+    let pablo_exp: Map<str, f64> = Map.new()
+    pablo_exp.insert("saas", 0.95)
+    pablo_exp.insert("ecommerce", 0.7)
+
+    let vicki_exp: Map<str, f64> = Map.new()
+    vicki_exp.insert("portfolio", 0.8)
+    vicki_exp.insert("agency", 0.75)
+    vicki_exp.insert("business", 0.7)
+
+    let eric_exp: Map<str, f64> = Map.new()
+    eric_exp.insert("business", 0.85)
+    eric_exp.insert("ecommerce", 0.8)
+
+    [
+        ReviewerProfile {
+            id: "mariana",
+            name: "Mariana Segura",
+            asset_types: [.Template],
+            category_expertise: move mariana_exp,
+            senior_reviewer: true,
+            current_workload: 0,
+            target_workload: 15,
+            accuracy_rate: 0.95,
+            avg_review_time: 4.0,
+            available: true,
+        },
+        ReviewerProfile {
+            id: "natalia",
+            name: "Natalia Ledford",
+            asset_types: [.Template],
+            category_expertise: move natalia_exp,
+            senior_reviewer: true,
+            current_workload: 0,
+            target_workload: 12,
+            accuracy_rate: 0.93,
+            avg_review_time: 5.0,
+            available: true,
+        },
+        ReviewerProfile {
+            id: "pablo",
+            name: "Pablo Miranda",
+            asset_types: [.App, .Template],
+            category_expertise: move pablo_exp,
+            senior_reviewer: true,
+            current_workload: 0,
+            target_workload: 8,
+            accuracy_rate: 0.96,
+            avg_review_time: 8.0,
+            available: true,
+        },
+        ReviewerProfile {
+            id: "vicki",
+            name: "Vicki Chen",
+            asset_types: [.Template],
+            category_expertise: move vicki_exp,
+            senior_reviewer: false,
+            current_workload: 0,
+            target_workload: 8,
+            accuracy_rate: 0.85,
+            avg_review_time: 7.0,
+            available: true,
+        },
+        ReviewerProfile {
+            id: "eric",
+            name: "Eric Unger",
+            asset_types: [.Template],
+            category_expertise: move eric_exp,
+            senior_reviewer: false,
+            current_workload: 0,
+            target_workload: 8,
+            accuracy_rate: 0.87,
+            avg_review_time: 6.0,
+            available: true,
+        },
+    ]
+}
+
+pub struct ReviewRouter {
+    priv reviewers: Map<str, ReviewerProfile>,
+    priv config: RoutingConfig,
+}
+
+priv struct ScoredCandidate {
+    reviewer_id: str,
+    reviewer_name: str,
+    score: f64,
+    reasons: Vec<str>,
+}
+
+pub fn ReviewRouter.new(reviewers: Vec<ReviewerProfile>, config: RoutingConfig) -> ReviewRouter {
+    let map: Map<str, ReviewerProfile> = Map.new()
+    for r in reviewers {
+        map.insert(r.id.clone(), r.clone())
+    }
+    ReviewRouter {
+        reviewers: move map,
+        config: config,
+    }
+}
+
+pub fn ReviewRouter.set_reviewer(mut router: ReviewRouter, profile: ReviewerProfile) {
+    router.reviewers.insert(profile.id.clone(), profile.clone())
+}
+
+pub fn ReviewRouter.update_workload(mut router: ReviewRouter, reviewer_id: str, workload: u64) {
+    let _ = router.reviewers.modify(reviewer_id, { mut r =>
+        r.current_workload = workload
+    })
+}
+
+priv fn score_reviewer(
+    reviewer: ReviewerProfile,
+    submission: SubmissionForRouting,
+    config: RoutingConfig,
+) -> f64 {
+    let expertise_score: f64 = 0.5
+    if submission.category is .Some(cat) {
+        let key = asset_category_key(cat)
+        if reviewer.category_expertise.lookup(key) is .Some(val) && val > 0.0 {
+            expertise_score = val
+        }
+    }
+    if reviewer.asset_types.contains(submission.asset_type) {
+        expertise_score += 0.1
+    }
+    expertise_score = std.f64.min(1.0, expertise_score)
+
+    let workload_ratio = if reviewer.target_workload > 0 {
+        reviewer.current_workload.to_f64() / reviewer.target_workload.to_f64()
+    } else {
+        0.0
+    }
+    let workload_score = std.f64.max(0.0, 1.0 - workload_ratio * 0.5)
+    let accuracy_score = reviewer.accuracy_rate
+    let speed_score = std.f64.clamp(1.0 - (reviewer.avg_review_time - 2.0) / 22.0, 0.0, 1.0)
+
+    expertise_score * config.expertise_weight
+        + workload_score * config.workload_weight
+        + accuracy_score * config.accuracy_weight
+        + speed_score * config.speed_weight
+}
+
+priv fn explain_reviewer_score(
+    reviewer: ReviewerProfile,
+    submission: SubmissionForRouting,
+) -> Vec<str> {
+    let reasons: Vec<str> = []
+
+    if submission.category is .Some(cat) {
+        let key = asset_category_key(cat)
+        if reviewer.category_expertise.lookup(key) is .Some(expertise) && expertise > 0.0 {
+            if expertise >= 0.8 {
+                reasons.push("Expert in $key templates")
+            } else if expertise >= 0.6 {
+                reasons.push("Experienced with $key")
+            }
+        }
+    }
+
+    if submission.asset_type == .App && reviewer.asset_types.contains(.App) {
+        reasons.push("App specialist")
+    }
+
+    let workload_ratio = if reviewer.target_workload > 0 {
+        reviewer.current_workload.to_f64() / reviewer.target_workload.to_f64()
+    } else {
+        0.0
+    }
+    if workload_ratio < 0.5 {
+        reasons.push("Low current workload")
+    } else if workload_ratio > 1.0 {
+        reasons.push("Above target workload")
+    }
+
+    if (submission.requires_senior ?? false) && reviewer.senior_reviewer {
+        reasons.push("Senior reviewer for complex submission")
+    }
+
+    if reviewer.avg_review_time <= 4.0 {
+        reasons.push("Fast turnaround time")
+    }
+
+    if reasons.is_empty() {
+        reasons.push("Available reviewer")
+    }
+
+    reasons
+}
+
+/// Route a single submission to the best available reviewer.
+pub fn ReviewRouter.route(router: ReviewRouter, submission: SubmissionForRouting) -> RoutingDecision {
+    let scored: Vec<ScoredCandidate> = []
+    let need_senior = submission.requires_senior ?? false
+
+    for id in router.reviewers.keys_view() {
+        let .Some(r) = router.reviewers.get_view(id) else { continue }
+        if !r.available {
+            continue
+        }
+        if !r.asset_types.contains(submission.asset_type) {
+            continue
+        }
+        if need_senior && !r.senior_reviewer {
+            continue
+        }
+        let max_load = r.target_workload.to_f64() * router.config.max_workload_factor
+        if r.current_workload.to_f64() > max_load {
+            continue
+        }
+        let s = score_reviewer(r, submission, router.config)
+        let reasons = explain_reviewer_score(r, submission)
+        scored.push(ScoredCandidate {
+            reviewer_id: r.id.clone(),
+            reviewer_name: r.name.clone(),
+            score: s,
+            reasons: move reasons,
+        })
+    }
+
+    if scored.is_empty() {
+        return RoutingDecision {
+            reviewer_id: "",
+            reviewer_name: "",
+            confidence: 0.0,
+            reasons: ["No available reviewers for this submission type"],
+            alternative_reviewers: [],
+        }
+    }
+
+    scored.sort_by { a, b => cmp_f64_desc(a.score, b.score) }
+
+    let best = scored[0]
+    let alternatives: Vec<str> = []
+    let alt_end = if scored.len() < 4 { scored.len() } else { 4 }
+    for i in 1..alt_end {
+        alternatives.push(scored[i].reviewer_id.clone())
+    }
+
+    RoutingDecision {
+        reviewer_id: best.reviewer_id.clone(),
+        reviewer_name: best.reviewer_name.clone(),
+        confidence: best.score,
+        reasons: best.reasons.clone(),
+        alternative_reviewers: move alternatives,
+    }
+}
+
+/// Route a batch of submissions with simulated load balancing, then restore original workloads.
+pub fn ReviewRouter.route_batch(
+    mut router: ReviewRouter,
+    submissions: Vec<SubmissionForRouting>,
+) -> Map<str, RoutingDecision> {
+    let results: Map<str, RoutingDecision> = Map.new()
+
+    // Snapshot original workloads so we restore them cleanly.
+    let original_workloads: Map<str, u64> = Map.new()
+    for id in router.reviewers.keys_view() {
+        let .Some(r) = router.reviewers.get_view(id) else { continue }
+        original_workloads.insert(id.clone(), r.current_workload)
+    }
+
+    let sorted = submissions.clone()
+    sorted.sort_by { a, b =>
+        let ap = match a.priority {
+            .Some(p) => p.score
+            .None => 50
+        }
+        let bp = match b.priority {
+            .Some(p) => p.score
+            .None => 50
+        }
+        if ap > bp {
+            .Less
+        } else if ap < bp {
+            .Greater
+        } else {
+            .Equal
+        }
+    }
+
+    for sub in sorted {
+        let decision = router.route(sub)
+        if !decision.reviewer_id.is_empty() {
+            let _ = router.reviewers.modify(decision.reviewer_id, { mut r =>
+                r.current_workload += 1
+            })
+        }
+        results.insert(sub.id.clone(), move decision)
+    }
+
+    for id in original_workloads.keys_view() {
+        let .Some(orig) = original_workloads.lookup(id) else { continue }
+        let _ = router.reviewers.modify(id, { mut r =>
+            r.current_workload = orig
+        })
+    }
+
+    results
+}

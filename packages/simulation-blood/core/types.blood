@@ -1,0 +1,101 @@
+namespace simulation
+
+/// A simulated data item matching the Rust serde camelCase wire contract.
+@derive(std.Eq, std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct SimItem {
+    pub id: str,
+    pub title: str,
+    pub body: str,
+    pub source_type: str,
+    pub category: str,
+    pub score: f64,
+    pub status: str,
+    pub minutes_ago: i64,
+    @std.Json(omit_empty)
+    pub metadata: Option<str> = .None,
+}
+
+/// A log entry for the activity feed matching the Rust serde camelCase wire contract.
+@derive(std.Eq, std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct SimLogEntry {
+    pub minutes_ago: i64,
+    pub text: str,
+    pub entry_type: str,
+}
+
+/// Real-time metrics snapshot matching the Rust serde camelCase wire contract.
+@derive(std.Copy, std.Eq, std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct SimMetrics {
+    pub waiting_room: u32,
+    pub avg_wait_minutes: u32,
+    pub on_time_rate: u32,
+    pub no_show_rate: u32,
+    pub appointments_total: u32,
+    pub appointments_completed: u32,
+    pub automations_today: u32,
+    pub calls_processed: u32,
+    pub confirmations_sent: u32,
+    pub eligibility_checked: u32,
+    pub recalls_contacted: u32,
+    pub agents_completed: u32,
+    pub agents_awaiting: u32,
+    pub human_decisions: u32,
+}
+
+/// Complete simulation state at a point in time matching Rust SimState JSON.
+@derive(std.Eq, std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct SimState {
+    pub items: Vec<SimItem>,
+    pub activity_log: Vec<SimLogEntry>,
+    pub metrics: SimMetrics,
+    pub time_of_day: str,
+    pub simulation_time: i64,
+}
+
+/// Main simulation engine wrapper matching Rust Simulation API.
+@derive(std.Eq, std.Show)
+pub struct Simulation {
+    pub seed: u64,
+    pub scenario: str,
+}
+
+/// Create a new simulation with an explicit seed and scenario name.
+pub fn Simulation.new(seed: u64, scenario: str) -> Simulation {
+    Simulation { seed, scenario: scenario.clone() }
+}
+
+/// Create a simulation with a day-level seed derived from Unix timestamp seconds.
+pub fn Simulation.from_timestamp(timestamp_secs: i64, scenario: str) -> Simulation {
+    let day_seed = (timestamp_secs / 86400).cast_unsigned()
+    Simulation { seed: day_seed, scenario: scenario.clone() }
+}
+
+/// Generate the complete simulation state at a given timestamp in milliseconds.
+pub fn Simulation.state_at(sim: Simulation, timestamp_ms: i64) -> SimState {
+    if sim.scenario == "dental" {
+        dental_generate(sim.seed, timestamp_ms)
+    } else {
+        dental_generate(sim.seed, timestamp_ms)
+    }
+}
+
+/// Generate just the items at a given timestamp in milliseconds.
+pub fn Simulation.items_at(sim: Simulation, timestamp_ms: i64) -> Vec<SimItem> {
+    sim.state_at(timestamp_ms).items
+}
+
+/// Generate just the metrics at a given timestamp in milliseconds.
+pub fn Simulation.metrics_at(sim: Simulation, timestamp_ms: i64) -> SimMetrics {
+    sim.state_at(timestamp_ms).metrics
+}
+
+/// Generate up to `count` activity log entries at a given timestamp in milliseconds.
+pub fn Simulation.activity_log_at(sim: Simulation, timestamp_ms: i64, count: u64) -> Vec<SimLogEntry> {
+    let log = sim.state_at(timestamp_ms).activity_log
+    log.truncate(count)
+    log
+}

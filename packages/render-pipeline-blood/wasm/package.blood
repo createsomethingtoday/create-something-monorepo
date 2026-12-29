@@ -1,0 +1,17 @@
+Package {
+    name: "render_pipeline_wasm"
+    version: "0.1.0"
+    caps: []
+    ffi: Ffi {
+        symbols: [
+            "floor_plan_svg",
+            "section_svg",
+            "room_section_svg",
+            "normalize_recipe",
+            "render_pipeline_version",
+        ]
+    }
+    deps: [
+        Dep { name: "render_pipeline_core", source: .Path { path: "../core" }, caps: [] }
+    ]
+}

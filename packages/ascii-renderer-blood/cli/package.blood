@@ -1,0 +1,9 @@
+Package {
+    name: "ascii_renderer_cli"
+    version: "0.1.0"
+    entry: "ascii_renderer_cli.main"
+    caps: [.Env, .Stdio]
+    deps: [
+        Dep { name: "ascii_renderer", source: .Path { path: "../core" }, caps: [] }
+    ]
+}

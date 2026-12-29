@@ -1,0 +1,128 @@
+namespace bundle_scanner_core
+
+/// Format a non-negative f64 with 1 decimal place (parity with JS `.toFixed(1)`).
+pub fn format_fixed_1(v: f64) -> str {
+    let clamped = if v < 0.0 { 0.0 } else { v }
+    let scaled = std.f64.floor(clamped * 10.0 + 0.5).to_u64()
+    let whole = scaled / 10
+    let tenths = scaled % 10
+    "${whole}.${tenths}"
+}
+
+/// Format a non-negative f64 with 0 decimal places (parity with JS `.toFixed(0)`).
+pub fn format_fixed_0(v: f64) -> str {
+    let clamped = if v < 0.0 { 0.0 } else { v }
+    let rounded = std.f64.floor(clamped + 0.5).to_u64()
+    "${rounded}"
+}
+
+/// Generate a rejection email draft based on scan findings (parity with utils/email.ts).
+pub fn generate_rejection_email(report: ScanReport) -> str {
+    let blockers: Vec<FindingGroup> = []
+    let review_items: Vec<FindingGroup> = []
+
+    for key in report.findings.keys_view() {
+        let .Some(g) = report.findings.get_view(key) else { continue }
+        if g.count > 0 && (g.rule.severity == .Blocker || g.rule.review_bucket == .AutoReject) {
+            blockers.push(g.to_owned())
+        }
+        if g.count > 0 && (g.rule.severity == .High || g.rule.review_bucket == .ActionRequired) {
+            review_items.push(g.to_owned())
+        }
+    }
+
+    let lines: Vec<str> = [
+        "Subject: App Bundle Review - Action Required",
+        "",
+        "Hi there,",
+        "",
+        "Thank you for submitting your app to the Webflow Marketplace. After reviewing your bundle, we've identified some issues that need to be addressed before we can proceed.",
+        "",
+    ]
+
+    if !blockers.is_empty() {
+        lines.push("## Critical Issues (Must Fix)")
+        lines.push("")
+
+        for group in blockers {
+            lines.push("### ${group.rule.name}")
+            lines.push("- **Category:** ${group.rule.category}")
+            lines.push("- **Description:** ${group.rule.description}")
+            lines.push("- **Occurrences:** ${group.count}")
+
+            let ex_count = if group.items.len() < 3 { group.items.len() } else { 3 }
+            if ex_count > 0 {
+                lines.push("- **Examples:**")
+                for i in 0..ex_count {
+                    let item = group.items[i]
+                    lines.push("  - `${item.file_path}:${item.line}` - ${item.trigger_token}")
+                }
+            }
+            lines.push("")
+        }
+    }
+
+    if !review_items.is_empty() {
+        lines.push("## Items Requiring Clarification")
+        lines.push("")
+
+        for group in review_items {
+            lines.push("### ${group.rule.name}")
+            lines.push("- **Description:** ${group.rule.description}")
+            lines.push("- **Occurrences:** ${group.count}")
+            lines.push("")
+        }
+    }
+
+    lines.push("## Next Steps")
+    lines.push("")
+    lines.push("1. Address the critical issues listed above")
+    lines.push("2. Provide explanations for any items requiring clarification")
+    lines.push("3. Re-submit your bundle for review")
+    lines.push("")
+    lines.push("If you have questions about any of these findings, please reply to this email and we'll be happy to clarify.")
+    lines.push("")
+    lines.push("Best regards,")
+    lines.push("Webflow Marketplace Review Team")
+    lines.push("")
+    lines.push("---")
+    lines.push("Report ID: ${report.run_id}")
+    lines.push("Generated: ${report.created_at}")
+
+    std.text.join(lines, "\n")
+}
+
+/// Generate a pass email draft (parity with utils/email.ts).
+pub fn generate_pass_email(report: ScanReport) -> str {
+    let kb_str = format_fixed_1(report.bundle_summary.total_bytes.to_f64() / 1024.0)
+    let verdict_str = match report.verdict {
+        .Pass => "PASS"
+        .ActionRequired => "ACTION_REQUIRED"
+        .Rejected => "REJECTED"
+    }
+
+    let lines: Vec<str> = [
+        "Subject: App Bundle Review - Approved",
+        "",
+        "Hi there,",
+        "",
+        "Great news! Your app bundle has passed our automated security and policy review.",
+        "",
+        "## Summary",
+        "",
+        "- **Files Scanned:** ${report.bundle_summary.scanned_file_count}",
+        "- **Total Size:** $kb_str KB",
+        "- **Verdict:** $verdict_str",
+        "",
+        "Your submission will now proceed to the next stage of the review process.",
+        "",
+        "Best regards,",
+        "Webflow Marketplace Review Team",
+        "",
+        "---",
+        "Report ID: ${report.run_id}",
+        "Generated: ${report.created_at}",
+    ]
+
+    std.text.join(lines, "\n")
+}

@@ -1,0 +1,14 @@
+Package {
+    name: "ascii_renderer_wasm"
+    version: "0.1.0"
+    caps: []
+    ffi: Ffi {
+        symbols: ["render_*"]
+        common: Link {
+            ld_flags: ["--export-memory"]
+        }
+    }
+    deps: [
+        Dep { name: "ascii_renderer", source: .Path { path: "../core" }, caps: [] }
+    ]
+}

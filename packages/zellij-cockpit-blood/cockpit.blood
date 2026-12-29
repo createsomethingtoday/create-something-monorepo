@@ -1,0 +1,546 @@
+namespace zellij_cockpit
+
+pub const PIPE_TASK_NAME: str = "create-something-task"
+pub const DEFAULT_CACHE_ROOT: str = "/cache"
+pub const MAX_TASK_KEY_LEN: u64 = 64
+
+/// Task metadata observed by the Zellij cockpit sidebar.
+/// Matches `Task` in `packages/zellij-cockpit/src/main.rs` field-for-field.
+@derive(std.Eq, std.Show, std.Json)
+pub struct Task {
+    pub title: str = "",
+    pub issue: str = "",
+    pub pane_id: Option<u32> = .None,
+    pub agent_state: str = "",
+    pub evidence: str = "",
+}
+
+/// Minimal pane projection matching the fields `main.rs` reads from `PaneManifest`.
+@derive(std.Copy, std.Eq, std.Show, std.Json)
+pub struct PaneInfo {
+    pub id: u32,
+    pub is_plugin: bool = false,
+    pub exited: bool = false,
+}
+
+/// Events handled by the cockpit state machine.
+@derive(std.Eq, std.Show)
+pub enum CockpitEvent {
+    PermissionGranted,
+    PermissionDenied,
+    PaneUpdate { panes: Vec<PaneInfo> },
+    KeyEnter,
+    LeftClick,
+    Other,
+}
+
+/// Outcome of a state-machine transition: whether to redraw and optional pane to focus.
+@derive(std.Copy, std.Eq, std.Show, std.Json)
+pub struct UpdateOutcome {
+    pub redraw: bool,
+    pub focus_pane_id: Option<u32>,
+}
+
+/// Pipe message envelope matching Zellij `PipeMessage` fields read by `main.rs`.
+@derive(std.Eq, std.Show, std.Json)
+pub struct PipeMessage {
+    pub name: str,
+    pub payload: Option<str> = .None,
+}
+
+/// Cockpit plugin state matching `State` in `packages/zellij-cockpit/src/main.rs`.
+@derive(std.Eq, std.Show)
+pub struct State {
+    pub task: Task = Task {},
+    pub present: bool = false,
+    pub exited: bool = false,
+    pub allowed: bool = false,
+    pub cache_file: Option<str> = .None,
+}
+
+/// Strict `task_key` validator: non-empty, <= 64 bytes, ASCII alphanumeric or `-` or `_`.
+pub fn is_valid_task_key(key: str) -> bool {
+    if key.is_empty() || key.len() > MAX_TASK_KEY_LEN {
+        return false
+    }
+    for i in 0..key.len() {
+        let b = key.byte(i)
+        let ok = (b >= 'a' && b <= 'z')
+            || (b >= 'A' && b <= 'Z')
+            || (b >= '0' && b <= '9')
+            || b == '-'
+            || b == '_'
+        if !ok {
+            return false
+        }
+    }
+    true
+}
+
+/// Build cache file path under `cache_root` (default `/cache`).
+pub fn cache_path_for_key(cache_root: str, key: str) -> Option<str> {
+    if !is_valid_task_key(key) {
+        return .None
+    }
+    let root = if cache_root.is_empty() { DEFAULT_CACHE_ROOT } else { cache_root }
+    if root.ends_with("/") {
+        .Some("${root}create-something-${key}.json")
+    } else {
+        .Some("${root}/create-something-${key}.json")
+    }
+}
+
+/// Strict unsigned 32-bit decimal parser matching Rust `str::parse::<u32>().ok()`.
+pub fn parse_u32_strict(raw: str) -> Option<u32> {
+    if raw.is_empty() {
+        return .None
+    }
+    for i in 0..raw.len() {
+        let b = raw.byte(i)
+        if b < '0' || b > '9' {
+            return .None
+        }
+    }
+    let val = std.num.parse_u64(raw) catch {
+        std.Malformed { .. } => return .None
+        std.Overflow { .. } => return .None
+    }
+    if val > std.u32.MAX.to_u64() {
+        return .None
+    }
+    .Some(val.to_u32())
+}
+
+/// Returns true for Unicode General_Category=Cc control characters:
+/// C0 (`U+0000..=U+001F`), DEL (`U+007F`), and C1 (`U+0080..=U+009F`).
+/// Matches Rust's `char::is_control()`.
+pub fn is_control_scalar(c: u32) -> bool {
+    c < 0x20 || (c >= 0x7F && c <= 0x9F)
+}
+
+/// Strip all terminal control characters and truncate to `cols` Unicode scalar characters.
+/// Byte-for-byte parity with `clean_line(text: &str, cols: usize)` in `main.rs`.
+pub fn clean_line(text: str, cols: u64) -> str {
+    if cols == 0 {
+        return ""
+    }
+    let out = ""
+    let count: u64 = 0
+    for c in text.chars() {
+        if is_control_scalar(c) {
+            continue
+        }
+        if count >= cols {
+            break
+        }
+        std.text.push_scalar(mut out, c)
+        count += 1
+    }
+    out
+}
+
+/// Compute focus target pane ID matching `State::focus` in `main.rs`.
+pub fn State.focus_target(state: State) -> Option<u32> {
+    if state.allowed && state.present && !state.exited {
+        state.task.pane_id
+    } else {
+        .None
+    }
+}
+
+/// Load plugin configuration and hydrate from cache file if `pane_id` matches.
+/// Mirrors `ZellijPlugin::load` in `main.rs`.
+pub fn State.load_config(mut state: State, config: Map<str, str>, cache_root: str = DEFAULT_CACHE_ROOT)
+    needs { std.sys.Fs } {
+    state.task.title = config.lookup("task_title") ?? ""
+    state.task.issue = config.lookup("issue") ?? ""
+    state.task.pane_id = match config.lookup("pane_id") {
+        .Some(raw) => parse_u32_strict(raw)
+        .None => .None
+    }
+    state.cache_file = match config.lookup("task_key") {
+        .Some(key) => cache_path_for_key(cache_root, key)
+        .None => .None
+    }
+    if state.cache_file is .Some(file) {
+        let maybe_text: Option<str> = try {
+            .Some(std.sys.Fs.read_text(file)?)
+        } catch {
+            std.sys.IoError { .. } => .None
+            std.Malformed { .. } => .None
+        }
+        if maybe_text is .Some(text) {
+            let maybe_task: Option<Task> = try {
+                .Some(std.json.decode<Task>(text)?)
+            } catch {
+                std.json.Bad { .. } => .None
+            }
+            if maybe_task is .Some(cached) {
+                if cached.pane_id == state.task.pane_id {
+                    state.task = move cached
+                }
+            }
+        }
+    }
+}
+
+/// Advance the cockpit state machine on an event.
+/// Mirrors `ZellijPlugin::update` in `main.rs`.
+pub fn State.update(mut state: State, event: CockpitEvent) -> UpdateOutcome {
+    match event {
+        .PermissionGranted => {
+            state.allowed = true
+            UpdateOutcome { redraw: true, focus_pane_id: .None }
+        }
+        .PaneUpdate { panes } => {
+            let found = false
+            let exited = false
+            for p in panes {
+                if !p.is_plugin && state.task.pane_id == .Some(p.id) {
+                    found = true
+                    exited = p.exited
+                    break
+                }
+            }
+            state.present = found
+            state.exited = exited
+            UpdateOutcome { redraw: true, focus_pane_id: .None }
+        }
+        .KeyEnter => UpdateOutcome { redraw: true, focus_pane_id: state.focus_target() }
+        .LeftClick => UpdateOutcome { redraw: true, focus_pane_id: state.focus_target() }
+        .PermissionDenied => UpdateOutcome { redraw: true, focus_pane_id: .None }
+        .Other => UpdateOutcome { redraw: true, focus_pane_id: .None }
+    }
+}
+
+/// Process a Zellij pipe message (presentation update only; never executes or approves input).
+/// Atomically persists the updated task via `<cache_file>.<writer_id>.tmp` + `rename` when configured.
+/// Mirrors `ZellijPlugin::pipe` in `main.rs`.
+pub fn State.pipe(mut state: State, message: PipeMessage, writer_id: u32 = 1) -> bool
+    needs { std.sys.Fs } {
+    if message.name != PIPE_TASK_NAME {
+        return false
+    }
+    let .Some(payload) = message.payload else {
+        return false
+    }
+    let maybe_task: Option<Task> = try {
+        .Some(std.json.decode<Task>(payload)?)
+    } catch {
+        std.json.Bad { .. } => .None
+    }
+    let .Some(task) = maybe_task else {
+        return false
+    }
+    if task.pane_id != state.task.pane_id {
+        state.present = false
+    }
+    state.task = move task
+    if state.cache_file is .Some(file) {
+        let encoded = std.json.encode(state.task)
+        let temp = "${file}.${writer_id}.tmp"
+        let wrote = try {
+            std.sys.write_text(temp, encoded)?
+            true
+        } catch {
+            std.sys.IoError { .. } => false
+        }
+        if wrote {
+            let _ = try {
+                std.sys.Fs.rename(temp, file)?
+                true
+            } catch {
+                std.sys.IoError { .. } => false
+            }
+        }
+    }
+    true
+}
+
+/// Compute the terminal status label matching `ZellijPlugin::render` in `main.rs`.
+pub fn State.terminal_status(state: State) -> str {
+    if !state.allowed {
+        "Permission needed"
+    } else if state.task.pane_id is .None {
+        "No worker assigned"
+    } else if !state.present {
+        "Worker missing"
+    } else if state.exited {
+        "Worker exited"
+    } else {
+        "Connected"
+    }
+}
+
+/// Compute the agent status label matching `ZellijPlugin::render` in `main.rs`.
+pub fn State.agent_label(state: State) -> str {
+    if state.present && !state.exited && !state.task.agent_state.is_empty() {
+        state.task.agent_state.clone()
+    } else {
+        "Unknown"
+    }
+}
+
+/// Render the exact 14-line cockpit layout, sanitized and bounded to `(rows, cols)`.
+pub fn State.render_lines(state: State, rows: u64, cols: u64) -> Vec<str> {
+    let terminal = state.terminal_status()
+    let agent = state.agent_label()
+    let pane_label = match state.task.pane_id {
+        .Some(id) => "${id}"
+        .None => "unassigned"
+    }
+
+    let raw_lines: Vec<str> = [
+        "CREATE SOMETHING",
+        "",
+        state.task.issue.clone(),
+        state.task.title.clone(),
+        "",
+        "Terminal: $terminal",
+        "Last agent state: $agent",
+        "Pane: $pane_label",
+        "",
+        "Enter / click: focus worker",
+        "",
+        "Completion: Codex verifies",
+        "",
+        state.task.evidence.clone(),
+    ]
+
+    let limit = if rows < raw_lines.len() { rows } else { raw_lines.len() }
+    let out: Vec<str> = Vec.with_capacity(limit)
+    for i in 0..limit {
+        out.push(clean_line(raw_lines[i], cols))
+    }
+    out
+}
+
+/// Render the cockpit frame with trailing newline per emitted line (matching `println!` in `main.rs`).
+pub fn State.render(state: State, rows: u64, cols: u64) -> str {
+    let lines = state.render_lines(rows, cols)
+    let out = ""
+    for line in lines {
+        out.push(line)
+        out.push("\n")
+    }
+    out
+}
+
+test "clean_line strips controls and truncates by scalar count" {
+    assert clean_line("a\x1bb\nc", 10) == "abc"
+    assert clean_line("hello", 3) == "hel"
+    assert clean_line("hello", 0) == ""
+    assert clean_line("\r\t\x7fok", 10) == "ok"
+    // C1 control U+0085 (NEL) and U+009B (CSI) stripped while keeping Unicode scalars
+    let with_c1 = ""
+    with_c1.push("ok")
+    std.text.push_scalar(mut with_c1, 0x85)
+    std.text.push_scalar(mut with_c1, 0x9B)
+    with_c1.push("→done")
+    assert clean_line(with_c1, 10) == "ok→done"
+    assert clean_line(with_c1, 3) == "ok→"
+}
+
+test "task_key validation matches Rust rules" {
+    assert is_valid_task_key("cre-2971_worker1")
+    assert !is_valid_task_key("")
+    assert !is_valid_task_key("../escape")
+    assert !is_valid_task_key("has space")
+    assert !is_valid_task_key("a.b")
+    let max_ok = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    assert max_ok.len() == 64
+    assert is_valid_task_key(max_ok)
+    let too_long = "${max_ok}a"
+    assert !is_valid_task_key(too_long)
+}
+
+test "Task JSON decode defaults missing fields, explicit null, and ignores unknown fields" {
+    let empty = std.json.decode<Task>("{}")?
+    assert empty == Task {}
+    let partial = std.json.decode<Task>("{\"title\":\"Hi\",\"pane_id\":7,\"unknown_key\":true}")?
+    assert partial.title == "Hi"
+    assert partial.issue == ""
+    assert partial.pane_id == .Some(7)
+    assert partial.agent_state == ""
+    assert partial.evidence == ""
+    let explicit_null = std.json.decode<Task>("{\"pane_id\":null,\"issue\":\"CRE-1\"}")?
+    assert explicit_null.pane_id is .None
+    assert explicit_null.issue == "CRE-1"
+}
+
+test "pipe preserves present when pane_id is unchanged" {
+    provide { std.sys.MemFs } {
+        let state = State {
+            task: Task { pane_id: .Some(5) },
+            present: true,
+            exited: false,
+            allowed: true,
+            cache_file: .None,
+        }
+        assert state.pipe(PipeMessage {
+            name: PIPE_TASK_NAME,
+            payload: .Some("{\"pane_id\":5,\"agent_state\":\"testing\",\"evidence\":\"ok\"}"),
+        })
+        assert state.present
+        assert state.terminal_status() == "Connected"
+        assert state.agent_label() == "testing"
+    }
+}
+
+test "state machine transitions and focus gating across all terminal states" {
+    let state = State {}
+    assert state.terminal_status() == "Permission needed"
+    assert state.update(.KeyEnter).focus_pane_id is .None
+
+    let _ = state.update(.PermissionGranted)
+    assert state.terminal_status() == "No worker assigned"
+    assert state.update(.LeftClick).focus_pane_id is .None
+
+    state.task.pane_id = .Some(42)
+    assert state.terminal_status() == "Worker missing"
+    assert state.update(.KeyEnter).focus_pane_id is .None
+
+    // Plugin pane with same id must be ignored
+    let _ = state.update(.PaneUpdate {
+        panes: [PaneInfo { id: 42, is_plugin: true, exited: false }],
+    })
+    assert !state.present
+    assert state.terminal_status() == "Worker missing"
+
+    // Real terminal pane present and running -> Connected + focus allowed
+    let _ = state.update(.PaneUpdate {
+        panes: [PaneInfo { id: 42, is_plugin: false, exited: false }],
+    })
+    assert state.present
+    assert !state.exited
+    assert state.terminal_status() == "Connected"
+    assert state.update(.KeyEnter).focus_pane_id == .Some(42)
+    assert state.update(.LeftClick).focus_pane_id == .Some(42)
+
+    // Exited worker -> Worker exited + focus blocked + agent Unknown
+    state.task.agent_state = "running"
+    let _ = state.update(.PaneUpdate {
+        panes: [PaneInfo { id: 42, is_plugin: false, exited: true }],
+    })
+    assert state.terminal_status() == "Worker exited"
+    assert state.agent_label() == "Unknown"
+    assert state.update(.KeyEnter).focus_pane_id is .None
+}
+
+test "load_config and pipe persist atomically on MemFs and respect pane_id invariant" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/cache")?
+        let cfg: Map<str, str> = Map.new()
+        cfg.insert("task_title", "Port cockpit")
+        cfg.insert("issue", "CRE-2971")
+        cfg.insert("pane_id", "7")
+        cfg.insert("task_key", "cre-2971")
+
+        let state = State {}
+        state.load_config(cfg)
+        assert state.cache_file == .Some("/cache/create-something-cre-2971.json")
+        assert state.task.pane_id == .Some(7)
+
+        // Unknown pipe name rejected
+        assert !state.pipe(PipeMessage {
+            name: "other-pipe",
+            payload: .Some("{\"title\":\"x\"}"),
+        })
+
+        // Valid pipe persists and resets present if pane_id changes
+        state.present = true
+        let accepted = state.pipe(PipeMessage {
+            name: PIPE_TASK_NAME,
+            payload: .Some("{\"title\":\"Updated\",\"issue\":\"CRE-2971\",\"pane_id\":9,\"agent_state\":\"editing\",\"evidence\":\"checks pass\"}"),
+        }, 77)
+        assert accepted
+        assert !state.present
+        assert state.task.pane_id == .Some(9)
+        assert std.sys.Fs.exists("/cache/create-something-cre-2971.json")?
+        assert !std.sys.Fs.exists("/cache/create-something-cre-2971.json.77.tmp")?
+
+        // Reload with matching pane_id=9 hydrates cached task
+        let cfg_match: Map<str, str> = Map.new()
+        cfg_match.insert("task_title", "Stale")
+        cfg_match.insert("issue", "CRE-0")
+        cfg_match.insert("pane_id", "9")
+        cfg_match.insert("task_key", "cre-2971")
+        let reloaded = State {}
+        reloaded.load_config(cfg_match)
+        assert reloaded.task.title == "Updated"
+        assert reloaded.task.agent_state == "editing"
+        assert reloaded.task.evidence == "checks pass"
+
+        // Reload with mismatched pane_id=12 ignores cache
+        let cfg_mismatch: Map<str, str> = Map.new()
+        cfg_mismatch.insert("task_title", "Fresh")
+        cfg_mismatch.insert("issue", "CRE-2971")
+        cfg_mismatch.insert("pane_id", "12")
+        cfg_mismatch.insert("task_key", "cre-2971")
+        let fresh = State {}
+        fresh.load_config(cfg_mismatch)
+        assert fresh.task.title == "Fresh"
+        assert fresh.task.pane_id == .Some(12)
+    }
+}
+
+test "render emits exact 14-line cockpit layout" {
+    let state = State {
+        task: Task {
+            title: "Verify parity",
+            issue: "CRE-2971",
+            pane_id: .Some(5),
+            agent_state: "thinking",
+            evidence: "tests green",
+        },
+        present: true,
+        exited: false,
+        allowed: true,
+        cache_file: .None,
+    }
+    let lines = state.render_lines(20, 80)
+    assert lines.len() == 14
+    assert lines[0] == "CREATE SOMETHING"
+    assert lines[1] == ""
+    assert lines[2] == "CRE-2971"
+    assert lines[3] == "Verify parity"
+    assert lines[4] == ""
+    assert lines[5] == "Terminal: Connected"
+    assert lines[6] == "Last agent state: thinking"
+    assert lines[7] == "Pane: 5"
+    assert lines[8] == ""
+    assert lines[9] == "Enter / click: focus worker"
+    assert lines[10] == ""
+    assert lines[11] == "Completion: Codex verifies"
+    assert lines[12] == ""
+    assert lines[13] == "tests green"
+
+    // Row truncation
+    let short = state.render_lines(6, 12)
+    assert short.len() == 6
+    assert short[0] == "CREATE SOMET"
+    assert short[5] == "Terminal: Co"
+}
+
+test "clean_line property: never emits ASCII or C1 control chars and never exceeds cols" (seed: u64, mut random: std.Tape) {
+    let _ = seed
+    let base = random.utf8(64)
+    let cols = random.uint_span(0, 48)
+    // Inject explicit C0, ESC, DEL, and C1 control scalars into fuzz input
+    let dirty = ""
+    dirty.push("\x1b[31m")
+    dirty.push(base)
+    std.text.push_scalar(mut dirty, 0x07)
+    std.text.push_scalar(mut dirty, 0x7F)
+    std.text.push_scalar(mut dirty, 0x85)
+    std.text.push_scalar(mut dirty, 0x9F)
+
+    let cleaned = clean_line(dirty, cols)
+    let scalar_count: u64 = 0
+    for c in cleaned.chars() {
+        assert !is_control_scalar(c)
+        assert c >= 0x20 && (c < 0x7F || c > 0x9F)
+        scalar_count += 1
+    }
+    assert scalar_count <= cols
+}

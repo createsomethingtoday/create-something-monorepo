@@ -1,0 +1,99 @@
+namespace simulation
+
+/// Time-of-day band governing simulated practice activity patterns.
+@derive(std.Copy, std.Eq, std.Show)
+pub enum TimeOfDay {
+    /// 6am - 9am: Opening, preparation
+    EarlyMorning,
+    /// 9am - 12pm: Peak activity
+    Morning,
+    /// 12pm - 2pm: Lunch lull
+    Midday,
+    /// 2pm - 5pm: Afternoon steady
+    Afternoon,
+    /// 5pm - 7pm: Closing rush
+    LateAfternoon,
+    /// 7pm - 6am: Closed/minimal
+    Evening,
+}
+
+/// Determine time of day from local hour (0-23).
+pub fn TimeOfDay.from_hour(hour: u32) -> TimeOfDay {
+    if hour >= 6 && hour <= 8 {
+        .EarlyMorning
+    } else if hour >= 9 && hour <= 11 {
+        .Morning
+    } else if hour >= 12 && hour <= 13 {
+        .Midday
+    } else if hour >= 14 && hour <= 16 {
+        .Afternoon
+    } else if hour >= 17 && hour <= 18 {
+        .LateAfternoon
+    } else {
+        .Evening
+    }
+}
+
+/// Compute business progress in [0.0, 1.0] across 8am (480) to 6pm (1080).
+pub fn TimeOfDay.business_progress(_t: TimeOfDay, minute_of_day: u32) -> f64 {
+    let start: u32 = 480
+    let end: u32 = 1080
+
+    if minute_of_day < start {
+        0.0
+    } else if minute_of_day > end {
+        1.0
+    } else {
+        (minute_of_day - start).to_f64() / (end - start).to_f64()
+    }
+}
+
+/// Wire string identifier matching Rust TimeOfDay::as_str.
+pub fn TimeOfDay.as_str(t: TimeOfDay) -> str {
+    match t {
+        .EarlyMorning => "early_morning"
+        .Morning => "morning"
+        .Midday => "midday"
+        .Afternoon => "afternoon"
+        .LateAfternoon => "late_afternoon"
+        .Evening => "evening"
+    }
+}
+
+/// Derived local simulation clock (US Central Time, UTC-6).
+@derive(std.Copy, std.Eq, std.Show)
+pub struct SimTime {
+    /// Day of week (0 = Sunday, 6 = Saturday)
+    pub day_of_week: u32,
+    /// Time of day band
+    pub time_of_day: TimeOfDay,
+    /// Business progress in [0.0, 1.0]
+    pub business_progress: f64,
+}
+
+/// Compute local simulation time from Unix epoch milliseconds (CST UTC-6).
+/// Preserves exact Rust truncating division and Euclidean modulo behavior for negative timestamps.
+pub fn SimTime.from_timestamp_ms(timestamp_ms: i64) -> SimTime {
+    let ts_secs = timestamp_ms / 1000
+    let tz_offset_secs: i64 = -6 * 3600
+    let local_ts_secs = ts_secs + tz_offset_secs
+
+    let secs_in_day: i64 = 86400
+    let day_secs = ((local_ts_secs % secs_in_day) + secs_in_day) % secs_in_day
+
+    let hour = (day_secs / 3600).to_u32()
+    let minute_of_day = (day_secs / 60).to_u32()
+
+    // Jan 1, 1970 was Thursday (4)
+    let days_since_epoch = local_ts_secs / secs_in_day
+    let day_of_week = (((days_since_epoch + 4) % 7 + 7) % 7).to_u32()
+
+    let time_of_day = TimeOfDay.from_hour(hour)
+    let business_progress = time_of_day.business_progress(minute_of_day)
+
+    SimTime {
+        day_of_week,
+        time_of_day,
+        business_progress,
+    }
+}

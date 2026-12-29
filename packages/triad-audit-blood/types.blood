@@ -1,0 +1,203 @@
+namespace triad_audit
+
+pub const VERSION: str = "0.1.0-blood"
+
+/// Round a floating-point score to 1 decimal place (matches `Math.round(x * 10) / 10`).
+pub fn round1(x: f64) -> f64 {
+    std.f64.round(x * 10.0) / 10.0
+}
+
+/// Format an f64 rounded to 1 decimal place (e.g. `8.5` or `10` / `8.0`).
+pub fn format_score_1(x: f64) -> str {
+    let out = ""
+    std.text.push_f64_trimmed(mut out, round1(x), 1)
+    out
+}
+
+/// Violation matching `packages/triad-audit/src/types/base.ts`.
+@derive(std.Eq, std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct Violation {
+    @std.Json(rename: "type")
+    pub kind: str,
+    pub severity: str,
+    pub message: str,
+    @std.Json(omit_empty)
+    pub file: Option<str> = .None,
+    @std.Json(omit_empty)
+    pub files: Vec<str> = [],
+    @std.Json(omit_empty)
+    pub lines: Option<u64> = .None,
+    pub suggestion: str,
+}
+
+/// Commendation matching `packages/triad-audit/src/types/base.ts`.
+@derive(std.Eq, std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct Commendation {
+    pub level: str,
+    pub component: str,
+    pub reason: str,
+}
+
+/// DRY level types.
+@derive(std.Eq, std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct DuplicateBlock {
+    pub files: Vec<str>,
+    pub lines: u64,
+    pub fragment: str,
+}
+
+@derive(std.Eq, std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct SimilarFile {
+    pub file_a: str,
+    pub file_b: str,
+    pub similarity: f64,
+}
+
+@derive(std.Eq, std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct DuplicateConstant {
+    pub name: str,
+    pub locations: Vec<str>,
+}
+
+@derive(std.Eq, std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct DryMetrics {
+    pub duplicate_blocks: Vec<DuplicateBlock>,
+    pub similar_files: Vec<SimilarFile>,
+    pub duplicate_constants: Vec<DuplicateConstant>,
+    pub score: f64,
+    pub violations: Vec<Violation>,
+}
+
+/// Rams level types.
+@derive(std.Eq, std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct DeadExport {
+    pub file: str,
+    @std.Json(rename: "export")
+    pub export_name: str,
+}
+
+@derive(std.Eq, std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct UnusedDependency {
+    pub name: str,
+    @std.Json(rename: "type")
+    pub dep_type: str,
+}
+
+@derive(std.Eq, std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct LargeFile {
+    pub file: str,
+    pub lines: u64,
+    pub suggestion: str,
+}
+
+@derive(std.Eq, std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct RamsMetrics {
+    pub dead_exports: Vec<DeadExport>,
+    pub unused_dependencies: Vec<UnusedDependency>,
+    pub large_files: Vec<LargeFile>,
+    pub empty_files: Vec<str>,
+    pub score: f64,
+    pub violations: Vec<Violation>,
+}
+
+/// Heidegger level types.
+@derive(std.Eq, std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct PackageCompleteness {
+    @std.Json(rename: "package")
+    pub pkg_name: str,
+    pub has_src: bool,
+    pub has_tests: bool,
+    pub has_readme: bool,
+    pub has_package_json: bool,
+    pub completeness: f64,
+}
+
+@derive(std.Eq, std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct OrphanedFile {
+    pub file: str,
+    pub reason: str,
+}
+
+@derive(std.Eq, std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct CircularDependency {
+    pub cycle: Vec<str>,
+}
+
+@derive(std.Eq, std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct HeideggerMetrics {
+    pub package_completeness: Vec<PackageCompleteness>,
+    pub orphaned_files: Vec<OrphanedFile>,
+    pub circular_dependencies: Vec<CircularDependency>,
+    pub missing_documentation: Vec<str>,
+    pub score: f64,
+    pub violations: Vec<Violation>,
+}
+
+/// Combined Audit Result matching `packages/triad-audit/src/types/index.ts`.
+@derive(std.Copy, std.Eq, std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct AuditScores {
+    pub dry: f64,
+    pub rams: f64,
+    pub heidegger: f64,
+    pub overall: f64,
+}
+
+@derive(std.Copy, std.Eq, std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct AuditSummary {
+    pub total_violations: u64,
+    pub critical_count: u64,
+    pub high_count: u64,
+    pub medium_count: u64,
+    pub low_count: u64,
+}
+
+@derive(std.Eq, std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct AuditResult {
+    pub timestamp: str,
+    pub project: str,
+    pub path: str,
+    pub scores: AuditScores,
+    pub dry: DryMetrics,
+    pub rams: RamsMetrics,
+    pub heidegger: HeideggerMetrics,
+    pub commendations: Vec<Commendation>,
+    pub summary: AuditSummary,
+}
+
+/// Single-file check output for MCP `triad_check_file`.
+@derive(std.Eq, std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct SingleFileCheckResult {
+    pub file: str,
+    pub lines: u64,
+    pub exports_count: u64,
+    pub relative_imports: Vec<str>,
+    pub is_empty: bool,
+    pub score: f64,
+    pub violations: Vec<Violation>,
+}
+
+/// Loaded source file shared across all three collectors.
+pub struct SourceFile {
+    pub abs_path: str,
+    pub rel_path: str,
+    pub content: str,
+    pub line_count: u64,
+}

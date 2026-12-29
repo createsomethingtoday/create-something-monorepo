@@ -1,0 +1,6 @@
+Package {
+    name: "zellij_cockpit"
+    version: "0.1.0"
+    entry: "zellij_cockpit.main"
+    caps: [.Fs, .Env, .Stdio]
+}

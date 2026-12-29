@@ -1,0 +1,300 @@
+namespace render_pipeline_core
+
+/// Architectural material preset for ControlNet prompt composition.
+@derive(std.Eq, std.Show)
+pub struct MaterialPreset {
+    pub id: str,
+    pub name: str,
+    pub prompt: str,
+}
+
+/// Camera angle configuration for room batch rendering.
+@derive(std.Eq, std.Show)
+pub struct RoomAngleConfig {
+    pub suffix: str,
+    pub prompt_addition: str,
+}
+
+/// Room crop and camera-angle configuration for Threshold Dwelling batch rendering.
+@derive(std.Eq, std.Show)
+pub struct RoomConfig {
+    pub name: str,
+    pub crop_x: i64,
+    pub crop_y: i64,
+    pub crop_w: i64,
+    pub crop_h: i64,
+    pub angles: Vec<RoomAngleConfig>,
+}
+
+/// Options for ControlNet prompt composition (`buildPrompt` parity).
+@derive(std.Show)
+pub struct PromptOptions {
+    pub materials: str = "",
+    pub lighting: str = "",
+    pub angle: str = "",
+    pub room: str = "",
+    pub additional_details: str = "",
+}
+
+pub const QUALITY_DESCRIPTORS: str =
+    "photorealistic, architectural photography, Dwell magazine style, sharp focus, 8K quality"
+
+/// Architectural material presets matching `MATERIAL_PRESETS` in `src/controlnet.ts`.
+pub fn material_presets() -> Vec<MaterialPreset> {
+    [
+        MaterialPreset {
+            id: "threshold-dwelling",
+            name: "Threshold Dwelling",
+            prompt: "flat concrete ceiling, polished concrete floors throughout,\n      exposed concrete walls, black steel frame and columns,\n      floor-to-ceiling glass walls, cedar millwork and cabinets,\n      flat roof, modern minimalist, Miesian architecture",
+        },
+        MaterialPreset {
+            id: "modern-minimal",
+            name: "Modern Minimal",
+            prompt: "white walls, concrete floors, black steel frames,\n      floor-to-ceiling windows, minimal furniture, clean lines",
+        },
+        MaterialPreset {
+            id: "warm-contemporary",
+            name: "Warm Contemporary",
+            prompt: "warm wood tones, oak flooring, plaster walls,\n      natural stone accents, brass fixtures, soft textures",
+        },
+        MaterialPreset {
+            id: "industrial",
+            name: "Industrial",
+            prompt: "exposed brick, concrete floors, steel beams,\n      large industrial windows, Edison bulbs, reclaimed wood",
+        },
+        MaterialPreset {
+            id: "scandinavian",
+            name: "Scandinavian",
+            prompt: "light oak floors, white walls, natural light,\n      minimal furniture, plants, cozy textiles, hygge atmosphere",
+        },
+    ]
+}
+
+/// Look up a material preset prompt by key.
+pub fn material_preset_prompt(key: str) -> Option<str> {
+    if key == "threshold-dwelling" {
+        return .Some("flat concrete ceiling, polished concrete floors throughout,\n      exposed concrete walls, black steel frame and columns,\n      floor-to-ceiling glass walls, cedar millwork and cabinets,\n      flat roof, modern minimalist, Miesian architecture")
+    }
+    if key == "modern-minimal" {
+        return .Some("white walls, concrete floors, black steel frames,\n      floor-to-ceiling windows, minimal furniture, clean lines")
+    }
+    if key == "warm-contemporary" {
+        return .Some("warm wood tones, oak flooring, plaster walls,\n      natural stone accents, brass fixtures, soft textures")
+    }
+    if key == "industrial" {
+        return .Some("exposed brick, concrete floors, steel beams,\n      large industrial windows, Edison bulbs, reclaimed wood")
+    }
+    if key == "scandinavian" {
+        return .Some("light oak floors, white walls, natural light,\n      minimal furniture, plants, cozy textiles, hygge atmosphere")
+    }
+    .None
+}
+
+/// Look up a lighting preset prompt by key matching `LIGHTING_PRESETS`.
+pub fn lighting_preset(key: str) -> Option<str> {
+    if key == "golden-hour" {
+        return .Some("warm golden hour sunlight, long shadows, amber tones")
+    }
+    if key == "blue-hour" {
+        return .Some("blue hour dusk, cool blue exterior, warm interior glow")
+    }
+    if key == "morning" {
+        return .Some("soft morning light, diffused sunlight, fresh atmosphere")
+    }
+    if key == "midday" {
+        return .Some("bright natural daylight, minimal shadows, clear visibility")
+    }
+    if key == "overcast" {
+        return .Some("soft overcast light, even illumination, no harsh shadows")
+    }
+    if key == "night" {
+        return .Some("warm interior lighting, night exterior, cozy atmosphere")
+    }
+    .None
+}
+
+/// Look up a camera angle preset prompt by key matching `ANGLE_PRESETS`.
+pub fn angle_preset(key: str) -> Option<str> {
+    if key == "wide" {
+        return .Some("wide angle view showing full room, architectural photography")
+    }
+    if key == "detail" {
+        return .Some("close-up detail shot, focused composition")
+    }
+    if key == "corner" {
+        return .Some("corner view, two walls visible, spatial depth")
+    }
+    if key == "entrance" {
+        return .Some("view from entrance looking in, inviting perspective")
+    }
+    if key == "window" {
+        return .Some("view toward window, backlit, interior-exterior connection")
+    }
+    .None
+}
+
+/// Recommend a ControlNet model based on input drawing type (`recommendModel` parity).
+pub fn recommend_model(input_type: str) -> str {
+    if input_type == "floor-plan" { return "flux-canny-pro" }
+    if input_type == "section" { return "flux-depth-pro" }
+    if input_type == "elevation" { return "flux-canny-pro" }
+    if input_type == "sketch" { return "controlnet-scribble" }
+    "flux-canny-pro"
+}
+
+/// Build a complete ControlNet prompt from component presets or custom strings (`buildPrompt` parity).
+pub fn build_prompt(options: PromptOptions) -> str {
+    let parts: Vec<str> = []
+
+    if !options.materials.is_empty() {
+        let resolved = material_preset_prompt(options.materials) ?? options.materials.clone()
+        parts.push(move resolved)
+    }
+
+    if !options.room.is_empty() {
+        parts.push("${options.room} interior")
+    }
+
+    if !options.lighting.is_empty() {
+        let resolved = lighting_preset(options.lighting) ?? options.lighting.clone()
+        parts.push(move resolved)
+    }
+
+    if !options.angle.is_empty() {
+        let resolved = angle_preset(options.angle) ?? options.angle.clone()
+        parts.push(move resolved)
+    }
+
+    if !options.additional_details.is_empty() {
+        parts.push(options.additional_details.clone())
+    }
+
+    parts.push(QUALITY_DESCRIPTORS.clone())
+
+    std.text.join(parts, ", ")
+}
+
+/// Get conditioning scale based on input quality (`getConditioningScale` parity).
+pub fn get_conditioning_scale(input_type: str) -> f64 {
+    if input_type == "clean-lines" { return 1.0 }
+    if input_type == "sketch" { return 0.7 }
+    if input_type == "photo" { return 0.5 }
+    0.8
+}
+
+/// Threshold-dwelling room configurations matching `THRESHOLD_DWELLING_ROOMS`.
+pub fn threshold_dwelling_rooms() -> Vec<RoomConfig> {
+    [
+        RoomConfig {
+            name: "living",
+            crop_x: 34, crop_y: 0, crop_w: 21, crop_h: 13,
+            angles: [
+                RoomAngleConfig { suffix: "wide", prompt_addition: "wide angle view of living room" },
+                RoomAngleConfig { suffix: "seating", prompt_addition: "seating area detail, lounge chairs" },
+                RoomAngleConfig { suffix: "corner", prompt_addition: "glass corner, two walls of windows" },
+            ],
+        },
+        RoomConfig {
+            name: "kitchen",
+            crop_x: 12, crop_y: 0, crop_w: 22, crop_h: 13,
+            angles: [
+                RoomAngleConfig { suffix: "wide", prompt_addition: "full kitchen view, island visible" },
+                RoomAngleConfig { suffix: "island", prompt_addition: "kitchen island detail, bar stools" },
+                RoomAngleConfig { suffix: "sink", prompt_addition: "sink area, window with prairie view" },
+            ],
+        },
+        RoomConfig {
+            name: "dining",
+            crop_x: 24, crop_y: 0, crop_w: 20, crop_h: 13,
+            angles: [
+                RoomAngleConfig { suffix: "wide", prompt_addition: "dining room with table and chairs" },
+                RoomAngleConfig { suffix: "table", prompt_addition: "dining table detail, place settings" },
+                RoomAngleConfig { suffix: "toward-kitchen", prompt_addition: "view toward kitchen, open plan" },
+            ],
+        },
+        RoomConfig {
+            name: "primary-bedroom",
+            crop_x: 18, crop_y: 20, crop_w: 21, crop_h: 22,
+            angles: [
+                RoomAngleConfig { suffix: "wide", prompt_addition: "primary bedroom, bed and windows" },
+                RoomAngleConfig { suffix: "bed", prompt_addition: "bed detail, platform bed, linens" },
+                RoomAngleConfig { suffix: "window", prompt_addition: "window seat area, garden view" },
+            ],
+        },
+        RoomConfig {
+            name: "primary-bath",
+            crop_x: 26, crop_y: 28, crop_w: 13, crop_h: 14,
+            angles: [
+                RoomAngleConfig { suffix: "wide", prompt_addition: "bathroom with tub and vanity" },
+                RoomAngleConfig { suffix: "vanity", prompt_addition: "double vanity detail, mirrors" },
+                RoomAngleConfig { suffix: "tub", prompt_addition: "freestanding tub by window" },
+            ],
+        },
+        RoomConfig {
+            name: "daughter-bedroom",
+            crop_x: 0, crop_y: 20, crop_w: 18, crop_h: 22,
+            angles: [
+                RoomAngleConfig { suffix: "wide", prompt_addition: "bedroom with desk area" },
+                RoomAngleConfig { suffix: "desk", prompt_addition: "built-in desk and shelving" },
+                RoomAngleConfig { suffix: "bed", prompt_addition: "bed area, cozy textiles" },
+            ],
+        },
+        RoomConfig {
+            name: "inlaw-suite",
+            crop_x: 39, crop_y: 20, crop_w: 26, crop_h: 22,
+            angles: [
+                RoomAngleConfig { suffix: "wide", prompt_addition: "suite bedroom with sitting area" },
+                RoomAngleConfig { suffix: "sitting", prompt_addition: "reading nook by window" },
+                RoomAngleConfig { suffix: "entry", prompt_addition: "entry view into suite" },
+            ],
+        },
+        RoomConfig {
+            name: "pantry",
+            crop_x: 0, crop_y: 4, crop_w: 12, crop_h: 9,
+            angles: [
+                RoomAngleConfig { suffix: "wide", prompt_addition: "walk-in pantry with shelving" },
+                RoomAngleConfig { suffix: "sitin", prompt_addition: "cozy sit-in nook with bench" },
+                RoomAngleConfig { suffix: "wine", prompt_addition: "wine storage detail" },
+            ],
+        },
+        RoomConfig {
+            name: "entry",
+            crop_x: 65, crop_y: 13, crop_w: 10, crop_h: 14,
+            angles: [
+                RoomAngleConfig { suffix: "approach", prompt_addition: "approach view from outside" },
+                RoomAngleConfig { suffix: "interior", prompt_addition: "entry vestibule interior" },
+                RoomAngleConfig { suffix: "looking-out", prompt_addition: "view from entry to prairie" },
+            ],
+        },
+    ]
+}
+
+test "recommend_model and get_conditioning_scale match TypeScript" {
+    assert recommend_model("floor-plan") == "flux-canny-pro"
+    assert recommend_model("section") == "flux-depth-pro"
+    assert recommend_model("elevation") == "flux-canny-pro"
+    assert recommend_model("sketch") == "controlnet-scribble"
+    assert recommend_model("unknown") == "flux-canny-pro"
+
+    assert get_conditioning_scale("clean-lines") == 1.0
+    assert get_conditioning_scale("sketch") == 0.7
+    assert get_conditioning_scale("photo") == 0.5
+    assert get_conditioning_scale("other") == 0.8
+}
+
+test "build_prompt composes presets and custom overrides" {
+    let prompt = build_prompt(PromptOptions {
+        materials: "modern-minimal",
+        lighting: "golden-hour",
+        angle: "wide",
+        room: "living room",
+        additional_details: "limestone hearth",
+    })
+    assert prompt.starts_with("white walls, concrete floors, black steel frames,")
+    assert prompt.contains("living room interior, warm golden hour sunlight, long shadows, amber tones")
+    assert prompt.contains("wide angle view showing full room, architectural photography, limestone hearth")
+    assert prompt.ends_with(QUALITY_DESCRIPTORS)
+
+    assert material_presets().len() == 5
+    assert threshold_dwelling_rooms().len() == 9
+}

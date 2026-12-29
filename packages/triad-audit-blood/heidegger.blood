@@ -1,0 +1,543 @@
+namespace triad_audit
+
+priv fn is_heidegger_ident(b: u8) -> bool {
+    (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_' || b == '$'
+}
+
+priv fn is_heidegger_space(b: u8) -> bool {
+    b == ' ' || b == '\t' || b == '\r' || b == '\n'
+}
+
+priv fn kw_at(s: str, pos: u64, kw: str) -> bool {
+    if pos + kw.len() > s.len() { return false }
+    if pos > 0 && is_heidegger_ident(s.byte(pos - 1)) { return false }
+    for k in 0..kw.len() {
+        if s.byte(pos + k) != kw.byte(k) { return false }
+    }
+    let end = pos + kw.len()
+    end == s.len() || !is_heidegger_ident(s.byte(end))
+}
+
+priv fn skip_h_ws(s: str, pos: u64) -> u64 {
+    let p = pos
+    let n = s.len()
+    while p < n {
+        if is_heidegger_space(s.byte(p)) {
+            p += 1
+            continue
+        }
+        if s.byte(p) == '/' && p + 1 < n && s.byte(p + 1) == '/' {
+            p += 2
+            while p < n && s.byte(p) != '\n' { p += 1 }
+            continue
+        }
+        if s.byte(p) == '/' && p + 1 < n && s.byte(p + 1) == '*' {
+            p += 2
+            let closed = false
+            while p + 1 < n {
+                if s.byte(p) == '*' && s.byte(p + 1) == '/' {
+                    p += 2
+                    closed = true
+                    break
+                }
+                p += 1
+            }
+            if !closed { p = n }
+            continue
+        }
+        break
+    }
+    p
+}
+
+priv fn quoted_at(s: str, pos: u64) -> Option<(str, u64)> {
+    let p = skip_h_ws(s, pos)
+    if p >= s.len() { return .None }
+    let q = s.byte(p)
+    if q != '\'' && q != '"' { return .None }
+    let start = p + 1
+    let j = start
+    while j < s.len() && s.byte(j) != q && s.byte(j) != '\n' {
+        j += 1
+    }
+    if j >= s.len() || s.byte(j) != q { return .None }
+    .Some((s[start..j].clone(), j + 1))
+}
+
+/// Extract all relative/local import specifiers (starting with `.` or `$lib`) from JS/TS/Svelte source.
+pub fn extract_local_specifiers(content: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let n = content.len()
+    let i: u64 = 0
+
+    while i < n {
+        let not_member = i == 0 || content.byte(i - 1) != '.'
+        if not_member && kw_at(content, i, "from") {
+            if quoted_at(content, i + 4) is .Some((spec, end_pos)) {
+                if spec.starts_with(".") || spec.starts_with("$$lib") {
+                    out.push(move spec)
+                }
+                i = end_pos
+                continue
+            }
+            i += 4
+            continue
+        }
+        if not_member && kw_at(content, i, "import") {
+            let p = skip_h_ws(content, i + 6)
+            if p < n && content.byte(p) == '(' {
+                if quoted_at(content, p + 1) is .Some((spec, end_pos)) {
+                    if spec.starts_with(".") || spec.starts_with("$$lib") {
+                        out.push(move spec)
+                    }
+                    i = end_pos
+                    continue
+                }
+            } else if p < n && (content.byte(p) == '\'' || content.byte(p) == '"') {
+                if quoted_at(content, p) is .Some((spec, end_pos)) {
+                    if spec.starts_with(".") || spec.starts_with("$$lib") {
+                        out.push(move spec)
+                    }
+                    i = end_pos
+                    continue
+                }
+            }
+            i += 6
+            continue
+        }
+        i += 1
+    }
+    out
+}
+
+priv fn exists_quiet(path: str) -> bool needs { std.sys.Fs } {
+    std.sys.Fs.exists(path) catch { std.sys.IoError { .. } => false }
+}
+
+priv fn is_dir_quiet(path: str) -> bool needs { std.sys.Fs } {
+    let st = std.sys.Fs.stat(path) catch { std.sys.IoError { .. } => return false }
+    st.kind == .Dir
+}
+
+priv fn evaluate_package(pkg_name: str, pkg_path: str, prefix: str, files: Vec<SourceFile>) -> PackageCompleteness
+    needs { std.sys.Fs } {
+    let has_src = exists_quiet(join_posix(pkg_path, "src"))
+        || exists_quiet(join_posix(pkg_path, "lib"))
+        || exists_quiet(join_posix(pkg_path, "index.ts"))
+        || exists_quiet(join_posix(pkg_path, "index.js"))
+
+    let has_tests = exists_quiet(join_posix(pkg_path, "tests"))
+        || exists_quiet(join_posix(pkg_path, "test"))
+        || exists_quiet(join_posix(pkg_path, "__tests__"))
+    if !has_tests {
+        for f in files {
+            let in_pkg = prefix.is_empty() || f.rel_path.starts_with(prefix)
+            if in_pkg && (f.rel_path.contains(".test.") || f.rel_path.contains(".spec.")) {
+                has_tests = true
+                break
+            }
+        }
+    }
+
+    let has_readme = exists_quiet(join_posix(pkg_path, "README.md"))
+        || exists_quiet(join_posix(pkg_path, "readme.md"))
+
+    let has_package_json = exists_quiet(join_posix(pkg_path, "package.json"))
+
+    let comp: f64 = 0.0
+    if has_src { comp += 0.4 }
+    if has_package_json { comp += 0.3 }
+    if has_readme { comp += 0.2 }
+    if has_tests { comp += 0.1 }
+
+    PackageCompleteness {
+        pkg_name: pkg_name.clone(),
+        has_src: has_src,
+        has_tests: has_tests,
+        has_readme: has_readme,
+        has_package_json: has_package_json,
+        completeness: round1(comp),
+    }
+}
+
+priv fn build_completeness_hint(pkg: PackageCompleteness) -> str {
+    let missing: Vec<str> = []
+    if !pkg.has_src { missing.push("src/ directory") }
+    if !pkg.has_package_json { missing.push("package.json") }
+    if !pkg.has_readme { missing.push("README.md") }
+    if !pkg.has_tests { missing.push("tests") }
+    "Add missing: ${std.text.join(missing, ", ")}"
+}
+
+priv fn check_package_completeness(root_path: str, files: Vec<SourceFile>) -> Vec<PackageCompleteness>
+    needs { std.sys.Fs } {
+    let results: Vec<PackageCompleteness> = []
+    let packages_dir = join_posix(root_path, "packages")
+    if is_dir_quiet(packages_dir) {
+        let entries = std.sys.Fs.list(packages_dir) catch { std.sys.IoError { .. } => [] }
+        let names: Vec<str> = []
+        for e in entries {
+            if e.kind == .Dir && !e.name.starts_with(".") {
+                names.push(e.name.clone())
+            }
+        }
+        names.sort()
+        for name in names {
+            let pkg_path = join_posix(packages_dir, name)
+            results.push(evaluate_package(name, pkg_path, "packages/${name}/", files))
+        }
+    } else {
+        results.push(evaluate_package(basename_of(root_path), root_path, "", files))
+    }
+    results
+}
+
+priv fn is_test_rel_path(rel: str) -> bool {
+    rel.contains(".test.") || rel.contains(".spec.") || rel.contains("/__tests__/") || rel.starts_with("__tests__/")
+}
+
+priv fn skip_orphan_file(rel: str) -> bool {
+    let base = basename_of(rel)
+    base.starts_with("index.")
+        || rel.ends_with(".svelte")
+        || rel.contains("+page")
+        || rel.contains("+server")
+        || rel.contains("+layout")
+        || rel.contains("cli.")
+        || rel.contains("main.")
+        || rel.contains("index.")
+        || rel.contains(".config.")
+        || rel.contains("config.")
+        || rel.ends_with("rc.ts")
+        || rel.ends_with("rc.js")
+        || rel.contains("/examples/")
+        || rel.starts_with("examples/")
+        || rel.contains("/demo/")
+        || rel.contains("/sample/")
+        || is_test_rel_path(rel)
+        || rel.contains("/bin/")
+        || rel.ends_with(".d.ts")
+        || rel.contains("/scripts/")
+        || rel.contains("hooks.server")
+        || rel.contains("hooks.client")
+}
+
+priv fn current_monorepo_pkg(rel: str) -> Option<str> {
+    if !rel.starts_with("packages/") { return .None }
+    let parts = rel.split("/")
+    if parts.len() >= 2 { .Some(parts[1].clone()) } else { .None }
+}
+
+priv fn find_orphaned_files(files: Vec<SourceFile>) -> Vec<OrphanedFile> {
+    let imported: Set<str> = Set.new()
+
+    for f in files {
+        if is_test_rel_path(f.rel_path) { continue }
+        let specs = extract_local_specifiers(f.content)
+        let pkg_opt = current_monorepo_pkg(f.rel_path)
+        for spec in specs {
+            if spec.starts_with("$$lib") {
+                if pkg_opt is .Some(pkg) {
+                    let suffix = if spec.len() > 4 { spec[4..spec.len()].clone() } else { "" }
+                    let resolved = normalize_rel_path("packages/${pkg}/src/lib${suffix}")
+                    let base = strip_source_ext(resolved)
+                    let _ = imported.insert(base.clone())
+                    let _ = imported.insert("${base}/index")
+                }
+            } else if spec.starts_with(".") {
+                let resolved = resolve_relative_import(f.rel_path, spec)
+                let base = strip_source_ext(resolved)
+                let _ = imported.insert(base.clone())
+                let _ = imported.insert("${base}/index")
+            }
+        }
+    }
+
+    let orphaned: Vec<OrphanedFile> = []
+    for f in files {
+        if orphaned.len() >= 10 { break }
+        if skip_orphan_file(f.rel_path) { continue }
+        let base = strip_source_ext(f.rel_path)
+        if !imported.contains(base) && !imported.contains(f.rel_path) {
+            orphaned.push(OrphanedFile {
+                file: f.rel_path.clone(),
+                reason: "File is not imported by any other file",
+            })
+        }
+    }
+    orphaned
+}
+
+priv fn dfs_cycles(
+    node: str,
+    graph: Map<str, Vec<str>>,
+    mut visited: Set<str>,
+    mut in_stack: Set<str>,
+    mut path_stack: Vec<str>,
+    mut raw_cycles: Vec<Vec<str>>,
+) {
+    if in_stack.contains(node) {
+        let start_opt: Option<u64> = .None
+        for i in 0..path_stack.len() {
+            if path_stack[i] == node {
+                start_opt = .Some(i)
+                break
+            }
+        }
+        if start_opt is .Some(start) {
+            let cyc: Vec<str> = []
+            for i in start..path_stack.len() {
+                cyc.push(path_stack[i].clone())
+            }
+            cyc.push(node.clone())
+            raw_cycles.push(move cyc)
+        }
+        return
+    }
+    if visited.contains(node) {
+        return
+    }
+    let _ = visited.insert(node.clone())
+    let _ = in_stack.insert(node.clone())
+    path_stack.push(node.clone())
+
+    if graph.get_view(node) is .Some(deps) {
+        let dep_list: Vec<str> = []
+        for d in deps { dep_list.push(d.clone()) }
+        for dep in dep_list {
+            dfs_cycles(dep, graph, mut visited, mut in_stack, mut path_stack, mut raw_cycles)
+        }
+    }
+
+    let _ = in_stack.remove(node)
+    let _ = path_stack.pop() catch { std.NotFound { .. } => return }
+}
+
+priv fn detect_circular_dependencies(files: Vec<SourceFile>) -> Vec<CircularDependency> {
+    let graph: Map<str, Vec<str>> = Map.new()
+    let nodes: Vec<str> = []
+
+    for f in files {
+        if f.rel_path.ends_with(".svelte") { continue }
+        let node = strip_source_ext(f.rel_path)
+        let deps: Vec<str> = []
+        let dep_set: Set<str> = Set.new()
+        for spec in extract_local_specifiers(f.content) {
+            if spec.starts_with(".") {
+                let target = strip_source_ext(resolve_relative_import(f.rel_path, spec))
+                if dep_set.insert(target.clone()) {
+                    deps.push(move target)
+                }
+            }
+        }
+        deps.sort()
+        graph.insert(node.clone(), move deps)
+        nodes.push(move node)
+    }
+
+    nodes.sort()
+    let visited: Set<str> = Set.new()
+    let in_stack: Set<str> = Set.new()
+    let path_stack: Vec<str> = []
+    let raw_cycles: Vec<Vec<str>> = []
+
+    for node in nodes {
+        if !visited.contains(node) {
+            dfs_cycles(node, graph, mut visited, mut in_stack, mut path_stack, mut raw_cycles)
+        }
+    }
+
+    let unique: Vec<CircularDependency> = []
+    let seen: Set<str> = Set.new()
+    for cyc in raw_cycles {
+        if unique.len() >= 5 { break }
+        let uniq_nodes: Set<str> = Set.new()
+        let sorted_nodes: Vec<str> = []
+        for item in cyc {
+            let _ = uniq_nodes.insert(item.clone())
+            sorted_nodes.push(item.clone())
+        }
+        if uniq_nodes.len() < 2 { continue }
+        sorted_nodes.sort()
+        let key = std.text.join(sorted_nodes, "|")
+        if seen.insert(move key) {
+            unique.push(CircularDependency { cycle: cyc.clone() })
+        }
+    }
+    unique
+}
+
+/// Count exported functions vs JSDoc-preceded exports in a `.ts`/`.tsx` file.
+pub fn lacks_jsdoc_documentation(content: str) -> bool {
+    let n = content.len()
+    let exp_fns: u64 = 0
+    let jsdoc_exports: u64 = 0
+    let i: u64 = 0
+
+    while i < n {
+        if kw_at(content, i, "export") {
+            let j = skip_h_ws(content, i + 6)
+            if kw_at(content, j, "async") {
+                j = skip_h_ws(content, j + 5)
+            }
+            if kw_at(content, j, "function") {
+                exp_fns += 1
+            }
+            i += 6
+            continue
+        }
+        // Check `/** ... */ <ws> export`
+        if i + 2 < n && content.byte(i) == '/' && content.byte(i + 1) == '*' && content.byte(i + 2) == '*' {
+            let j = i + 3
+            while j + 1 < n && !(content.byte(j) == '*' && content.byte(j + 1) == '/') {
+                j += 1
+            }
+            if j + 1 < n {
+                let after = skip_h_ws(content, j + 2)
+                if kw_at(content, after, "export") {
+                    jsdoc_exports += 1
+                }
+                i = j + 2
+                continue
+            }
+        }
+        i += 1
+    }
+    exp_fns > 0 && (jsdoc_exports * 2) < exp_fns
+}
+
+priv fn find_missing_documentation(files: Vec<SourceFile>) -> Vec<str> {
+    let out: Vec<str> = []
+    for f in files {
+        if is_test_rel_path(f.rel_path) { continue }
+        if !f.rel_path.ends_with(".ts") && !f.rel_path.ends_with(".tsx") { continue }
+        if lacks_jsdoc_documentation(f.content) {
+            out.push(f.rel_path.clone())
+        }
+    }
+    out
+}
+
+/// Run the Heidegger (System) collector over walked source files.
+pub fn collect_heidegger_metrics(root_path: str, files: Vec<SourceFile>) -> HeideggerMetrics
+    needs { std.sys.Fs } {
+    let violations: Vec<Violation> = []
+
+    let package_completeness = check_package_completeness(root_path, files)
+    for pkg in package_completeness {
+        let pct = std.f64.round(pkg.completeness * 100.0).to_u64()
+        if pkg.completeness < 0.5 {
+            violations.push(Violation {
+                kind: "incomplete_package",
+                severity: "high",
+                message: "Package \"${pkg.pkg_name}\" is ${pct}% complete",
+                file: .Some(pkg.pkg_name.clone()),
+                suggestion: build_completeness_hint(pkg),
+            })
+        } else if pkg.completeness < 0.75 {
+            violations.push(Violation {
+                kind: "incomplete_package",
+                severity: "medium",
+                message: "Package \"${pkg.pkg_name}\" is ${pct}% complete",
+                file: .Some(pkg.pkg_name.clone()),
+                suggestion: build_completeness_hint(pkg),
+            })
+        }
+    }
+
+    let orphaned_files = find_orphaned_files(files)
+    for orphan in orphaned_files {
+        violations.push(Violation {
+            kind: "orphaned_file",
+            severity: "medium",
+            message: orphan.reason.clone(),
+            file: .Some(orphan.file.clone()),
+            suggestion: "Import this file somewhere or remove it",
+        })
+    }
+
+    let circular_dependencies = detect_circular_dependencies(files)
+    for cyc in circular_dependencies {
+        let chain = std.text.join(cyc.cycle, " → ")
+        violations.push(Violation {
+            kind: "circular_dependency",
+            severity: "high",
+            message: "Circular dependency: $chain",
+            files: cyc.cycle.clone(),
+            suggestion: "Break the cycle by extracting shared code or restructuring",
+        })
+    }
+
+    let missing_documentation = find_missing_documentation(files)
+    let doc_cap = if missing_documentation.len() < 5 { missing_documentation.len() } else { 5 }
+    for idx in 0..doc_cap {
+        violations.push(Violation {
+            kind: "missing_documentation",
+            severity: "low",
+            message: "Public exports lack JSDoc documentation",
+            file: .Some(missing_documentation[idx].clone()),
+            suggestion: "Add JSDoc comments to exported functions and types",
+        })
+    }
+
+    let avg_comp = if package_completeness.is_empty() {
+        1.0
+    } else {
+        let sum = 0.0
+        for p in package_completeness { sum += p.completeness }
+        sum / package_completeness.len().to_f64()
+    }
+    let pen_orphans = std.f64.min(2.0, orphaned_files.len().to_f64() * 0.2)
+    let pen_circular = std.f64.min(3.0, circular_dependencies.len().to_f64() * 1.0)
+    let score = round1(std.f64.clamp((avg_comp * 10.0) - pen_orphans - pen_circular, 1.0, 10.0))
+
+    HeideggerMetrics {
+        package_completeness: move package_completeness,
+        orphaned_files: move orphaned_files,
+        circular_dependencies: move circular_dependencies,
+        missing_documentation: move missing_documentation,
+        score: score,
+        violations: move violations,
+    }
+}
+
+test "Heidegger collector detects circular deps, orphaned files, and package completeness on MemFs" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("mono/packages/alpha/src")?
+        std.sys.write_text("mono/packages/alpha/package.json", "{}")?
+        std.sys.write_text("mono/packages/alpha/README.md", "# Alpha\n")?
+        std.sys.write_text("mono/packages/alpha/src/index.ts", "import { a } from './a.js';\nexport const run = a;\n")?
+        std.sys.write_text("mono/packages/alpha/src/a.ts", "import { b } from './b.js';\nexport function a() { return b(); }\n")?
+        std.sys.write_text("mono/packages/alpha/src/b.ts", "import { a } from './a.js';\nexport function b() { return a(); }\n")?
+        std.sys.write_text("mono/packages/alpha/src/orphan.ts", "export function loner() { return 0; }\n")?
+
+        let files = walk_source_files("mono")?
+        let m = collect_heidegger_metrics("mono", files)
+        assert m.package_completeness.len() == 1
+        assert m.package_completeness[0].pkg_name == "alpha"
+        assert m.package_completeness[0].has_src
+        assert m.package_completeness[0].has_package_json
+        assert m.package_completeness[0].has_readme
+        assert m.circular_dependencies.len() == 1
+        assert m.orphaned_files.len() == 1
+        assert m.orphaned_files[0].file == "packages/alpha/src/orphan.ts"
+        assert m.score < 10.0 && m.score >= 1.0
+    }
+}
+
+test "Heidegger collector tracks relative dynamic imports so target files are not orphaned" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("proj/src")?
+        std.sys.write_text("proj/package.json", "{}")?
+        std.sys.write_text("proj/README.md", "# Demo\n")?
+        std.sys.write_text(
+            "proj/src/index.ts",
+            "export const load = () => import('./local')\nimport { parse } from 'static-pkg'\nexport const p = parse\n",
+        )?
+        std.sys.write_text("proj/src/local.ts", "export const localValue = 42\n")?
+
+        let files = walk_source_files("proj")?
+        let m = collect_heidegger_metrics("proj", files)
+        assert m.orphaned_files.is_empty()
+    }
+}

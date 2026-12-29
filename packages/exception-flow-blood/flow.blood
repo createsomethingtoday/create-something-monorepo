@@ -1,0 +1,283 @@
+namespace exception_flow
+
+pub const AS_OF: str = "Flow as of August 20, 2026"
+pub const FPS: u64 = 30
+pub const TOTAL_SECONDS: u64 = 73
+pub const TOTAL_FRAMES: u64 = 2190
+pub const CANVAS_WIDTH: u64 = 1920
+pub const CANVAS_HEIGHT: u64 = 1080
+
+@derive(std.Eq, std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct Palette {
+    pub bg: str,
+    pub surface: str,
+    pub surface2: str,
+    pub border: str,
+    pub border_strong: str,
+    pub text: str,
+    pub muted: str,
+    pub faint: str,
+    pub blue: str,
+    pub green: str,
+    pub red: str,
+    pub amber: str,
+}
+
+@derive(std.Copy, std.Eq, std.Show, std.Json)
+pub struct SceneWindow {
+    pub start: u64,
+    pub dur: u64,
+}
+
+@derive(std.Eq, std.Show, std.Json)
+pub struct ScenesMap {
+    pub title: SceneWindow,
+    pub arrive: SceneWindow,
+    pub decide: SceneWindow,
+    pub deny: SceneWindow,
+    pub release: SceneWindow,
+    pub brief: SceneWindow,
+    pub roster: SceneWindow,
+    pub close: SceneWindow,
+}
+
+@derive(std.Eq, std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct DecisionItem {
+    pub technical: str,
+    pub plain: str,
+    pub ruling: str,
+    pub ruling_label: str,
+}
+
+@derive(std.Eq, std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct CopyData {
+    pub title: str,
+    pub subtitle: str,
+    pub arrive_heading: str,
+    pub app_name: str,
+    pub app_version: str,
+    pub undecided_badge: str,
+    pub hold_automation: str,
+    pub hold_explain: str,
+    pub dm_hold: str,
+    pub decide_heading: str,
+    pub decide_explain: str,
+    pub items: Vec<DecisionItem>,
+    pub deny_heading: str,
+    pub deny_chip: str,
+    pub deny_email: str,
+    pub deny_sweep: str,
+    pub release_heading: str,
+    pub release_automation: str,
+    pub release_chip: str,
+    pub release_explain: str,
+    pub brief_heading: str,
+    pub brief_dm: str,
+    pub brief_explain: str,
+    pub roster_heading: str,
+    pub roster_explain: str,
+    pub close_takeaway: str,
+    pub close_line: str,
+}
+
+@derive(std.Eq, std.Show, std.Json)
+pub struct AutomationEntry {
+    pub name: str,
+    pub role: str,
+}
+
+@derive(std.Eq, std.Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct SceneSpec {
+    pub index: u64,
+    pub id: str,
+    pub step: str,
+    pub heading: str,
+    pub start: u64,
+    pub dur: u64,
+    pub start_frame: u64,
+    pub end_frame: u64,
+}
+
+pub fn default_palette() -> Palette {
+    Palette {
+        bg: "#0b0c0e",
+        surface: "#14161a",
+        surface2: "#1a1d23",
+        border: "#262a32",
+        border_strong: "#343945",
+        text: "#e8eaed",
+        muted: "#9aa0ab",
+        faint: "#6b7280",
+        blue: "#146ef5",
+        green: "#3fb950",
+        red: "#f85149",
+        amber: "#d29922",
+    }
+}
+
+pub fn default_scenes_map() -> ScenesMap {
+    ScenesMap {
+        title: SceneWindow { start: 0, dur: 5 },
+        arrive: SceneWindow { start: 5, dur: 11 },
+        decide: SceneWindow { start: 16, dur: 16 },
+        deny: SceneWindow { start: 32, dur: 8 },
+        release: SceneWindow { start: 40, dur: 8 },
+        brief: SceneWindow { start: 48, dur: 6 },
+        roster: SceneWindow { start: 54, dur: 11 },
+        close: SceneWindow { start: 65, dur: 8 },
+    }
+}
+
+pub fn default_copy() -> CopyData {
+    CopyData {
+        title: "The exception loop",
+        subtitle: "One resubmission, start to finish. Nobody pushes it along.",
+
+        arrive_heading: "A resubmission arrives",
+        app_name: "Acme Embed",
+        app_version: "v3 · App update",
+        undecided_badge: "3 exception items undecided — on a prior version",
+        hold_automation: "⚖️ Intake hold",
+        hold_explain: "Held in a single update. No testing round spent before the decisions land.",
+        dm_hold: "DM to reviewer: held at intake — 3 items undecided, history on the record.",
+
+        decide_heading: "Each item is decided by name",
+        decide_explain: "Automation recommends on technical items twice a day; the partner lead recommends on business calls. The Director allows or denies. Every call is recorded per item.",
+        items: [
+            DecisionItem {
+                technical: "Runtime script loaded without integrity pinning",
+                plain: "The app loads code that can change after review",
+                ruling: "granted",
+                ruling_label: "Exception granted",
+            },
+            DecisionItem {
+                technical: "Session token persisted in localStorage",
+                plain: "Sign-in stays saved in the browser",
+                ruling: "granted",
+                ruling_label: "Exception granted",
+            },
+            DecisionItem {
+                technical: "Dev artifacts in the production bundle",
+                plain: "Test scaffolding shipped to customers",
+                ruling: "fix",
+                ruling_label: "Fix required",
+            },
+        ],
+
+        deny_heading: "A denial finishes the story itself",
+        deny_chip: "❌ Rejected",
+        deny_email: "Feedback emailed the same minute — technical findings plus the plain-English version.",
+        deny_sweep: "A daily sweep catches any denial whose rejection never went out.",
+
+        release_heading: "The last decision releases the app",
+        release_automation: "⚖️ Exception release",
+        release_chip: "🆕 Ready for Review",
+        release_explain: "All items decided → the version resumes on its own. The reviewer is DM’d.",
+
+        brief_heading: "Next time, the record answers first",
+        brief_dm: "DM at intake: this app carries 2 approved exemptions — only recorded items are exempt. History on the record.",
+        brief_explain: "“What do we compare this bundle against?” is answered before anyone asks.",
+
+        roster_heading: "The automations that run it",
+        roster_explain: "Nine live Airtable automations plus a twice-daily recommendation runner, verified August 20.",
+
+        close_takeaway: "Decisions, recorded.",
+        close_line: "Silence is no longer a state.",
+    }
+}
+
+pub fn default_automations() -> Vec<AutomationEntry> {
+    [
+        AutomationEntry {
+            name: "⚖️ Intake hold — undecided exceptions on the app",
+            role: "Holds a resubmission at intake while any exception item is undecided.",
+        },
+        AutomationEntry {
+            name: "⚖️ Exception release — resume when all items decided",
+            role: "Flips the version back to Ready for Review the moment the last item lands.",
+        },
+        AutomationEntry {
+            name: "⚖️ Approval Gate + Partnership Shield",
+            role: "No approval while items are undecided; partner rejections send no creator email.",
+        },
+        AutomationEntry {
+            name: "⚖️ Exception Status → #app-review-exceptions",
+            role: "Posts every decision. A denial auto-flips the version to Rejected and emails feedback.",
+        },
+        AutomationEntry {
+            name: "⚖️ Exception Items → #app-review-exceptions",
+            role: "Every item’s request and ruling, posted per item with its owner.",
+        },
+        AutomationEntry {
+            name: "⚖️ Exception → 👛Asset auto-link",
+            role: "History attaches to the app itself, not just one version.",
+        },
+        AutomationEntry {
+            name: "⚖️ Prior-exemptions briefing → reviewer DM",
+            role: "Briefs the assigned reviewer at intake: what is exempt, where the history lives.",
+        },
+        AutomationEntry {
+            name: "⚖️ Denied exception w/o rejection — daily sweep",
+            role: "9:00 AM Central safety net for any denial whose rejection never went out.",
+        },
+        AutomationEntry {
+            name: "⏸️ App On Hold → #app-review-exceptions",
+            role: "Every hold is visible in the channel, never silent.",
+        },
+        AutomationEntry {
+            name: "⚖️ Recommendation runner — twice daily",
+            role: "Writes advisory recommendations on technical items using Ruleset v1. It can never decide or approve.",
+        },
+    ]
+}
+
+pub fn scene_specs() -> Vec<SceneSpec> {
+    let s = default_scenes_map()
+    let c = default_copy()
+    [
+        SceneSpec {
+            index: 0, id: "title", step: "App Review / Governance", heading: c.title.clone(),
+            start: s.title.start, dur: s.title.dur,
+            start_frame: s.title.start * FPS, end_frame: (s.title.start + s.title.dur) * FPS,
+        },
+        SceneSpec {
+            index: 1, id: "arrive", step: "01 / Intake", heading: c.arrive_heading.clone(),
+            start: s.arrive.start, dur: s.arrive.dur,
+            start_frame: s.arrive.start * FPS, end_frame: (s.arrive.start + s.arrive.dur) * FPS,
+        },
+        SceneSpec {
+            index: 2, id: "decide", step: "02 / Decide", heading: c.decide_heading.clone(),
+            start: s.decide.start, dur: s.decide.dur,
+            start_frame: s.decide.start * FPS, end_frame: (s.decide.start + s.decide.dur) * FPS,
+        },
+        SceneSpec {
+            index: 3, id: "deny", step: "03 / If an item is denied", heading: c.deny_heading.clone(),
+            start: s.deny.start, dur: s.deny.dur,
+            start_frame: s.deny.start * FPS, end_frame: (s.deny.start + s.deny.dur) * FPS,
+        },
+        SceneSpec {
+            index: 4, id: "release", step: "04 / Release", heading: c.release_heading.clone(),
+            start: s.release.start, dur: s.release.dur,
+            start_frame: s.release.start * FPS, end_frame: (s.release.start + s.release.dur) * FPS,
+        },
+        SceneSpec {
+            index: 5, id: "brief", step: "05 / Next time", heading: c.brief_heading.clone(),
+            start: s.brief.start, dur: s.brief.dur,
+            start_frame: s.brief.start * FPS, end_frame: (s.brief.start + s.brief.dur) * FPS,
+        },
+        SceneSpec {
+            index: 6, id: "roster", step: "06 / The machinery", heading: c.roster_heading.clone(),
+            start: s.roster.start, dur: s.roster.dur,
+            start_frame: s.roster.start * FPS, end_frame: (s.roster.start + s.roster.dur) * FPS,
+        },
+        SceneSpec {
+            index: 7, id: "close", step: "", heading: c.close_takeaway.clone(),
+            start: s.close.start, dur: s.close.dur,
+            start_frame: s.close.start * FPS, end_frame: (s.close.start + s.close.dur) * FPS,
+        },
+    ]
+}

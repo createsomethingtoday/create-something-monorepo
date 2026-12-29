@@ -1,0 +1,178 @@
+namespace exception_flow
+
+pub const VERSION: str = "0.1.0-blood"
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct InfoPayload {
+    pub version: str,
+    pub as_of: str,
+    pub fps: u64,
+    pub total_seconds: u64,
+    pub total_frames: u64,
+    pub width: u64,
+    pub height: u64,
+    pub palette: Palette,
+    pub scenes: ScenesMap,
+    pub copy: CopyData,
+    pub automations: Vec<AutomationEntry>,
+}
+
+priv fn write_line(s: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("$s\n")?
+}
+
+priv fn print_usage() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    write_line("Exception Flow (Blood deterministic timeline & Canon SVG renderer)")?
+    write_line("")?
+    write_line("Usage: exception-flow-blood <command> [options]")?
+    write_line("")?
+    write_line("Commands:")?
+    write_line("  info                         Print full flow metadata (AS_OF, palette, scenes, copy, automations)")?
+    write_line("  scenes                       Print ordered scene schedule with frame windows")?
+    write_line("  automations                  Print all 10 verified Airtable automations")?
+    write_line("  frame <n> [--svg | --json]   Evaluate frame 0..2189 as JSON (default) or 1920x1080 Canon SVG")?
+    write_line("  storyboard [--out <path>]    Export Bloodshot-compatible storyboard descriptor JSON")?
+    write_line("  version                      Show version")?
+    write_line("  help                         Show this help")?
+}
+
+priv fn cmd_info() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let payload = InfoPayload {
+        version: VERSION,
+        as_of: AS_OF,
+        fps: FPS,
+        total_seconds: TOTAL_SECONDS,
+        total_frames: TOTAL_FRAMES,
+        width: CANVAS_WIDTH,
+        height: CANVAS_HEIGHT,
+        palette: default_palette(),
+        scenes: default_scenes_map(),
+        copy: default_copy(),
+        automations: default_automations(),
+    }
+    write_line(std.json.encode_pretty(payload))?
+    0
+}
+
+priv fn cmd_scenes() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    write_line(std.json.encode_pretty(scene_specs()))?
+    0
+}
+
+priv fn cmd_automations() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    write_line(std.json.encode_pretty(default_automations()))?
+    0
+}
+
+priv fn cmd_frame(args: Vec<str>) -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    if args.len() < 2 {
+        write_line("Usage: exception-flow-blood frame <n> [--svg | --json]")?
+        return 1
+    }
+    let frame = std.num.parse_u64(args[1]) catch {
+        std.Malformed { .. } => {
+            write_line("Invalid frame index: ${args[1]}")?
+            return 1
+        }
+        std.Overflow { .. } => {
+            write_line("Frame index overflow: ${args[1]}")?
+            return 1
+        }
+    }
+    let as_svg = false
+    for i in 2..args.len() {
+        if args[i] == "--svg" {
+            as_svg = true
+        } else if args[i] == "--json" {
+            as_svg = false
+        }
+    }
+    if as_svg {
+        let .Some(svg) = render_frame_svg(frame) else {
+            write_line("Frame out of range (expected 0..${TOTAL_FRAMES - 1}): ${frame}")?
+            return 1
+        }
+        std.sys.Stdio.write_out(svg)?
+        0
+    } else {
+        let .Some(st) = evaluate_frame(frame) else {
+            write_line("Frame out of range (expected 0..${TOTAL_FRAMES - 1}): ${frame}")?
+            return 1
+        }
+        write_line(std.json.encode_pretty(st))?
+        0
+    }
+}
+
+priv fn cmd_storyboard(args: Vec<str>) -> u8
+    needs { std.sys.Stdio, std.sys.Fs }
+    fails { std.sys.IoError } {
+    let out_path: Option<str> = .None
+    let i: u64 = 1
+    while i < args.len() {
+        if args[i] == "--out" && i + 1 < args.len() {
+            out_path = .Some(args[i + 1].clone())
+            i += 2
+        } else {
+            i += 1
+        }
+    }
+    let encoded = std.json.encode_pretty(build_storyboard())
+    if out_path is .Some(dest) {
+        let dir = std.path.parent_in(std.path.host_flavor(), dest) catch { std.NotFound { .. } => "." }
+        if !dir.is_empty() && dir != "." {
+            std.sys.Fs.make_dir_all(dir)?
+        }
+        std.sys.write_text(dest, "${encoded}\n")?
+        write_line("Wrote storyboard descriptor to $dest")?
+    } else {
+        write_line(encoded)?
+    }
+    0
+}
+
+pub fn main() -> u8
+    needs { std.sys.Env, std.sys.Stdio, std.sys.Fs }
+    fails { std.sys.IoError } {
+    let args = std.os.args()
+    if args.is_empty() {
+        print_usage()?
+        return 0
+    }
+    let cmd = args[0]
+    if cmd == "info" {
+        cmd_info()?
+    } else if cmd == "scenes" {
+        cmd_scenes()?
+    } else if cmd == "automations" {
+        cmd_automations()?
+    } else if cmd == "frame" {
+        cmd_frame(args)?
+    } else if cmd == "storyboard" {
+        cmd_storyboard(args)?
+    } else if cmd == "version" || cmd == "--version" {
+        write_line("exception-flow-blood $VERSION")?
+        0
+    } else if cmd == "help" || cmd == "--help" {
+        print_usage()?
+        0
+    } else {
+        write_line("Unknown command: $cmd")?
+        print_usage()?
+        1
+    }
+}
+
+test "storyboard writes deterministically on MemFs" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        let rc = cmd_storyboard(["storyboard", "--out", "out/storyboard.json"])?
+        assert rc == 0
+        let raw = std.sys.Fs.read_text("out/storyboard.json")?
+        let decoded = std.json.decode<StoryboardDescriptor>(raw)?
+        assert decoded.as_of == AS_OF
+        assert decoded.total_frames == TOTAL_FRAMES
+        assert decoded.automations.len() == 10
+        assert decoded.scene_order.len() == 8
+    }
+}

@@ -1,0 +1,179 @@
+namespace bundle_scanner_core
+
+pub const SCAN_REPORT_VERSION: str = "1.1.0"
+
+priv fn hex_nibble(v: u8) -> u8 {
+    if v < 10 { '0' + v } else { 'a' + (v - 10) }
+}
+
+/// Format a u64 as 16 lowercase hex digits.
+pub fn u64_to_hex(val: u64) -> str {
+    let b = std.bytes.Bytes.with_capacity(16)
+    let shift: u64 = 60
+    for _ in 0..16 {
+        let nib = ((val >> shift) & 15).to_u8()
+        b.push_byte(hex_nibble(nib))
+        if shift >= 4 {
+            shift -= 4
+        }
+    }
+    b.to_str() ?? "0000000000000000"
+}
+
+/// Deterministic 64-bit FNV-1a non-cryptographic digest (zero unaudited std.crypto).
+@overflow(wrap)
+pub fn fnv1a_64(content: str) -> u64 {
+    let hash: u64 = 14695981039346656037
+    let prime: u64 = 1099511628211
+    for i in 0..content.len() {
+        hash = hash ^ content.byte(i).to_u64()
+        hash = hash * prime
+    }
+    hash
+}
+
+/// Deterministic run ID derived via FNV-1a from clock timestamp and scan summary metadata.
+pub fn generate_run_id(now_ns: u64, ruleset_version: str, file_count: u64, total_bytes: u64, finding_count: u64) -> str {
+    let h1 = fnv1a_64("bs-run|$ruleset_version|${file_count}|${total_bytes}|${finding_count}|${now_ns}")
+    let h2 = fnv1a_64("${now_ns}|${finding_count}|${total_bytes}|${file_count}|$ruleset_version|bs-run")
+    let p1 = u64_to_hex(h1)
+    let p2 = u64_to_hex(h2)
+    let a: view str = p1[0..8]
+    let b: view str = p1[8..12]
+    let c: view str = p1[12..16]
+    let d: view str = p2[0..4]
+    let e: view str = p2[4..16]
+    "$a-$b-$c-$d-$e"
+}
+
+@derive(std.Eq, std.Show)
+pub struct VerdictResult {
+    pub verdict: Verdict,
+    pub reasons: Vec<str>,
+}
+
+/// Determine overall verdict and deduplicated reasons from findings and ruleset.
+pub fn calculate_verdict(findings: Vec<Finding>, ruleset: Ruleset) -> VerdictResult {
+    let reasons: Vec<str> = []
+    let rule_idx_map: Map<str, u64> = Map.new()
+    for i in 0..ruleset.rules.len() {
+        rule_idx_map.insert(ruleset.rules[i].rule_id.clone(), i)
+    }
+
+    let has_blocker = false
+    let has_action_required = false
+
+    for finding in findings {
+        let .Some(ridx) = rule_idx_map.lookup(finding.rule_id) else { continue }
+        let rule = ruleset.rules[ridx]
+        let severity = finding.severity ?? rule.severity
+        let review_bucket = finding.review_bucket ?? rule.review_bucket
+
+        if severity == .Blocker || review_bucket == .AutoReject {
+            has_blocker = true
+            let reason = "BLOCKER: ${rule.name}"
+            if !reasons.contains(reason) {
+                reasons.push(move reason)
+            }
+        } else if severity == .High || review_bucket == .ActionRequired {
+            has_action_required = true
+            let reason = "ACTION_REQUIRED: ${rule.name}"
+            if !reasons.contains(reason) {
+                reasons.push(move reason)
+            }
+        }
+    }
+
+    if has_blocker {
+        return VerdictResult { verdict: .Rejected, reasons: move reasons }
+    }
+    if has_action_required {
+        return VerdictResult { verdict: .ActionRequired, reasons: move reasons }
+    }
+    VerdictResult {
+        verdict: .Pass,
+        reasons: ["No blocking issues found"],
+    }
+}
+
+/// Group findings by rule ID preserving first-seen rule order.
+pub fn group_findings(findings: Vec<Finding>, ruleset: Ruleset) -> Map<str, FindingGroup> {
+    let rule_idx_map: Map<str, u64> = Map.new()
+    for i in 0..ruleset.rules.len() {
+        rule_idx_map.insert(ruleset.rules[i].rule_id.clone(), i)
+    }
+
+    let groups: Map<str, FindingGroup> = Map.new()
+    for finding in findings {
+        let .Some(ridx) = rule_idx_map.lookup(finding.rule_id) else { continue }
+        let updated = groups.modify(finding.rule_id, { mut grp =>
+            grp.count += 1
+            grp.items.push(finding.clone())
+        })
+        if !updated {
+            groups.insert(
+                finding.rule_id.clone(),
+                FindingGroup {
+                    rule: ruleset.rules[ridx].clone(),
+                    count: 1,
+                    items: [finding.clone()],
+                },
+            )
+        }
+    }
+
+    groups
+}
+
+/// Pure report generator given explicit timestamp and monotonic nanoseconds.
+pub fn generate_report_at(
+    findings: Vec<Finding>,
+    ruleset: Ruleset,
+    config: ScanConfig,
+    summary: ReportSummaryInput,
+    now_ns: u64,
+    created_at: str,
+) -> ScanReport {
+    let vr = calculate_verdict(findings, ruleset)
+    let grouped = group_findings(findings, ruleset)
+    let run_id = generate_run_id(
+        now_ns,
+        ruleset.ruleset_version,
+        summary.file_count,
+        summary.total_bytes,
+        findings.len(),
+    )
+
+    ScanReport {
+        scan_report_version: SCAN_REPORT_VERSION,
+        run_id: move run_id,
+        created_at: created_at.clone(),
+        policy_metadata: PolicyMetadata {
+            ruleset_version: ruleset.ruleset_version.clone(),
+            config_version: config.config_version.clone(),
+        },
+        verdict: vr.verdict,
+        verdict_reasons: move vr.reasons,
+        bundle_summary: BundleSummary {
+            file_count: summary.file_count,
+            total_bytes: summary.total_bytes,
+            scanned_file_count: summary.text_files_scanned,
+            skipped_file_count: summary.skipped_file_count,
+        },
+        source_map_summary: summary.source_map_summary.clone(),
+        findings: move grouped,
+    }
+}
+
+/// Generate a complete scan report using typed Clock effect (zero unaudited crypto).
+pub fn generate_report(
+    findings: Vec<Finding>,
+    ruleset: Ruleset,
+    config: ScanConfig,
+    summary: ReportSummaryInput,
+) -> ScanReport needs { std.sys.Clock } {
+    let now_ns = std.sys.Clock.now()
+    let wall = std.sys.Clock.wall()
+    let created_at = std.time.format_rfc3339(wall)
+    generate_report_at(findings, ruleset, config, summary, now_ns, created_at)
+}

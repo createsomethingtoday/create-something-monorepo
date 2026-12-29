@@ -1,0 +1,234 @@
+namespace ascii_renderer
+
+/// Flat arena k-d tree node for 6D shape vector nearest-neighbor search.
+@derive(std.Copy, std.Eq, std.Show)
+pub struct KdNode {
+    pub point: ShapeVector,
+    pub left: i32,
+    pub right: i32,
+    pub ch: u8,
+    pub split_dimension: u8,
+}
+
+/// 6D k-d tree stored in a contiguous node arena.
+@derive(std.Eq, std.Show)
+pub struct KdTree {
+    pub nodes: Vec<KdNode>,
+    pub root: i32,
+}
+
+/// Nearest-neighbor lookup result.
+@derive(std.Copy, std.Eq, std.Show)
+pub struct NearestResult {
+    pub ch: u8,
+    pub distance: f64,
+}
+
+priv fn build_node(
+    mut nodes: Vec<KdNode>,
+    move chars: Vec<CharacterShape>,
+    depth: u64,
+) -> i32 {
+    if chars.is_empty() { return -1 }
+    if chars.len() == 1 {
+        let idx = nodes.len().to_i32()
+        nodes.push(KdNode {
+            point: chars[0].vector,
+            left: -1,
+            right: -1,
+            ch: chars[0].ch,
+            split_dimension: (depth % 6).to_u8(),
+        })
+        return idx
+    }
+
+    let dimension = depth % 6
+    chars.sort_by { a, b =>
+        let va = a.vector.v[dimension]
+        let vb = b.vector.v[dimension]
+        if va < vb {
+            .Less
+        } else if va > vb {
+            .Greater
+        } else {
+            .Equal
+        }
+    }
+
+    let median_index = chars.len() / 2
+    let median = chars[median_index]
+
+    let left_chars: Vec<CharacterShape> = Vec.with_capacity(median_index)
+    for i in 0..median_index {
+        left_chars.push(chars[i])
+    }
+    let right_len = chars.len() - median_index - 1
+    let right_chars: Vec<CharacterShape> = Vec.with_capacity(right_len)
+    for i in (median_index + 1)..chars.len() {
+        right_chars.push(chars[i])
+    }
+
+    let node_idx = nodes.len().to_i32()
+    nodes.push(KdNode {
+        point: median.vector,
+        left: -1,
+        right: -1,
+        ch: median.ch,
+        split_dimension: dimension.to_u8(),
+    })
+
+    let left_idx = build_node(mut nodes, move left_chars, depth + 1)
+    let right_idx = build_node(mut nodes, move right_chars, depth + 1)
+
+    let slot = node_idx.to_u64()
+    nodes[slot].left = left_idx
+    nodes[slot].right = right_idx
+    node_idx
+}
+
+/// Build a 6D k-d tree from normalized character shapes.
+pub fn build_kd_tree(characters: [CharacterShape]) -> KdTree {
+    if characters.len() == 0 {
+        return KdTree { nodes: [], root: -1 }
+    }
+    let copy: Vec<CharacterShape> = Vec.with_capacity(characters.len())
+    for i in 0..characters.len() {
+        copy.push(characters[i])
+    }
+    let nodes: Vec<KdNode> = Vec.with_capacity(characters.len())
+    let root = build_node(mut nodes, move copy, 0)
+    KdTree { nodes: move nodes, root }
+}
+
+@derive(std.Copy)
+priv struct SearchState {
+    best_ch: u8,
+    best_dist_sq: f64,
+}
+
+priv fn search_node(
+    nodes: [KdNode],
+    node_idx: i32,
+    query: ShapeVector,
+    mut state: SearchState,
+) {
+    if node_idx < 0 { return }
+    let node = nodes[node_idx.to_u64()]
+
+    let dist_sq = distance_squared(node.point, query)
+    if dist_sq < state.best_dist_sq {
+        state.best_dist_sq = dist_sq
+        state.best_ch = node.ch
+    }
+
+    let dim = node.split_dimension.to_u64()
+    let diff = query.v[dim] - node.point.v[dim]
+    let diff_sq = diff * diff
+
+    let first = if diff < 0.0 { node.left } else { node.right }
+    let second = if diff < 0.0 { node.right } else { node.left }
+
+    search_node(nodes, first, query, mut state)
+
+    if diff_sq < state.best_dist_sq {
+        search_node(nodes, second, query, mut state)
+    }
+}
+
+/// Find the nearest character to `query` using the 6D k-d tree.
+pub fn find_nearest(tree: KdTree, query: ShapeVector) -> NearestResult {
+    if tree.root < 0 || tree.nodes.is_empty() {
+        return NearestResult { ch: ' ', distance: std.f64.INFINITY }
+    }
+    let root_node = tree.nodes[tree.root.to_u64()]
+    let state = SearchState {
+        best_ch: root_node.ch,
+        best_dist_sq: distance_squared(root_node.point, query),
+    }
+    search_node(tree.nodes, tree.root, query, mut state)
+    NearestResult {
+        ch: state.best_ch,
+        distance: std.f64.sqrt(state.best_dist_sq),
+    }
+}
+
+/// Cached character lookup with 5-bit quantized 30-bit integer keys.
+pub struct CachedLookup {
+    priv cache: Map<u32, u8>,
+    priv tree: KdTree,
+    pub bits_per_component: u32,
+    pub range: u32,
+}
+
+/// Create a new cached lookup (default 5 bits per component -> 30-bit key).
+pub fn CachedLookup.new(characters: [CharacterShape], bits_per_component: u32) -> CachedLookup {
+    let bits: u32 = if bits_per_component == 0 || bits_per_component > 5 { 5 } else { bits_per_component }
+    let range: u32 = 1u32 << bits
+    CachedLookup {
+        cache: Map.new(),
+        tree: build_kd_tree(characters),
+        bits_per_component: bits,
+        range,
+    }
+}
+
+priv fn quantize_component(value: f64, range: u32) -> u32 {
+    if value <= 0.0 { return 0 }
+    let scaled = std.f64.floor(value * range.to_f64())
+    let max_val = (range - 1).to_f64()
+    if scaled >= max_val { range - 1 } else { scaled.to_u32() }
+}
+
+/// Pack 6 quantized vector components into a single 30-bit integer key.
+pub fn CachedLookup.generate_key(lookup: CachedLookup, vector: ShapeVector) -> u32 {
+    let key: u32 = 0
+    for i in 0..6 {
+        let q = quantize_component(vector.v[i], lookup.range)
+        key = (key << lookup.bits_per_component) | q
+    }
+    key
+}
+
+/// Look up the best matching ASCII byte for `vector`, caching by quantized key.
+pub fn CachedLookup.find(mut lookup: CachedLookup, vector: ShapeVector) -> u8 {
+    let key = lookup.generate_key(vector)
+    if lookup.cache.get_cloned(key) is .Some(cached) {
+        return cached
+    }
+    let nearest = find_nearest(lookup.tree, vector)
+    lookup.cache.insert(key, nearest.ch)
+    nearest.ch
+}
+
+/// Clear all cached entries.
+pub fn CachedLookup.clear(mut lookup: CachedLookup) {
+    lookup.cache.clear()
+}
+
+/// Current number of cached quantized keys.
+pub fn CachedLookup.cache_size(lookup: CachedLookup) -> u64 {
+    lookup.cache.len()
+}
+
+/// Maximum number of possible quantized keys (`range^6`).
+pub fn CachedLookup.max_possible(lookup: CachedLookup) -> u64 {
+    let r = lookup.range.to_u64()
+    r * r * r * r * r * r
+}
+
+/// Exhaustive brute-force nearest-neighbor lookup for verification and benchmarking.
+pub fn brute_force_find(characters: [CharacterShape], vector: ShapeVector) -> u8 {
+    let best_ch: u8 = ' '
+    let best_dist: f64 = std.f64.INFINITY
+
+    for i in 0..characters.len() {
+        let entry = characters[i]
+        let dist = distance_squared(entry.vector, vector)
+        if dist < best_dist {
+            best_dist = dist
+            best_ch = entry.ch
+        }
+    }
+
+    best_ch
+}

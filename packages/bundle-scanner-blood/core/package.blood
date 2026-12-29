@@ -1,0 +1,5 @@
+Package {
+    name: "bundle_scanner_core"
+    version: "0.1.0"
+    caps: []
+}

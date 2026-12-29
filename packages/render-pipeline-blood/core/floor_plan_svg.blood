@@ -1,0 +1,755 @@
+namespace render_pipeline_core
+
+/// Render options for floor plan SVG generation (`FloorPlanRenderOptions` parity).
+@derive(std.Show)
+pub struct FloorPlanRenderOptions {
+    pub canon: bool = false,
+    pub font_family: str = "Inter, system-ui, sans-serif",
+}
+
+@derive(std.Eq, std.Show)
+pub struct Zone {
+    pub id: Option<str> = .None,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    pub zone_type: str,
+}
+
+@derive(std.Eq, std.Show)
+pub struct Wall {
+    pub id: Option<str> = .None,
+    pub x1: f64,
+    pub y1: f64,
+    pub x2: f64,
+    pub y2: f64,
+    pub exterior: bool = false,
+}
+
+@derive(std.Eq, std.Show)
+pub struct Room {
+    pub x: f64,
+    pub y: f64,
+    pub name: str,
+    pub small: bool = false,
+}
+
+@derive(std.Copy, std.Eq, std.Show)
+pub struct Column {
+    pub x: f64,
+    pub y: f64,
+}
+
+@derive(std.Eq, std.Show)
+pub struct Door {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub orientation: str,
+}
+
+@derive(std.Eq, std.Show)
+pub struct Window {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub orientation: str,
+}
+
+@derive(std.Eq, std.Show)
+pub struct Overhang {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    pub label: Option<str> = .None,
+}
+
+@derive(std.Copy, std.Eq, std.Show)
+pub struct EntryPoint {
+    pub x: f64,
+    pub y: f64,
+}
+
+@derive(std.Show)
+pub struct FloorPlanData {
+    pub name: str,
+    pub location: Option<str> = .None,
+    pub width: f64,
+    pub depth: f64,
+    pub bedrooms: Option<f64> = .None,
+    pub bathrooms: Option<f64> = .None,
+    pub features: Option<str> = .None,
+    pub zones: Vec<Zone> = [],
+    pub walls: Vec<Wall> = [],
+    pub rooms: Vec<Room> = [],
+    pub columns: Vec<Column> = [],
+    pub doors: Vec<Door> = [],
+    pub windows: Vec<Window> = [],
+    pub overhangs: Vec<Overhang> = [],
+    pub entry: Option<EntryPoint> = .None,
+}
+
+priv fn push_num(mut out: std.bytes.Bytes, x: f64) {
+    push_js_number_bytes(mut out, x)
+}
+
+/// Generate SVG string from `FloorPlanData` with exact byte-for-byte parity
+/// against `generateFloorPlanSvg` in `packages/render-pipeline/src/floor-plan-svg.ts`.
+pub fn generate_floor_plan_svg(plan: FloorPlanData, options: FloorPlanRenderOptions) -> str {
+    let font_family = if options.font_family.is_empty() {
+        "Inter, system-ui, sans-serif"
+    } else {
+        options.font_family.clone()
+    }
+
+    let bg = if options.canon { "#000000" } else { "white" }
+    let fg = if options.canon { "#ffffff" } else { "black" }
+    let zone_fill = if options.canon { "#0f0f0f" } else { "#e8e8e8" }
+    let zone_open_fill = if options.canon { "#171717" } else { "#f0f0f0" }
+
+    let scale = 12.0
+    let margin = 20.0
+
+    let max_x = plan.width
+    let max_y = plan.depth
+    for oh in plan.overhangs {
+        let ox = oh.x + oh.width
+        let oy = oh.y + oh.height
+        if ox > max_x { max_x = ox }
+        if oy > max_y { max_y = oy }
+    }
+
+    let svg_width = max_x * scale + margin * 2.0 + 80.0
+    let svg_height = max_y * scale + margin * 2.0 + 20.0
+
+    let out = std.bytes.Bytes.with_capacity(4096)
+
+    // SVG header
+    out.push_str("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 ")
+    push_num(mut out, svg_width)
+    out.push_byte(' ')
+    push_num(mut out, svg_height)
+    out.push_str("\" width=\"")
+    push_num(mut out, svg_width)
+    out.push_str("\" height=\"")
+    push_num(mut out, svg_height)
+    out.push_str("\">\n")
+
+    // Background
+    out.push_str("<rect x=\"0\" y=\"0\" width=\"")
+    push_num(mut out, svg_width)
+    out.push_str("\" height=\"")
+    push_num(mut out, svg_height)
+    out.push_str("\" fill=\"")
+    out.push_str(bg)
+    out.push_str("\"/>\n")
+
+    // Zones
+    for zone in plan.zones {
+        let fill = if zone.zone_type == "open" { zone_open_fill } else { zone_fill }
+        let zx = margin + zone.x * scale
+        let zy = svg_height - margin - (zone.y + zone.height) * scale - 20.0
+        out.push_str("<rect x=\"")
+        push_num(mut out, zx)
+        out.push_str("\" y=\"")
+        push_num(mut out, zy)
+        out.push_str("\" width=\"")
+        push_num(mut out, zone.width * scale)
+        out.push_str("\" height=\"")
+        push_num(mut out, zone.height * scale)
+        out.push_str("\" fill=\"")
+        out.push_str(fill)
+        out.push_str("\"/>\n")
+    }
+
+    // Overhangs (dashed)
+    for oh in plan.overhangs {
+        let ox = margin + oh.x * scale
+        let oy = svg_height - margin - (oh.y + oh.height) * scale - 20.0
+        out.push_str("<rect x=\"")
+        push_num(mut out, ox)
+        out.push_str("\" y=\"")
+        push_num(mut out, oy)
+        out.push_str("\" width=\"")
+        push_num(mut out, oh.width * scale)
+        out.push_str("\" height=\"")
+        push_num(mut out, oh.height * scale)
+        out.push_str("\" fill=\"none\" stroke=\"")
+        out.push_str(fg)
+        out.push_str("\" stroke-width=\"0.5\" stroke-dasharray=\"4 2\"/>\n")
+
+        if oh.label is .Some(lbl) && !lbl.is_empty() {
+            let lines = lbl.split("\n")
+            let center_x = margin + (oh.x + oh.width / 2.0) * scale
+            let center_y = svg_height - margin - (oh.y + oh.height / 2.0) * scale - 20.0
+            let n_lines = lines.len()
+            for index in 0..n_lines {
+                let offset = (index.to_f64() - (n_lines - 1).to_f64() / 2.0) * 8.0
+                out.push_str("<text x=\"")
+                push_num(mut out, center_x)
+                out.push_str("\" y=\"")
+                push_num(mut out, center_y + offset)
+                out.push_str("\" font-family=\"")
+                out.push_str(font_family)
+                out.push_str("\" font-size=\"7\" fill=\"")
+                out.push_str(fg)
+                out.push_str("\" text-anchor=\"middle\" dominant-baseline=\"middle\">")
+                out.push_str(lines[index])
+                out.push_str("</text>\n")
+            }
+        }
+    }
+
+    // Walls - high contrast lines
+    for wall in plan.walls {
+        let stroke_w = if wall.exterior { "2.5" } else { "1.5" }
+        let x1 = margin + wall.x1 * scale
+        let y1 = svg_height - margin - wall.y1 * scale - 20.0
+        let x2 = margin + wall.x2 * scale
+        let y2 = svg_height - margin - wall.y2 * scale - 20.0
+        out.push_str("<line x1=\"")
+        push_num(mut out, x1)
+        out.push_str("\" y1=\"")
+        push_num(mut out, y1)
+        out.push_str("\" x2=\"")
+        push_num(mut out, x2)
+        out.push_str("\" y2=\"")
+        push_num(mut out, y2)
+        out.push_str("\" stroke=\"")
+        out.push_str(fg)
+        out.push_str("\" stroke-width=\"")
+        out.push_str(stroke_w)
+        out.push_str("\" stroke-linecap=\"square\"/>\n")
+    }
+
+    // Columns - filled squares
+    for col in plan.columns {
+        let cx = margin + col.x * scale - 2.5
+        let cy = svg_height - margin - col.y * scale - 20.0 - 2.5
+        out.push_str("<rect x=\"")
+        push_num(mut out, cx)
+        out.push_str("\" y=\"")
+        push_num(mut out, cy)
+        out.push_str("\" width=\"5\" height=\"5\" fill=\"")
+        out.push_str(fg)
+        out.push_str("\"/>\n")
+    }
+
+    // Doors - tick marks
+    for d in plan.doors {
+        let half_w = (d.width * scale) / 2.0
+        let tick_len = 3.0
+        let dx = margin + d.x * scale
+        let dy = svg_height - margin - d.y * scale - 20.0
+        if d.orientation == "horizontal" {
+            out.push_str("<line x1=\"")
+            push_num(mut out, dx - half_w)
+            out.push_str("\" y1=\"")
+            push_num(mut out, dy - tick_len)
+            out.push_str("\" x2=\"")
+            push_num(mut out, dx - half_w)
+            out.push_str("\" y2=\"")
+            push_num(mut out, dy + tick_len)
+            out.push_str("\" stroke=\"")
+            out.push_str(fg)
+            out.push_str("\" stroke-width=\"0.5\"/>\n")
+
+            out.push_str("<line x1=\"")
+            push_num(mut out, dx + half_w)
+            out.push_str("\" y1=\"")
+            push_num(mut out, dy - tick_len)
+            out.push_str("\" x2=\"")
+            push_num(mut out, dx + half_w)
+            out.push_str("\" y2=\"")
+            push_num(mut out, dy + tick_len)
+            out.push_str("\" stroke=\"")
+            out.push_str(fg)
+            out.push_str("\" stroke-width=\"0.5\"/>\n")
+        } else {
+            out.push_str("<line x1=\"")
+            push_num(mut out, dx - tick_len)
+            out.push_str("\" y1=\"")
+            push_num(mut out, dy - half_w)
+            out.push_str("\" x2=\"")
+            push_num(mut out, dx + tick_len)
+            out.push_str("\" y2=\"")
+            push_num(mut out, dy - half_w)
+            out.push_str("\" stroke=\"")
+            out.push_str(fg)
+            out.push_str("\" stroke-width=\"0.5\"/>\n")
+
+            out.push_str("<line x1=\"")
+            push_num(mut out, dx - tick_len)
+            out.push_str("\" y1=\"")
+            push_num(mut out, dy + half_w)
+            out.push_str("\" x2=\"")
+            push_num(mut out, dx + tick_len)
+            out.push_str("\" y2=\"")
+            push_num(mut out, dy + half_w)
+            out.push_str("\" stroke=\"")
+            out.push_str(fg)
+            out.push_str("\" stroke-width=\"0.5\"/>\n")
+        }
+    }
+
+    // Windows - thin lines
+    for w in plan.windows {
+        let half_w = (w.width * scale) / 2.0
+        let wx = margin + w.x * scale
+        let wy = svg_height - margin - w.y * scale - 20.0
+        if w.orientation == "vertical" {
+            out.push_str("<line x1=\"")
+            push_num(mut out, wx - 2.0)
+            out.push_str("\" y1=\"")
+            push_num(mut out, wy - half_w)
+            out.push_str("\" x2=\"")
+            push_num(mut out, wx - 2.0)
+            out.push_str("\" y2=\"")
+            push_num(mut out, wy + half_w)
+            out.push_str("\" stroke=\"")
+            out.push_str(fg)
+            out.push_str("\" stroke-width=\"1\"/>\n")
+        } else {
+            out.push_str("<line x1=\"")
+            push_num(mut out, wx - half_w)
+            out.push_str("\" y1=\"")
+            push_num(mut out, wy - 2.0)
+            out.push_str("\" x2=\"")
+            push_num(mut out, wx + half_w)
+            out.push_str("\" y2=\"")
+            push_num(mut out, wy - 2.0)
+            out.push_str("\" stroke=\"")
+            out.push_str(fg)
+            out.push_str("\" stroke-width=\"1\"/>\n")
+        }
+    }
+
+    // Room labels
+    for room in plan.rooms {
+        let font_size = if room.small { "5" } else { "7" }
+        let lines = room.name.split("\n")
+        let rx = margin + room.x * scale
+        let ry = svg_height - margin - room.y * scale - 20.0
+        for i in 0..lines.len() {
+            let dy = (i * 10).to_f64()
+            out.push_str("<text x=\"")
+            push_num(mut out, rx)
+            out.push_str("\" y=\"")
+            push_num(mut out, ry + dy)
+            out.push_str("\" font-family=\"")
+            out.push_str(font_family)
+            out.push_str("\" font-size=\"")
+            out.push_str(font_size)
+            out.push_str("\" fill=\"")
+            out.push_str(fg)
+            out.push_str("\" text-anchor=\"middle\" dominant-baseline=\"middle\">")
+            out.push_str(lines[i])
+            out.push_str("</text>\n")
+        }
+    }
+
+    // Entry arrow
+    if plan.entry is .Some(entry) {
+        let ex_start = margin + (entry.x + 4.0) * scale
+        let ex_end = margin + (entry.x - 1.0) * scale
+        let ex_head = margin + (entry.x + 0.5) * scale
+        let ey = svg_height - margin - entry.y * scale - 20.0
+        out.push_str("<line x1=\"")
+        push_num(mut out, ex_start)
+        out.push_str("\" y1=\"")
+        push_num(mut out, ey)
+        out.push_str("\" x2=\"")
+        push_num(mut out, ex_end)
+        out.push_str("\" y2=\"")
+        push_num(mut out, ey)
+        out.push_str("\" stroke=\"")
+        out.push_str(fg)
+        out.push_str("\" stroke-width=\"1\"/>\n")
+
+        out.push_str("<polygon points=\"")
+        push_num(mut out, ex_end)
+        out.push_byte(',')
+        push_num(mut out, ey)
+        out.push_byte(' ')
+        push_num(mut out, ex_head)
+        out.push_byte(',')
+        push_num(mut out, ey - 3.0)
+        out.push_byte(' ')
+        push_num(mut out, ex_head)
+        out.push_byte(',')
+        push_num(mut out, ey + 3.0)
+        out.push_str("\" fill=\"")
+        out.push_str(fg)
+        out.push_str("\"/>\n")
+    }
+
+    // North arrow
+    let nx = margin + (plan.width + 5.0) * scale
+    let ny1 = svg_height - margin - (plan.depth - 4.0) * scale - 20.0
+    let ny2 = svg_height - margin - (plan.depth - 1.0) * scale - 20.0
+    let n_text_y = svg_height - margin - plan.depth * scale - 20.0 - 3.0
+    out.push_str("<line x1=\"")
+    push_num(mut out, nx)
+    out.push_str("\" y1=\"")
+    push_num(mut out, ny1)
+    out.push_str("\" x2=\"")
+    push_num(mut out, nx)
+    out.push_str("\" y2=\"")
+    push_num(mut out, ny2)
+    out.push_str("\" stroke=\"")
+    out.push_str(fg)
+    out.push_str("\" stroke-width=\"0.5\"/>\n")
+
+    out.push_str("<text x=\"")
+    push_num(mut out, nx)
+    out.push_str("\" y=\"")
+    push_num(mut out, n_text_y)
+    out.push_str("\" font-family=\"")
+    out.push_str(font_family)
+    out.push_str("\" font-size=\"6\" fill=\"")
+    out.push_str(fg)
+    out.push_str("\" text-anchor=\"middle\">N</text>\n")
+
+    out.push_str("</svg>")
+
+    out.to_str() ?? ""
+}
+
+priv fn req_str(c: std.json.Cursor, key: str) -> str fails { RenderError } {
+    let field = c.field(key) catch {
+        std.json.Bad { .. } => fail render_err("floor plan missing or invalid string field '$key'")
+    }
+    field.as_str() catch {
+        std.json.Bad { .. } => fail render_err("floor plan missing or invalid string field '$key'")
+    }
+}
+
+priv fn req_f64(c: std.json.Cursor, key: str) -> f64 fails { RenderError } {
+    let field = c.field(key) catch {
+        std.json.Bad { .. } => fail render_err("floor plan missing or invalid numeric field '$key'")
+    }
+    field.as_f64() catch {
+        std.json.Bad { .. } => fail render_err("floor plan missing or invalid numeric field '$key'")
+    }
+}
+
+/// Parse a `FloorPlanData` JSON object from a `std.json.Cursor`.
+pub fn parse_floor_plan_cursor(c: std.json.Cursor) -> FloorPlanData fails { RenderError } {
+    let name = req_str(c, "name")?
+    let width = req_f64(c, "width")?
+    let depth = req_f64(c, "depth")?
+
+    let location = c.opt_str("location") catch {
+        std.json.Bad { .. } => fail render_err("floor plan invalid 'location'")
+    }
+    let bedrooms = c.opt_f64("bedrooms") catch {
+        std.json.Bad { .. } => fail render_err("floor plan invalid 'bedrooms'")
+    }
+    let bathrooms = c.opt_f64("bathrooms") catch {
+        std.json.Bad { .. } => fail render_err("floor plan invalid 'bathrooms'")
+    }
+    let features = c.opt_str("features") catch {
+        std.json.Bad { .. } => fail render_err("floor plan invalid 'features'")
+    }
+
+    let zones: Vec<Zone> = []
+    let zones_opt = c.opt_field("zones") catch {
+        std.json.Bad { .. } => fail render_err("floor plan invalid 'zones'")
+    }
+    if zones_opt is .Some(arr) {
+        let cur = arr
+        while (cur.next_elem() catch { std.json.Bad { .. } => fail render_err("invalid zone item") }) is .Some(item) {
+            let id = item.opt_str("id") catch { std.json.Bad { .. } => fail render_err("invalid zone.id") }
+            let x = req_f64(item, "x")?
+            let y = req_f64(item, "y")?
+            let w = req_f64(item, "width")?
+            let h = req_f64(item, "height")?
+            let zt = req_str(item, "type")?
+            zones.push(Zone { id: move id, x, y, width: w, height: h, zone_type: move zt })
+        }
+    }
+
+    let walls: Vec<Wall> = []
+    let walls_opt = c.opt_field("walls") catch {
+        std.json.Bad { .. } => fail render_err("floor plan invalid 'walls'")
+    }
+    if walls_opt is .Some(arr) {
+        let cur = arr
+        while (cur.next_elem() catch { std.json.Bad { .. } => fail render_err("invalid wall item") }) is .Some(item) {
+            let id = item.opt_str("id") catch { std.json.Bad { .. } => fail render_err("invalid wall.id") }
+            let x1 = req_f64(item, "x1")?
+            let y1 = req_f64(item, "y1")?
+            let x2 = req_f64(item, "x2")?
+            let y2 = req_f64(item, "y2")?
+            let ext = (item.opt_bool("exterior") catch {
+                std.json.Bad { .. } => fail render_err("invalid wall.exterior")
+            }) ?? false
+            walls.push(Wall { id: move id, x1, y1, x2, y2, exterior: ext })
+        }
+    }
+
+    let rooms: Vec<Room> = []
+    let rooms_opt = c.opt_field("rooms") catch {
+        std.json.Bad { .. } => fail render_err("floor plan invalid 'rooms'")
+    }
+    if rooms_opt is .Some(arr) {
+        let cur = arr
+        while (cur.next_elem() catch { std.json.Bad { .. } => fail render_err("invalid room item") }) is .Some(item) {
+            let x = req_f64(item, "x")?
+            let y = req_f64(item, "y")?
+            let rname = req_str(item, "name")?
+            let small = (item.opt_bool("small") catch {
+                std.json.Bad { .. } => fail render_err("invalid room.small")
+            }) ?? false
+            rooms.push(Room { x, y, name: move rname, small })
+        }
+    }
+
+    let columns: Vec<Column> = []
+    let cols_opt = c.opt_field("columns") catch {
+        std.json.Bad { .. } => fail render_err("floor plan invalid 'columns'")
+    }
+    if cols_opt is .Some(arr) {
+        let cur = arr
+        while (cur.next_elem() catch { std.json.Bad { .. } => fail render_err("invalid column item") }) is .Some(item) {
+            let x = req_f64(item, "x")?
+            let y = req_f64(item, "y")?
+            columns.push(Column { x, y })
+        }
+    }
+
+    let doors: Vec<Door> = []
+    let doors_opt = c.opt_field("doors") catch {
+        std.json.Bad { .. } => fail render_err("floor plan invalid 'doors'")
+    }
+    if doors_opt is .Some(arr) {
+        let cur = arr
+        while (cur.next_elem() catch { std.json.Bad { .. } => fail render_err("invalid door item") }) is .Some(item) {
+            let x = req_f64(item, "x")?
+            let y = req_f64(item, "y")?
+            let w = req_f64(item, "width")?
+            let ori = req_str(item, "orientation")?
+            doors.push(Door { x, y, width: w, orientation: move ori })
+        }
+    }
+
+    let windows: Vec<Window> = []
+    let wins_opt = c.opt_field("windows") catch {
+        std.json.Bad { .. } => fail render_err("floor plan invalid 'windows'")
+    }
+    if wins_opt is .Some(arr) {
+        let cur = arr
+        while (cur.next_elem() catch { std.json.Bad { .. } => fail render_err("invalid window item") }) is .Some(item) {
+            let x = req_f64(item, "x")?
+            let y = req_f64(item, "y")?
+            let w = req_f64(item, "width")?
+            let ori = req_str(item, "orientation")?
+            windows.push(Window { x, y, width: w, orientation: move ori })
+        }
+    }
+
+    let overhangs: Vec<Overhang> = []
+    let ohs_opt = c.opt_field("overhangs") catch {
+        std.json.Bad { .. } => fail render_err("floor plan invalid 'overhangs'")
+    }
+    if ohs_opt is .Some(arr) {
+        let cur = arr
+        while (cur.next_elem() catch { std.json.Bad { .. } => fail render_err("invalid overhang item") }) is .Some(item) {
+            let x = req_f64(item, "x")?
+            let y = req_f64(item, "y")?
+            let w = req_f64(item, "width")?
+            let h = req_f64(item, "height")?
+            let lbl = item.opt_str("label") catch {
+                std.json.Bad { .. } => fail render_err("invalid overhang.label")
+            }
+            overhangs.push(Overhang { x, y, width: w, height: h, label: move lbl })
+        }
+    }
+
+    let entry: Option<EntryPoint> = .None
+    let entry_opt = c.opt_field("entry") catch {
+        std.json.Bad { .. } => fail render_err("floor plan invalid 'entry'")
+    }
+    if entry_opt is .Some(ec) {
+        let ex = req_f64(ec, "x")?
+        let ey = req_f64(ec, "y")?
+        entry = .Some(EntryPoint { x: ex, y: ey })
+    }
+
+    FloorPlanData {
+        name: move name,
+        location: move location,
+        width,
+        depth,
+        bedrooms,
+        bathrooms,
+        features: move features,
+        zones: move zones,
+        walls: move walls,
+        rooms: move rooms,
+        columns: move columns,
+        doors: move doors,
+        windows: move windows,
+        overhangs: move overhangs,
+        entry,
+    }
+}
+
+/// Parse a `FloorPlanData` JSON document from UTF-8 text.
+pub fn parse_floor_plan_json(text: str) -> FloorPlanData fails { RenderError } {
+    let raw = std.bytes.of_str(text)
+    let cur = std.json.Cursor.new(raw.view_of())
+    parse_floor_plan_cursor(cur)?
+}
+
+/// Canonical Threshold Dwelling Rev 0.8 floor plan matching `THRESHOLD_DWELLING` in TypeScript.
+pub fn threshold_dwelling_rev08_plan() -> FloorPlanData {
+    FloorPlanData {
+        name: "Miesian Family Pavilion — Rev 0.8 Proposal",
+        width: 65.0,
+        depth: 42.0,
+        bedrooms: .Some(3.0),
+        bathrooms: .Some(4.0),
+        features: .Some("Living-system proposal · Companion carport shown diagrammatically"),
+        zones: [
+            Zone { id: .Some("zone-laundry"), x: 0.0, y: 0.0, width: 12.0, height: 6.0, zone_type: "service" },
+            Zone { id: .Some("zone-pantry"), x: 0.0, y: 6.0, width: 12.0, height: 7.0, zone_type: "service" },
+            Zone { id: .Some("zone-dog-utility"), x: 55.0, y: 0.0, width: 10.0, height: 6.0, zone_type: "service" },
+            Zone { id: .Some("zone-guest-bath"), x: 55.0, y: 6.0, width: 10.0, height: 7.0, zone_type: "public" },
+            Zone { id: .Some("zone-west-hall"), x: 0.0, y: 13.0, width: 12.0, height: 7.0, zone_type: "public" },
+            Zone { id: .Some("zone-center-hall"), x: 12.0, y: 13.0, width: 43.0, height: 7.0, zone_type: "public" },
+            Zone { id: .Some("zone-entry-hall"), x: 55.0, y: 13.0, width: 10.0, height: 7.0, zone_type: "public" },
+            Zone { id: .Some("zone-daughter-suite"), x: 0.0, y: 20.0, width: 18.0, height: 22.0, zone_type: "private" },
+            Zone { id: .Some("zone-primary-suite"), x: 18.0, y: 20.0, width: 21.0, height: 22.0, zone_type: "private" },
+            Zone { id: .Some("zone-inlaw-suite"), x: 39.0, y: 20.0, width: 26.0, height: 22.0, zone_type: "private" },
+            Zone { id: .Some("zone-open-living"), x: 12.0, y: 0.0, width: 43.0, height: 13.0, zone_type: "open" },
+        ],
+        walls: [
+            Wall { id: .Some("wall-exterior-north"), x1: 0.0, y1: 0.0, x2: 65.0, y2: 0.0, exterior: true },
+            Wall { id: .Some("wall-exterior-east"), x1: 65.0, y1: 0.0, x2: 65.0, y2: 1.5, exterior: true },
+            Wall { id: .Some("wall-exterior-east"), x1: 65.0, y1: 4.5, x2: 65.0, y2: 14.5, exterior: true },
+            Wall { id: .Some("wall-exterior-east"), x1: 65.0, y1: 17.5, x2: 65.0, y2: 42.0, exterior: true },
+            Wall { id: .Some("wall-exterior-south"), x1: 0.0, y1: 42.0, x2: 65.0, y2: 42.0, exterior: true },
+            Wall { id: .Some("wall-exterior-west"), x1: 0.0, y1: 0.0, x2: 0.0, y2: 42.0, exterior: true },
+            Wall { id: .Some("wall-daughter-suite-north"), x1: 0.0, y1: 20.0, x2: 3.5, y2: 20.0 },
+            Wall { id: .Some("wall-daughter-suite-north"), x1: 6.5, y1: 20.0, x2: 18.0, y2: 20.0 },
+            Wall { id: .Some("wall-daughter-bath-west"), x1: 10.0, y1: 20.0, x2: 10.0, y2: 23.5 },
+            Wall { id: .Some("wall-daughter-bath-west"), x1: 10.0, y1: 26.5, x2: 10.0, y2: 28.0 },
+            Wall { id: .Some("wall-daughter-bath-south"), x1: 10.0, y1: 28.0, x2: 18.0, y2: 28.0 },
+            Wall { id: .Some("wall-primary-west"), x1: 18.0, y1: 20.0, x2: 18.0, y2: 42.0 },
+            Wall { id: .Some("wall-primary-suite-north"), x1: 18.0, y1: 20.0, x2: 20.5, y2: 20.0 },
+            Wall { id: .Some("wall-primary-suite-north"), x1: 23.5, y1: 20.0, x2: 39.0, y2: 20.0 },
+            Wall { id: .Some("wall-primary-suite-service"), x1: 18.0, y1: 27.0, x2: 20.5, y2: 27.0 },
+            Wall { id: .Some("wall-primary-suite-service"), x1: 23.5, y1: 27.0, x2: 30.5, y2: 27.0 },
+            Wall { id: .Some("wall-primary-suite-service"), x1: 33.5, y1: 27.0, x2: 39.0, y2: 27.0 },
+            Wall { id: .Some("wall-primary-bath-west"), x1: 26.0, y1: 20.0, x2: 26.0, y2: 27.0 },
+            Wall { id: .Some("wall-inlaw-west"), x1: 39.0, y1: 20.0, x2: 39.0, y2: 42.0 },
+            Wall { id: .Some("wall-inlaw-suite-north"), x1: 39.0, y1: 20.0, x2: 45.5, y2: 20.0 },
+            Wall { id: .Some("wall-inlaw-suite-north"), x1: 48.5, y1: 20.0, x2: 65.0, y2: 20.0 },
+            Wall { id: .Some("wall-inlaw-bath-west"), x1: 55.0, y1: 20.0, x2: 55.0, y2: 22.5 },
+            Wall { id: .Some("wall-inlaw-bath-west"), x1: 55.0, y1: 25.5, x2: 55.0, y2: 28.0 },
+            Wall { id: .Some("wall-inlaw-bath-south"), x1: 55.0, y1: 28.0, x2: 65.0, y2: 28.0 },
+            Wall { id: .Some("wall-service-west-divider"), x1: 0.0, y1: 6.0, x2: 7.5, y2: 6.0 },
+            Wall { id: .Some("wall-service-west-divider"), x1: 10.5, y1: 6.0, x2: 12.0, y2: 6.0 },
+            Wall { id: .Some("wall-service-west-hall"), x1: 0.0, y1: 13.0, x2: 4.5, y2: 13.0 },
+            Wall { id: .Some("wall-service-west-hall"), x1: 7.5, y1: 13.0, x2: 12.0, y2: 13.0 },
+            Wall { id: .Some("wall-open-west"), x1: 12.0, y1: 0.0, x2: 12.0, y2: 13.0 },
+            Wall { id: .Some("wall-service-east-vertical"), x1: 55.0, y1: 0.0, x2: 55.0, y2: 8.5 },
+            Wall { id: .Some("wall-service-east-vertical"), x1: 55.0, y1: 11.5, x2: 55.0, y2: 13.0 },
+            Wall { id: .Some("wall-service-east-divider"), x1: 55.0, y1: 6.0, x2: 56.5, y2: 6.0 },
+            Wall { id: .Some("wall-service-east-divider"), x1: 59.5, y1: 6.0, x2: 65.0, y2: 6.0 },
+            Wall { id: .Some("wall-service-east-hall"), x1: 55.0, y1: 13.0, x2: 65.0, y2: 13.0 },
+        ],
+        rooms: [
+            Room { x: 9.0, y: 35.0, name: "Daughter's\nBedroom" },
+            Room { x: 14.0, y: 24.0, name: "Bath", small: true },
+            Room { x: 28.5, y: 35.0, name: "Primary\nBedroom" },
+            Room { x: 22.0, y: 23.5, name: "Closet", small: true },
+            Room { x: 32.5, y: 23.5, name: "Bath", small: true },
+            Room { x: 47.0, y: 32.0, name: "In-Law\nSuite" },
+            Room { x: 60.0, y: 24.0, name: "Bath", small: true },
+            Room { x: 60.0, y: 35.0, name: "Sitting", small: true },
+            Room { x: 6.0, y: 3.0, name: "Laundry", small: true },
+            Room { x: 6.0, y: 9.5, name: "Pantry\nStorage" },
+            Room { x: 60.0, y: 3.0, name: "Dog\nUtility", small: true },
+            Room { x: 60.0, y: 9.5, name: "Guest\nBath", small: true },
+            Room { x: 60.0, y: 16.5, name: "Entry\nHall", small: true },
+            Room { x: 20.0, y: 6.5, name: "Kitchen" },
+            Room { x: 33.0, y: 6.5, name: "Dining" },
+            Room { x: 46.0, y: 6.5, name: "Living" },
+        ],
+        doors: [
+            Door { x: 9.0, y: 6.0, width: 3.0, orientation: "horizontal" },
+            Door { x: 6.0, y: 13.0, width: 3.0, orientation: "horizontal" },
+            Door { x: 5.0, y: 20.0, width: 3.0, orientation: "horizontal" },
+            Door { x: 10.0, y: 25.0, width: 3.0, orientation: "vertical" },
+            Door { x: 22.0, y: 27.0, width: 3.0, orientation: "horizontal" },
+            Door { x: 22.0, y: 20.0, width: 3.0, orientation: "horizontal" },
+            Door { x: 32.0, y: 27.0, width: 3.0, orientation: "horizontal" },
+            Door { x: 47.0, y: 20.0, width: 3.0, orientation: "horizontal" },
+            Door { x: 55.0, y: 24.0, width: 3.0, orientation: "vertical" },
+            Door { x: 58.0, y: 6.0, width: 3.0, orientation: "horizontal" },
+            Door { x: 55.0, y: 10.0, width: 3.0, orientation: "vertical" },
+            Door { x: 65.0, y: 3.0, width: 3.0, orientation: "vertical" },
+            Door { x: 65.0, y: 16.0, width: 3.0, orientation: "vertical" },
+        ],
+        windows: [
+            Window { x: 0.0, y: 16.5, width: 4.0, orientation: "vertical" },
+            Window { x: 12.0, y: 42.0, width: 6.0, orientation: "horizontal" },
+            Window { x: 28.0, y: 42.0, width: 8.0, orientation: "horizontal" },
+            Window { x: 38.0, y: 42.0, width: 5.0, orientation: "horizontal" },
+            Window { x: 54.0, y: 42.0, width: 6.0, orientation: "horizontal" },
+            Window { x: 22.0, y: 0.0, width: 12.0, orientation: "horizontal" },
+            Window { x: 37.0, y: 0.0, width: 12.0, orientation: "horizontal" },
+            Window { x: 49.5, y: 0.0, width: 7.0, orientation: "horizontal" },
+            Window { x: 65.0, y: 30.0, width: 6.0, orientation: "vertical" },
+        ],
+        columns: [
+            Column { x: 10.0, y: 3.0 },
+            Column { x: 32.5, y: 3.0 },
+            Column { x: 55.0, y: 3.0 },
+            Column { x: 10.0, y: 39.0 },
+            Column { x: 32.5, y: 39.0 },
+            Column { x: 55.0, y: 39.0 },
+        ],
+        overhangs: [
+            Overhang { x: 65.0, y: 0.0, width: 10.0, height: 6.0, label: .Some("Dog\nService") },
+            Overhang { x: 65.0, y: 6.0, width: 10.0, height: 7.0, label: .Some("Covered\nService") },
+            Overhang { x: 65.0, y: 13.0, width: 10.0, height: 14.0, label: .Some("Arrival\nLoggia") },
+            Overhang { x: 80.0, y: 0.0, width: 12.0, height: 27.0, label: .Some("Companion\nCarport") },
+        ],
+        entry: .Some(EntryPoint { x: 75.0, y: 16.0 }),
+    }
+}
+
+test "generate_floor_plan_svg renders Threshold Dwelling Rev 0.8 in default and canon modes" {
+    let plan = threshold_dwelling_rev08_plan()
+    let svg = generate_floor_plan_svg(plan, FloorPlanRenderOptions {})
+    assert svg.starts_with("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1224 564\" width=\"1224\" height=\"564\">")
+    assert svg.contains("fill=\"white\"")
+    assert svg.contains(">Arrival</text>")
+    assert svg.contains(">Loggia</text>")
+    assert svg.contains(">Companion</text>")
+    assert svg.contains(">Carport</text>")
+    assert svg.ends_with("</svg>")
+
+    let canon_svg = generate_floor_plan_svg(plan, FloorPlanRenderOptions { canon: true })
+    assert canon_svg.contains("fill=\"#000000\"")
+    assert canon_svg.contains("fill=\"#0f0f0f\"")
+    assert canon_svg.contains("fill=\"#171717\"")
+    assert canon_svg.contains("stroke=\"#ffffff\"")
+}
+
+test "parse_floor_plan_json parses minimal plan and generates SVG" {
+    let json = "{\"name\":\"Mini\",\"width\":20,\"depth\":10,\"zones\":[{\"x\":0,\"y\":0,\"width\":20,\"height\":10,\"type\":\"open\"}],\"walls\":[{\"x1\":0,\"y1\":0,\"x2\":20,\"y2\":0,\"exterior\":true}],\"rooms\":[{\"x\":10,\"y\":5,\"name\":\"Main\"}]}"
+    let plan = parse_floor_plan_json(json)?
+    assert plan.name == "Mini"
+    assert plan.width == 20.0
+    assert plan.zones.len() == 1
+    assert plan.walls.len() == 1
+    let svg = generate_floor_plan_svg(plan, FloorPlanRenderOptions {})
+    assert svg.contains(">Main</text>")
+    assert svg.contains("stroke-width=\"2.5\"")
+}
