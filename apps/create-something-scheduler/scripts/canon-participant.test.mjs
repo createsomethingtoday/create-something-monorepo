@@ -210,7 +210,9 @@ import {
   assertCanonicalProfile,
   initializeProfile
 } from './canon-participant.mjs';
-import { mkdtemp, symlink, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { mkdtemp, realpath, symlink, rm } from 'node:fs/promises';
 test('scheduled verifier is read-only, bound to selected event, handles move/cancel and rejects expired tokens', async () => {
   const options = { eventId: selection.event_id, canonEmail: selection.identity_email };
   const auth = { token: 'fixture-only', expires_at: '2026-11-22T14:00:00Z', now };
@@ -307,7 +309,7 @@ test('normal prejoin gets bounded render retries; sign-in never bypassed', async
   assert.equal(snapshots, 3);
 });
 test('dedicated profile initialization rejects canonical-path aliases', async () => {
-  const root = await mkdtemp('/private/tmp/canon-profile-fixture-');
+  const root = await mkdtemp(join(await realpath(tmpdir()), 'canon-profile-fixture-'));
   try {
     const profile = `${root}/canon-meet-pilot`;
     await initializeProfile(profile);
