@@ -67,6 +67,19 @@ const HEALTHCARE_ROUTE_EFFECTS = new Map<string, AuthorizationAccessType>([
   ['get_professional_contact_enrichment', 'read'],
 ]);
 
+// These two fixed published-site probes collect evidence without updating reviews.
+// Require the canonical proxy as well as the server and downstream identifiers.
+function isPublishedSiteProbe(route: {
+  serverName: string;
+  proxyToolName: string;
+  downstreamToolName: string;
+}): boolean {
+  return route.serverName === 'webflow-template-review-mcp'
+    && route.proxyToolName === route.serverName + '__' + route.downstreamToolName
+    && (route.downstreamToolName === 'template_review_run_published_site_validation'
+      || route.downstreamToolName === 'template_review_run_published_site_sandbox');
+}
+
 export function classifyHubRoute(route: {
   proxyToolName: string;
   serverName: string;
@@ -85,7 +98,7 @@ export function classifyHubRoute(route: {
     ? HEALTHCARE_ROUTE_EFFECTS.get(route.downstreamToolName)
     : undefined;
   let accessType: AuthorizationAccessType = invocationAccessType ?? reviewedAccessType ?? 'read';
-  if (!invocationAccessType && !reviewedAccessType) {
+  if (!invocationAccessType && !reviewedAccessType && !isPublishedSiteProbe(route)) {
     // Classify from stable identifiers instead of free-form vendor descriptions.
     // Descriptions frequently contain incidental nouns like "state" or "trash"
     // in otherwise read-only tools, which creates false control-plane or
