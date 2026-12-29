@@ -1930,6 +1930,7 @@ function buildHubServer(runtime: HubRuntime, env: Env, executionCtx?: WaitUntilC
           accountContext,
           env,
           trace,
+          ticketArgs: args.args,
           entrypoint: 'hub_execute_proxy_tool',
           proxyToolName,
         });
@@ -3022,6 +3023,38 @@ export async function buildAuthorizedVisibleProxyRoutes(params: {
   };
 }
 
+// An exact public read can fall beyond the reviewer's discovery cap.
+// Only the exact resolver uses these preferences. It still runs the ordinary
+// session, active-server, exclusion, discovery and execution checks.
+export function exactLookupPreferences(input: {
+  runtime: HubRuntime;
+  prefs: DiscoveryPreferences;
+  accountContext: ResolvedAccountContext;
+  env: Env;
+  entrypoint: string;
+  proxyToolName: string;
+  ticketArgs?: unknown;
+}): DiscoveryPreferences {
+  const { accountContext: ctx, prefs, proxyToolName: name } = input;
+  if (name !== 'webflow-template-review-mcp__template_review_get_ticket_thread'
+    || resolveHubInstanceId(input.env) !== 'cs-hub-wf-template-review-micah'
+    || ctx.accountId !== 'acct_wf_micah' || ctx.tenantId !== 'tenant_webflow_marketplace'
+    || ctx.boundHost !== 'wf-template-review-micah' || ctx.identitySource !== 'session'
+    || ctx.toolMode !== 'read_only' || !ctx.allowedToolPrefixes?.includes(name)
+    || prefs.excludedProxyTools?.includes(name)) return prefs;
+  const route = input.runtime.proxies.routes.get(name);
+  if (route?.proxyToolName !== name || route.serverName !== 'webflow-template-review-mcp'
+    || route.downstreamToolName !== 'template_review_get_ticket_thread') return prefs;
+  if (input.entrypoint === 'hub_execute_proxy_tool') {
+    const args = input.ticketArgs;
+    if (!isRecord(args) || args.include_internal_notes !== false
+      || typeof args.version_id !== 'string' || !/^rec[A-Za-z0-9]{14}$/.test(args.version_id)
+      || Object.keys(args).some(key => !['version_id', 'include_internal_notes', 'limit'].includes(key))
+      || ('limit' in args && (typeof args.limit !== 'number' || !Number.isInteger(args.limit)
+        || args.limit < 1 || args.limit > 100))) return prefs;
+  } else if (input.entrypoint !== 'hub_describe_proxy_tool') return prefs;
+  return { ...prefs, maxProxyTools: null };
+}
 async function getAuthorizedExactVisibleProxyRoute(params: {
   runtime: HubRuntime;
   prefs: DiscoveryPreferences;
@@ -3030,8 +3063,9 @@ async function getAuthorizedExactVisibleProxyRoute(params: {
   trace: InvocationTrace;
   entrypoint: string;
   proxyToolName: string;
+  ticketArgs?: unknown;
 }): Promise<{ route: ProxyRoute; definition: Tool } | null> {
-  const base = buildVisibleProxyRoutes(params.runtime, params.prefs, params.accountContext);
+  const base = buildVisibleProxyRoutes(params.runtime, exactLookupPreferences(params), params.accountContext);
   const route = base.routes.get(params.proxyToolName);
   const definition = base.definitionByName.get(params.proxyToolName);
   if (!route || !definition) {
