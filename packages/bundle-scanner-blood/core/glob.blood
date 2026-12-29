@@ -79,45 +79,60 @@ pub fn expand_braces(pattern: str) -> Vec<str> {
     out
 }
 
-/// Match a single path segment (no `/`) against a single glob segment (`*`, `?`, `[...]`, `\x`).
-priv fn match_segment(seg: str, pat: str) -> bool {
-    let si: u64 = 0
-    let pi: u64 = 0
-    match_segment_at(seg, mut si, pat, mut pi)
+priv fn to_scalars(s: str) -> Vec<u32> {
+    let out: Vec<u32> = Vec.with_capacity(s.len())
+    let i: u64 = 0
+    while i < s.len() {
+        let step = std.text.scalar_len(s.byte(i))
+        let cp = std.text.scalar_at(s, i)
+        out.push(cp)
+        i += if step == 0 { 1 } else { step }
+    }
+    out
 }
 
-priv fn match_segment_at(seg: str, mut si: u64, pat: str, mut pi: u64) -> bool {
+/// Match a single path segment (no `/`) against a single glob segment (`*`, `?`, `[...]`, `\x`).
+/// Operates on Unicode scalar values so `?`, `*`, and `[...]` match full characters (matching JS minimatch).
+priv fn match_segment(seg: str, pat: str) -> bool {
+    let seg_chars = to_scalars(seg)
+    let pat_chars = to_scalars(pat)
+    let si: u64 = 0
+    let pi: u64 = 0
+    match_segment_at(seg_chars, mut si, pat_chars, mut pi)
+}
+
+priv fn match_segment_at(seg: Vec<u32>, mut si: u64, pat: Vec<u32>, mut pi: u64) -> bool {
     let star_pi: Option<u64> = .None
     let star_si: u64 = 0
 
     while si < seg.len() {
         if pi < pat.len() {
-            let pb = pat.byte(pi)
-            if pb == '*' {
+            let pc = pat[pi]
+            if pc == '*' {
                 star_pi = .Some(pi)
                 star_si = si
                 pi += 1
                 continue
             }
-            if pb == '?' {
+            if pc == '?' {
                 si += 1
                 pi += 1
                 continue
             }
-            if pb == '\\' && pi + 1 < pat.len() {
-                if seg.byte(si) == pat.byte(pi + 1) {
+            if pc == '\\' && pi + 1 < pat.len() {
+                if seg[si] == pat[pi + 1] {
                     si += 1
                     pi += 2
                     continue
                 }
-            } else if pb == '[' {
-                let (matched, next_pi) = match_char_class(seg.byte(si), pat, pi)
+            } else if pc == '[' {
+                let (matched, next_pi) = match_char_class(seg[si], pat, pi)
                 if matched {
                     si += 1
                     pi = next_pi
                     continue
                 }
-            } else if seg.byte(si) == pb {
+            } else if seg[si] == pc {
                 si += 1
                 pi += 1
                 continue
@@ -133,38 +148,38 @@ priv fn match_segment_at(seg: str, mut si: u64, pat: str, mut pi: u64) -> bool {
         return false
     }
 
-    while pi < pat.len() && pat.byte(pi) == '*' {
+    while pi < pat.len() && pat[pi] == '*' {
         pi += 1
     }
     pi == pat.len()
 }
 
-priv fn match_char_class(ch: u8, pat: str, open: u64) -> (bool, u64) {
+priv fn match_char_class(ch: u32, pat: Vec<u32>, open: u64) -> (bool, u64) {
     let i = open + 1
     if i >= pat.len() {
         return (ch == '[', open + 1)
     }
     let negated = false
-    if pat.byte(i) == '!' || pat.byte(i) == '^' {
+    if pat[i] == '!' || pat[i] == '^' {
         negated = true
         i += 1
     }
     let found = false
     let first = true
     while i < pat.len() {
-        let b = pat.byte(i)
-        if b == ']' && !first {
+        let c = pat[i]
+        if c == ']' && !first {
             let ok = if negated { !found } else { found }
             return (ok, i + 1)
         }
         first = false
-        let lo = b
-        if b == '\\' && i + 1 < pat.len() {
+        let lo = c
+        if c == '\\' && i + 1 < pat.len() {
             i += 1
-            lo = pat.byte(i)
+            lo = pat[i]
         }
-        if i + 2 < pat.len() && pat.byte(i + 1) == '-' && pat.byte(i + 2) != ']' {
-            let hi = pat.byte(i + 2)
+        if i + 2 < pat.len() && pat[i + 1] == '-' && pat[i + 2] != ']' {
+            let hi = pat[i + 2]
             i += 3
             if ch >= lo && ch <= hi {
                 found = true
@@ -247,10 +262,15 @@ pub fn match_glob(file_path: str, pattern: str) -> bool {
     let norm_pat = normalize_separators(pattern)
     let expanded = expand_braces(norm_pat)
     for pat in expanded {
-        if !pat.contains("/") {
-            // matchBase: true matches against basename as well as single-segment path.
+        if pat == "**" {
+            let path_segs = norm_path.split("/")
+            if match_segments(path_segs, ["**"]) {
+                return true
+            }
+        } else if !pat.contains("/") {
+            // minimatch { matchBase: true }: slashless patterns match basename only (never across `/`).
             let base = path_basename(norm_path)
-            if match_segment(base, pat) || match_segment(norm_path, pat) {
+            if match_segment(base, pat) {
                 return true
             }
         } else {

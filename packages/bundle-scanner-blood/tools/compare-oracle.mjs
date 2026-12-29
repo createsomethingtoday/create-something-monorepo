@@ -384,6 +384,11 @@ const globCases = [
   { filePath: '/src/app.js', patterns: ['**/*.js'] },
   { filePath: 'App.JS', patterns: ['**/*.js'] },
   { filePath: 'dir.with.dot/Dockerfile', patterns: ['**/*'] },
+  { filePath: 'img/a.png', patterns: ['img*.png'] },
+  { filePath: 'img/img1.png', patterns: ['img*.png'] },
+  { filePath: 'café.js', patterns: ['caf?.js'] },
+  { filePath: 'dir/café.js', patterns: ['caf?.js'] },
+  { filePath: 'café.js', patterns: ['caf[é].js'] },
 ];
 
 const prioritySubmissions = [

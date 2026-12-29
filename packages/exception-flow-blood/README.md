@@ -15,7 +15,7 @@ Implemented under Linear issue `CRE-2971`.
 |---|---|
 | **`blood check` (cold / cached)** | **0.38s** / **0.01s** |
 | **`blood lint`** | **0 lint findings** |
-| **`blood test`** | **6 passed** (0 failed, 0 refused; includes exhaustive 2,190-frame check + `std.Tape` property test + `MemFs` storyboard test) |
+| **`blood test`** | **7 passed** (0 failed, 0 refused; includes exhaustive 2,190-frame check + `std.Tape` property test + `MemFs` storyboard test + subtitle wrap test) |
 | **`blood build --release`** | **0.77s** |
 | **Release Binary Size** | **425 KB** (435,121 bytes) |
 | **Oracle Parity (`tools/compare-oracle.mjs`)** | **37/37 checks, 0 differences** vs `packages/exception-flow-video/src/flow.ts` |

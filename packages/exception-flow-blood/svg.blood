@@ -24,6 +24,19 @@ pub fn xml_escape(s: str) -> str {
     out
 }
 
+/// Normalize bitmap/variation-selector emoji to vector-font-safe symbols for SVG `<text>` rendering
+/// so vector rasterizers (resvg/librsvg/skia) never emit missing-glyph tofu boxes.
+priv fn svg_text_safe(s: str) -> str {
+    let t = s.replace("🆕", "●")
+    t = t.replace("❌", "✕")
+    t = t.replace("⏸️", "‖")
+    t = t.replace("⏸", "‖")
+    t = t.replace("👛", "")
+    t = t.replace("✉️", "✉")
+    t = t.replace("⚖️", "⚖")
+    t
+}
+
 priv fn fmt_f3(v: f64) -> str {
     let out = ""
     std.text.push_f64_trimmed(mut out, v, 3)
@@ -38,6 +51,66 @@ priv fn push_group_close(mut out: str) {
     out.push("  </g>\n")
 }
 
+priv fn char_count(s: str) -> u64 {
+    let n: u64 = 0
+    for _ in s.chars() {
+        n += 1
+    }
+    n
+}
+
+/// Word-wrap text to lines of at most `max_chars` Unicode scalars so SVG labels stay within their box/canvas.
+pub fn wrap_lines(text: str, max_chars: u64) -> Vec<str> {
+    let lines: Vec<str> = []
+    if text.is_empty() {
+        return lines
+    }
+    let words = text.split(" ")
+    let current = ""
+    let current_len: u64 = 0
+    for word in words {
+        let wlen = char_count(word)
+        if current_len == 0 {
+            current = word.clone()
+            current_len = wlen
+        } else if current_len + 1 + wlen <= max_chars {
+            current.push(" ")
+            current.push(word)
+            current_len += 1 + wlen
+        } else {
+            lines.push(move current)
+            current = word.clone()
+            current_len = wlen
+        }
+    }
+    if !current.is_empty() {
+        lines.push(move current)
+    }
+    lines
+}
+
+priv fn push_wrapped_text(
+    mut out: str,
+    x: u64,
+    y: u64,
+    line_height: u64,
+    max_chars: u64,
+    attrs: str,
+    text: str,
+) -> u64 {
+    let lines = wrap_lines(svg_text_safe(text), max_chars)
+    if lines.is_empty() {
+        return 0
+    }
+    out.push("    <text x=\"${x}\" y=\"${y}\" ${attrs}>")
+    for i in 0..lines.len() {
+        let dy: u64 = if i == 0 { 0 } else { line_height }
+        out.push("<tspan x=\"${x}\" dy=\"${dy}\">${xml_escape(lines[i])}</tspan>")
+    }
+    out.push("</text>\n")
+    lines.len()
+}
+
 priv fn push_heading(mut out: str, p: Palette, step: str, title: str, sub: str, local_frame: u64) {
     let m = enter_motion(local_frame, 0.2)
     push_group_open(mut out, m)
@@ -46,7 +119,16 @@ priv fn push_heading(mut out: str, p: Palette, step: str, title: str, sub: str, 
     }
     out.push("    <text x=\"120\" y=\"182\" font-family=\"${FONT_SANS}\" font-size=\"56\" font-weight=\"600\" fill=\"${p.text}\">${xml_escape(title)}</text>\n")
     if !sub.is_empty() {
-        out.push("    <text x=\"120\" y=\"230\" font-family=\"${FONT_SANS}\" font-size=\"26\" fill=\"${p.muted}\">${xml_escape(sub)}</text>\n")
+        // Matches Remotion `Heading` subtitle `maxWidth: 1100` (~68 chars at 26px sans, 36px leading).
+        let _ = push_wrapped_text(
+            mut out,
+            120,
+            228,
+            36,
+            68,
+            "font-family=\"${FONT_SANS}\" font-size=\"26\" fill=\"${p.muted}\"",
+            sub,
+        )
     }
     push_group_close(mut out)
 }
@@ -57,7 +139,7 @@ priv fn push_chip(mut out: str, x: u64, y: u64, w: u64, h: u64, label: str, colo
     let rx = h / 2
     out.push("    <g opacity=\"${fmt_f3(opacity)}\">\n")
     out.push("      <rect x=\"${x}\" y=\"${y}\" width=\"${w}\" height=\"${h}\" rx=\"${rx}\" fill=\"${color}\" fill-opacity=\"0.12\" stroke=\"${color}\" stroke-opacity=\"0.35\" stroke-width=\"1.5\"/>\n")
-    out.push("      <text x=\"${cx}\" y=\"${cy}\" text-anchor=\"middle\" font-family=\"${FONT_MONO}\" font-size=\"${font_size}\" fill=\"${color}\">${xml_escape(label)}</text>\n")
+    out.push("      <text x=\"${cx}\" y=\"${cy}\" text-anchor=\"middle\" font-family=\"${FONT_MONO}\" font-size=\"${font_size}\" fill=\"${color}\">${xml_escape(svg_text_safe(label))}</text>\n")
     out.push("    </g>\n")
 }
 
@@ -65,7 +147,7 @@ priv fn push_banner(mut out: str, p: Palette, label: str, local_frame: u64, at_s
     let m = enter_motion(local_frame, at_sec)
     push_group_open(mut out, m)
     out.push("    <rect x=\"480\" y=\"${y}\" width=\"960\" height=\"60\" rx=\"12\" fill=\"${p.blue}\" fill-opacity=\"0.08\" stroke=\"${p.blue}\" stroke-opacity=\"0.3\" stroke-width=\"1.5\"/>\n")
-    out.push("    <text x=\"960\" y=\"${y + 39}\" text-anchor=\"middle\" font-family=\"${FONT_MONO}\" font-size=\"24\" fill=\"${p.blue}\">${xml_escape(label)}  [AUTOMATION]</text>\n")
+    out.push("    <text x=\"960\" y=\"${y + 39}\" text-anchor=\"middle\" font-family=\"${FONT_MONO}\" font-size=\"24\" fill=\"${p.blue}\">${xml_escape(svg_text_safe(label))}  [AUTOMATION]</text>\n")
     push_group_close(mut out)
 }
 
@@ -101,12 +183,25 @@ priv fn push_version_card(
 priv fn push_toast(mut out: str, p: Palette, text: str, local_frame: u64, at_sec: f64, y: u64, width: u64) {
     let m = enter_motion(local_frame, at_sec)
     let x = (CANVAS_WIDTH - width) / 2
+    let text_width = if width > 120 { width - 120 } else { 200 }
+    let max_chars = text_width / 11
+    let body_lines = wrap_lines(text, max_chars)
+    let extra_h: u64 = if body_lines.len() > 1 { (body_lines.len() - 1) * 28 } else { 0 }
+    let box_h: u64 = 114 + extra_h
     push_group_open(mut out, m)
-    out.push("    <rect x=\"${x}\" y=\"${y}\" width=\"${width}\" height=\"118\" rx=\"14\" fill=\"${p.surface2}\" stroke=\"${p.border_strong}\" stroke-width=\"1.5\"/>\n")
+    out.push("    <rect x=\"${x}\" y=\"${y}\" width=\"${width}\" height=\"${box_h}\" rx=\"14\" fill=\"${p.surface2}\" stroke=\"${p.border_strong}\" stroke-width=\"1.5\"/>\n")
     out.push("    <rect x=\"${x + 24}\" y=\"${y + 24}\" width=\"44\" height=\"44\" rx=\"10\" fill=\"${p.blue}\"/>\n")
-    out.push("    <text x=\"${x + 46}\" y=\"${y + 54}\" text-anchor=\"middle\" font-size=\"24\">👛</text>\n")
+    out.push("    <text x=\"${x + 46}\" y=\"${y + 54}\" text-anchor=\"middle\" font-family=\"${FONT_MONO}\" font-size=\"22\" font-weight=\"700\" fill=\"${p.text}\">M</text>\n")
     out.push("    <text x=\"${x + 86}\" y=\"${y + 44}\" font-family=\"${FONT_SANS}\" font-size=\"21\" font-weight=\"600\" fill=\"${p.text}\">Marketplace Asset Bot</text>\n")
-    out.push("    <text x=\"${x + 86}\" y=\"${y + 82}\" font-family=\"${FONT_SANS}\" font-size=\"20\" fill=\"${p.muted}\">${xml_escape(text)}</text>\n")
+    let _ = push_wrapped_text(
+        mut out,
+        x + 86,
+        y + 80,
+        28,
+        max_chars,
+        "font-family=\"${FONT_SANS}\" font-size=\"20\" fill=\"${p.muted}\"",
+        text,
+    )
     push_group_close(mut out)
 }
 
@@ -163,7 +258,7 @@ pub fn render_frame_svg(frame: u64) -> Option<str> {
         let decide_times: Vec<f64> = [5.0, 8.5, 12.0]
         for i in 0..c.items.len() {
             let item = c.items[i]
-            let y: u64 = 330 + i * 180
+            let y: u64 = 368 + i * 176
             let m = enter_motion(lf, 1.4 + i.to_f64() * 0.5)
             let decided = fade_at(lf, decide_times[i], 14.0)
             let color = if item.ruling == "granted" { p.green } else { p.amber }
@@ -189,14 +284,22 @@ pub fn render_frame_svg(frame: u64) -> Option<str> {
 
         let me = enter_motion(lf, 2.2)
         push_group_open(mut out, me)
-        out.push("    <rect x=\"490\" y=\"540\" width=\"940\" height=\"118\" rx=\"14\" fill=\"${p.surface}\" stroke=\"${p.border}\" stroke-width=\"1.5\"/>\n")
-        out.push("    <text x=\"534\" y=\"612\" font-size=\"38\">✉️</text>\n")
-        out.push("    <text x=\"596\" y=\"606\" font-family=\"${FONT_SANS}\" font-size=\"24\" fill=\"${p.text}\">${xml_escape(c.deny_email)}</text>\n")
+        out.push("    <rect x=\"460\" y=\"540\" width=\"1000\" height=\"124\" rx=\"14\" fill=\"${p.surface}\" stroke=\"${p.border}\" stroke-width=\"1.5\"/>\n")
+        out.push("    <text x=\"504\" y=\"614\" font-family=\"${FONT_SANS}\" font-size=\"36\" fill=\"${p.muted}\">✉</text>\n")
+        let _ = push_wrapped_text(
+            mut out,
+            566,
+            594,
+            34,
+            58,
+            "font-family=\"${FONT_SANS}\" font-size=\"24\" fill=\"${p.text}\"",
+            c.deny_email,
+        )
         push_group_close(mut out)
 
         let ms = enter_motion(lf, 4.0)
         push_group_open(mut out, ms)
-        out.push("    <text x=\"960\" y=\"730\" text-anchor=\"middle\" font-family=\"${FONT_SANS}\" font-size=\"24\" fill=\"${p.muted}\">${xml_escape(c.deny_sweep)}</text>\n")
+        out.push("    <text x=\"960\" y=\"736\" text-anchor=\"middle\" font-family=\"${FONT_SANS}\" font-size=\"24\" fill=\"${p.muted}\">${xml_escape(c.deny_sweep)}</text>\n")
         push_group_close(mut out)
     } else if st.scene_id == "release" {
         push_heading(mut out, p, st.step, c.release_heading, "", lf)
@@ -217,7 +320,7 @@ pub fn render_frame_svg(frame: u64) -> Option<str> {
         push_toast(mut out, p, c.brief_dm, lf, 1.8, 468, 1080)
         let me = enter_motion(lf, 2.8)
         push_group_open(mut out, me)
-        out.push("    <text x=\"960\" y=\"660\" text-anchor=\"middle\" font-family=\"${FONT_SANS}\" font-size=\"26\" fill=\"${p.muted}\">${xml_escape(c.brief_explain)}</text>\n")
+        out.push("    <text x=\"960\" y=\"690\" text-anchor=\"middle\" font-family=\"${FONT_SANS}\" font-size=\"26\" fill=\"${p.muted}\">${xml_escape(c.brief_explain)}</text>\n")
         push_group_close(mut out)
     } else if st.scene_id == "roster" {
         push_heading(mut out, p, st.step, c.roster_heading, c.roster_explain, lf)
@@ -227,12 +330,29 @@ pub fn render_frame_svg(frame: u64) -> Option<str> {
             let col = i % 3
             let row = i / 3
             let x: u64 = 130 + col * 560
-            let y: u64 = 310 + row * 172
+            let y: u64 = 310 + row * 174
             let m = enter_motion(lf, 1.0 + i.to_f64() * 0.45)
             push_group_open(mut out, m)
-            out.push("    <rect x=\"${x}\" y=\"${y}\" width=\"540\" height=\"152\" rx=\"14\" fill=\"${p.surface}\" stroke=\"${p.border}\" stroke-width=\"1.5\"/>\n")
-            out.push("    <text x=\"${x + 22}\" y=\"${y + 46}\" font-family=\"${FONT_MONO}\" font-size=\"17\" fill=\"${p.text}\">${xml_escape(a.name)}</text>\n")
-            out.push("    <text x=\"${x + 22}\" y=\"${y + 92}\" font-family=\"${FONT_SANS}\" font-size=\"16\" fill=\"${p.muted}\">${xml_escape(a.role)}</text>\n")
+            out.push("    <rect x=\"${x}\" y=\"${y}\" width=\"540\" height=\"158\" rx=\"14\" fill=\"${p.surface}\" stroke=\"${p.border}\" stroke-width=\"1.5\"/>\n")
+            let name_lines = push_wrapped_text(
+                mut out,
+                x + 22,
+                y + 38,
+                22,
+                40,
+                "font-family=\"${FONT_MONO}\" font-size=\"15\" fill=\"${p.text}\"",
+                a.name,
+            )
+            let role_y = y + 38 + (name_lines * 22) + 12
+            let _ = push_wrapped_text(
+                mut out,
+                x + 22,
+                role_y,
+                22,
+                54,
+                "font-family=\"${FONT_SANS}\" font-size=\"15\" fill=\"${p.muted}\"",
+                a.role,
+            )
             push_group_close(mut out)
         }
     } else {
@@ -259,6 +379,14 @@ pub fn render_frame_svg(frame: u64) -> Option<str> {
 
 test "xml_escape handles special characters" {
     assert xml_escape("a < b & c > \"d\" 'e'") == "a &lt; b &amp; c &gt; &quot;d&quot; &apos;e&apos;"
+}
+
+test "wrap_lines wraps long subtitles cleanly within line budget" {
+    let lines = wrap_lines(default_copy().decide_explain, 68)
+    assert lines.len() >= 3
+    for line in lines {
+        assert char_count(line) <= 68
+    }
 }
 
 test "render_frame_svg renders valid Canon 1920x1080 SVG across all 8 scenes" {
