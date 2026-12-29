@@ -2,6 +2,8 @@ namespace triad_audit
 
 pub const DRY_WINDOW_TOKENS: u64 = 24
 pub const DRY_MIN_BLOCK_LINES: u64 = 5
+pub const DRY_MAX_HITS_PER_FILE: u64 = 2
+pub const DRY_MAX_FILES_PER_BUCKET: u64 = 16
 
 priv struct CodeToken {
     text: str,
@@ -59,15 +61,17 @@ priv fn tokenize_with_lines(content: str) -> Vec<CodeToken> {
         // Block comment /* ... */
         if b == '/' && i + 1 < n && content.byte(i + 1) == '*' {
             i += 2
+            let closed = false
             while i + 1 < n {
                 if content.byte(i) == '\n' { line += 1 }
                 if content.byte(i) == '*' && content.byte(i + 1) == '/' {
                     i += 2
+                    closed = true
                     break
                 }
                 i += 1
             }
-            if i + 1 == n { i = n }
+            if !closed { i = n }
             continue
         }
         // String literal ('...', "...", `...`)
@@ -171,7 +175,8 @@ priv fn detect_duplicate_blocks(files: Vec<SourceFile>) -> (Vec<DuplicateBlock>,
         let toks = all_tokens[fi]
         if toks.len() < DRY_WINDOW_TOKENS { continue }
         let limit = toks.len() - DRY_WINDOW_TOKENS + 1
-        // Stride by 4 tokens to stay fast on large repos while preserving full overlap detection.
+        // Index every window; cap hits per file and distinct files per bucket so a
+        // repetitive single file cannot starve cross-file duplicate detection.
         let ti: u64 = 0
         while ti < limit {
             let h = hash_token_window(toks, ti, DRY_WINDOW_TOKENS)
@@ -179,7 +184,29 @@ priv fn detect_duplicate_blocks(files: Vec<SourceFile>) -> (Vec<DuplicateBlock>,
             match index.lookup(h) {
                 .Some(existing) => {
                     let updated = existing
-                    if updated.len() < 16 {
+                    let same_file_hits: u64 = 0
+                    let distinct_files: u64 = 0
+                    let prev_file: Option<u64> = .None
+                    for entry in updated {
+                        if entry.file_idx == fi {
+                            same_file_hits += 1
+                        }
+                        let is_new_file = if prev_file is .Some(pf) {
+                            pf != entry.file_idx
+                        } else {
+                            true
+                        }
+                        if is_new_file {
+                            distinct_files += 1
+                            prev_file = .Some(entry.file_idx)
+                        }
+                    }
+                    let allow = if same_file_hits == 0 {
+                        distinct_files < DRY_MAX_FILES_PER_BUCKET
+                    } else {
+                        same_file_hits < DRY_MAX_HITS_PER_FILE
+                    }
+                    if allow {
                         updated.push(move hit)
                         index.insert(h, move updated)
                     }
@@ -410,4 +437,22 @@ test "DRY collector detects duplicate blocks and duplicate constants" {
     assert m.duplicate_constants[0].locations.len() == 3
     assert m.score >= 1.0 && m.score <= 10.0
     assert m.violations.len() >= 2
+}
+
+test "DRY collector preserves cross-file hits on repetitive identical files" {
+    let rep = ""
+    for _ in 0..100 {
+        rep.push("console.log(1);\n")
+    }
+    let lines = count_lines(rep)
+    let files: Vec<SourceFile> = [
+        SourceFile { abs_path: "a.js", rel_path: "src/a.js", content: rep.clone(), line_count: lines },
+        SourceFile { abs_path: "b.js", rel_path: "src/b.js", content: rep.clone(), line_count: lines },
+        SourceFile { abs_path: "c.js", rel_path: "src/c.js", content: rep.clone(), line_count: lines },
+    ]
+    let m = collect_dry_metrics(files)
+    assert !m.duplicate_blocks.is_empty()
+    assert m.duplicate_blocks[0].lines >= 95
+    assert m.score < 10.0
+    assert !m.violations.is_empty()
 }

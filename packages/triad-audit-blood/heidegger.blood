@@ -20,8 +20,32 @@ priv fn kw_at(s: str, pos: u64, kw: str) -> bool {
 
 priv fn skip_h_ws(s: str, pos: u64) -> u64 {
     let p = pos
-    while p < s.len() && is_heidegger_space(s.byte(p)) {
-        p += 1
+    let n = s.len()
+    while p < n {
+        if is_heidegger_space(s.byte(p)) {
+            p += 1
+            continue
+        }
+        if s.byte(p) == '/' && p + 1 < n && s.byte(p + 1) == '/' {
+            p += 2
+            while p < n && s.byte(p) != '\n' { p += 1 }
+            continue
+        }
+        if s.byte(p) == '/' && p + 1 < n && s.byte(p + 1) == '*' {
+            p += 2
+            let closed = false
+            while p + 1 < n {
+                if s.byte(p) == '*' && s.byte(p + 1) == '/' {
+                    p += 2
+                    closed = true
+                    break
+                }
+                p += 1
+            }
+            if !closed { p = n }
+            continue
+        }
+        break
     }
     p
 }
@@ -47,7 +71,8 @@ pub fn extract_local_specifiers(content: str) -> Vec<str> {
     let i: u64 = 0
 
     while i < n {
-        if kw_at(content, i, "from") {
+        let not_member = i == 0 || content.byte(i - 1) != '.'
+        if not_member && kw_at(content, i, "from") {
             if quoted_at(content, i + 4) is .Some((spec, end_pos)) {
                 if spec.starts_with(".") || spec.starts_with("$$lib") {
                     out.push(move spec)
@@ -58,9 +83,17 @@ pub fn extract_local_specifiers(content: str) -> Vec<str> {
             i += 4
             continue
         }
-        if kw_at(content, i, "import") {
+        if not_member && kw_at(content, i, "import") {
             let p = skip_h_ws(content, i + 6)
-            if p < n && (content.byte(p) == '\'' || content.byte(p) == '"') {
+            if p < n && content.byte(p) == '(' {
+                if quoted_at(content, p + 1) is .Some((spec, end_pos)) {
+                    if spec.starts_with(".") || spec.starts_with("$$lib") {
+                        out.push(move spec)
+                    }
+                    i = end_pos
+                    continue
+                }
+            } else if p < n && (content.byte(p) == '\'' || content.byte(p) == '"') {
                 if quoted_at(content, p) is .Some((spec, end_pos)) {
                     if spec.starts_with(".") || spec.starts_with("$$lib") {
                         out.push(move spec)
@@ -489,5 +522,22 @@ test "Heidegger collector detects circular deps, orphaned files, and package com
         assert m.orphaned_files.len() == 1
         assert m.orphaned_files[0].file == "packages/alpha/src/orphan.ts"
         assert m.score < 10.0 && m.score >= 1.0
+    }
+}
+
+test "Heidegger collector tracks relative dynamic imports so target files are not orphaned" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("proj/src")?
+        std.sys.write_text("proj/package.json", "{}")?
+        std.sys.write_text("proj/README.md", "# Demo\n")?
+        std.sys.write_text(
+            "proj/src/index.ts",
+            "export const load = () => import('./local')\nimport { parse } from 'static-pkg'\nexport const p = parse\n",
+        )?
+        std.sys.write_text("proj/src/local.ts", "export const localValue = 42\n")?
+
+        let files = walk_source_files("proj")
+        let m = collect_heidegger_metrics("proj", files)
+        assert m.orphaned_files.is_empty()
     }
 }

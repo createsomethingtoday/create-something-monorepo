@@ -23,6 +23,38 @@ priv fn skip_ws(s: str, pos: u64) -> u64 {
     p
 }
 
+priv fn skip_ws_and_comments(s: str, pos: u64) -> u64 {
+    let p = pos
+    let n = s.len()
+    while p < n {
+        if is_rams_space(s.byte(p)) {
+            p += 1
+            continue
+        }
+        if s.byte(p) == '/' && p + 1 < n && s.byte(p + 1) == '/' {
+            p += 2
+            while p < n && s.byte(p) != '\n' { p += 1 }
+            continue
+        }
+        if s.byte(p) == '/' && p + 1 < n && s.byte(p + 1) == '*' {
+            p += 2
+            let closed = false
+            while p + 1 < n {
+                if s.byte(p) == '*' && s.byte(p + 1) == '/' {
+                    p += 2
+                    closed = true
+                    break
+                }
+                p += 1
+            }
+            if !closed { p = n }
+            continue
+        }
+        break
+    }
+    p
+}
+
 priv fn match_keyword(s: str, pos: u64, kw: str) -> bool {
     if pos + kw.len() > s.len() { return false }
     if pos > 0 && is_rams_ident_cont(s.byte(pos - 1)) { return false }
@@ -113,7 +145,7 @@ pub fn extract_exports(content: str) -> Set<str> {
 }
 
 priv fn find_quoted_string(s: str, pos: u64) -> Option<(str, u64)> {
-    let p = skip_ws(s, pos)
+    let p = skip_ws_and_comments(s, pos)
     if p >= s.len() { return .None }
     let q = s.byte(p)
     if q != '\'' && q != '"' { return .None }
@@ -141,6 +173,47 @@ priv fn record_import(mut imports: Map<str, Set<str>>, key: str, move names: Set
     }
 }
 
+priv fn record_specifier(
+    spec: str,
+    rel_file: str,
+    move names: Set<str>,
+    mut rel_imports: Map<str, Set<str>>,
+    mut ext_packages: Set<str>,
+) {
+    if spec.starts_with(".") {
+        let resolved = resolve_relative_import(rel_file, spec)
+        let base = strip_source_ext(resolved)
+        record_import(mut rel_imports, base, move names)
+    } else if !spec.starts_with("/") && !spec.starts_with("$") {
+        let _ = ext_packages.insert(package_name_from_spec(spec))
+    }
+}
+
+priv fn parse_named_specifiers(
+    content: str,
+    open_brace: u64,
+    scan_limit: u64,
+    mut names: Set<str>,
+) -> Option<u64> {
+    let close = open_brace + 1
+    while close < scan_limit && content.byte(close) != '}' {
+        close += 1
+    }
+    if close >= scan_limit {
+        return .None
+    }
+    let body = content[(open_brace + 1)..close].clone()
+    for part in body.split(",") {
+        let t = part.trim()
+        if t.is_empty() { continue }
+        let clean = if t.starts_with("type ") { t[5..t.len()].trim() } else { t }
+        let pieces = clean.split(" as ")
+        let sym = pieces[0].trim()
+        if !sym.is_empty() { let _ = names.insert(move sym) }
+    }
+    .Some(close + 1)
+}
+
 /// Extract imported symbol names and external package specifiers from JS/TS/Svelte source.
 pub fn scan_imports(
     content: str,
@@ -152,94 +225,148 @@ pub fn scan_imports(
     let i: u64 = 0
 
     while i < n {
-        // Check `import ... from '...'` and `export ... from '...'`
-        let is_imp = match_keyword(content, i, "import")
-        let is_exp = !is_imp && match_keyword(content, i, "export")
-        if is_imp || is_exp {
-            let j = skip_ws(content, i + 6)
-            if match_keyword(content, j, "type") {
-                j = skip_ws(content, j + 4)
-            }
+        let not_member = i == 0 || content.byte(i - 1) != '.'
+
+        // Check `import(...)`, `import '...'`, and `import ... from '...'`
+        if not_member && match_keyword(content, i, "import") {
+            let cur = skip_ws_and_comments(content, i + 6)
             let names: Set<str> = Set.new()
-            let cur = j
+
             // Dynamic import: `import('pkg')` or `import('./local')`
-            if is_imp && cur < n && content.byte(cur) == '(' {
+            if cur < n && content.byte(cur) == '(' {
                 if find_quoted_string(content, cur + 1) is .Some((spec, end_pos)) {
-                    if spec.starts_with(".") {
-                        let resolved = resolve_relative_import(rel_file, spec)
-                        let base = strip_source_ext(resolved)
-                        let _ = names.insert("*")
-                        record_import(mut rel_imports, base, move names)
-                    } else if !spec.starts_with("/") && !spec.starts_with("$") {
-                        let _ = ext_packages.insert(package_name_from_spec(spec))
-                    }
+                    let _ = names.insert("*")
+                    record_specifier(spec, rel_file, move names, mut rel_imports, mut ext_packages)
                     i = end_pos
                     continue
                 }
+                i += 6
+                continue
             }
             // Side-effect import: `import 'pkg'` or `import './local'`
-            if is_imp && cur < n && (content.byte(cur) == '\'' || content.byte(cur) == '"') {
+            if cur < n && (content.byte(cur) == '\'' || content.byte(cur) == '"') {
                 if find_quoted_string(content, cur) is .Some((spec, end_pos)) {
-                    if spec.starts_with(".") {
-                        let resolved = resolve_relative_import(rel_file, spec)
-                        let base = strip_source_ext(resolved)
-                        let _ = names.insert("*")
-                        record_import(mut rel_imports, base, move names)
-                    } else if !spec.starts_with("/") && !spec.starts_with("$") {
-                        let _ = ext_packages.insert(package_name_from_spec(spec))
-                    }
+                    let _ = names.insert("*")
+                    record_specifier(spec, rel_file, move names, mut rel_imports, mut ext_packages)
                     i = end_pos
                     continue
                 }
+                i += 6
+                continue
             }
-            // Parse clause up to `from` or `;` or newline-bounded lookahead (max 400 bytes)
-            let scan_limit = if cur + 400 < n { cur + 400 } else { n }
-            let found_from: Option<u64> = .None
-            if cur < scan_limit && content.byte(cur) == '*' {
+            // `import.meta` expression is not an import declaration
+            if cur < n && content.byte(cur) == '.' {
+                i += 6
+                continue
+            }
+            // Optional TypeScript `type` modifier (not when `type` is the default binding name)
+            if match_keyword(content, cur, "type") {
+                let after_type = skip_ws_and_comments(content, cur + 4)
+                if after_type < n
+                    && !match_keyword(content, after_type, "from")
+                    && content.byte(after_type) != ',' {
+                    cur = after_type
+                }
+            }
+
+            let parsed_clause = false
+            let scan_limit = if cur + 4096 < n { cur + 4096 } else { n }
+            if cur < n && content.byte(cur) == '*' {
                 let _ = names.insert("*")
-                cur += 1
-            } else if cur < scan_limit && content.byte(cur) == '{' {
-                let close = cur + 1
-                while close < scan_limit && content.byte(close) != '}' { close += 1 }
-                if close < scan_limit {
-                    let body = content[(cur + 1)..close].clone()
-                    for part in body.split(",") {
-                        let t = part.trim()
-                        if t.is_empty() { continue }
-                        let clean = if t.starts_with("type ") { t[5..t.len()].trim() } else { t }
-                        let pieces = clean.split(" as ")
-                        let sym = pieces[0].trim()
-                        if !sym.is_empty() { let _ = names.insert(move sym) }
+                cur = skip_ws_and_comments(content, cur + 1)
+                if match_keyword(content, cur, "as") {
+                    cur = skip_ws_and_comments(content, cur + 2)
+                    if read_ident(content, cur) is .Some((_, next_p)) {
+                        cur = next_p
+                        parsed_clause = true
                     }
-                    cur = close + 1
+                }
+            } else if cur < n && content.byte(cur) == '{' {
+                if parse_named_specifiers(content, cur, scan_limit, mut names) is .Some(next_p) {
+                    cur = next_p
+                    parsed_clause = true
                 }
             } else if read_ident(content, cur) is .Some((_, next_p)) {
                 let _ = names.insert("default")
-                cur = next_p
-            }
-
-            let k = cur
-            while k < scan_limit {
-                if content.byte(k) == ';' { break }
-                if match_keyword(content, k, "from") {
-                    found_from = .Some(k + 4)
-                    break
-                }
-                k += 1
-            }
-
-            if found_from is .Some(after_from) {
-                if find_quoted_string(content, after_from) is .Some((spec, end_pos)) {
-                    if spec.starts_with(".") {
-                        let resolved = resolve_relative_import(rel_file, spec)
-                        let base = strip_source_ext(resolved)
-                        record_import(mut rel_imports, base, move names)
-                    } else if !spec.starts_with("/") && !spec.starts_with("$") {
-                        let pkg = package_name_from_spec(spec)
-                        let _ = ext_packages.insert(move pkg)
+                cur = skip_ws_and_comments(content, next_p)
+                parsed_clause = true
+                if cur < n && content.byte(cur) == ',' {
+                    cur = skip_ws_and_comments(content, cur + 1)
+                    if cur < n && content.byte(cur) == '*' {
+                        let _ = names.insert("*")
+                        cur = skip_ws_and_comments(content, cur + 1)
+                        if match_keyword(content, cur, "as") {
+                            cur = skip_ws_and_comments(content, cur + 2)
+                            if read_ident(content, cur) is .Some((_, ns_end)) {
+                                cur = ns_end
+                            } else {
+                                parsed_clause = false
+                            }
+                        } else {
+                            parsed_clause = false
+                        }
+                    } else if cur < n && content.byte(cur) == '{' {
+                        if parse_named_specifiers(content, cur, scan_limit, mut names) is .Some(brace_end) {
+                            cur = brace_end
+                        } else {
+                            parsed_clause = false
+                        }
+                    } else {
+                        parsed_clause = false
                     }
-                    i = end_pos
-                    continue
+                }
+            }
+
+            if parsed_clause {
+                cur = skip_ws_and_comments(content, cur)
+                if match_keyword(content, cur, "from") {
+                    if find_quoted_string(content, cur + 4) is .Some((spec, end_pos)) {
+                        record_specifier(spec, rel_file, move names, mut rel_imports, mut ext_packages)
+                        i = end_pos
+                        continue
+                    }
+                }
+            }
+            i += 6
+            continue
+        }
+
+        // Check re-exports ONLY: `export [type] * [as ns] from '...'` and `export [type] { ... } from '...'`
+        if not_member && match_keyword(content, i, "export") {
+            let cur = skip_ws_and_comments(content, i + 6)
+            if match_keyword(content, cur, "type") {
+                let after_type = skip_ws_and_comments(content, cur + 4)
+                if after_type < n && (content.byte(after_type) == '*' || content.byte(after_type) == '{') {
+                    cur = after_type
+                }
+            }
+            let names: Set<str> = Set.new()
+            let parsed_clause = false
+            let scan_limit = if cur + 4096 < n { cur + 4096 } else { n }
+            if cur < n && content.byte(cur) == '*' {
+                let _ = names.insert("*")
+                cur = skip_ws_and_comments(content, cur + 1)
+                if match_keyword(content, cur, "as") {
+                    cur = skip_ws_and_comments(content, cur + 2)
+                    if read_ident(content, cur) is .Some((_, ns_end)) {
+                        cur = ns_end
+                    }
+                }
+                parsed_clause = true
+            } else if cur < n && content.byte(cur) == '{' {
+                if parse_named_specifiers(content, cur, scan_limit, mut names) is .Some(brace_end) {
+                    cur = brace_end
+                    parsed_clause = true
+                }
+            }
+            if parsed_clause {
+                cur = skip_ws_and_comments(content, cur)
+                if match_keyword(content, cur, "from") {
+                    if find_quoted_string(content, cur + 4) is .Some((spec, end_pos)) {
+                        record_specifier(spec, rel_file, move names, mut rel_imports, mut ext_packages)
+                        i = end_pos
+                        continue
+                    }
                 }
             }
             i += 6
@@ -247,8 +374,8 @@ pub fn scan_imports(
         }
 
         // Check `require('pkg')`
-        if match_keyword(content, i, "require") {
-            let j = skip_ws(content, i + 7)
+        if not_member && match_keyword(content, i, "require") {
+            let j = skip_ws_and_comments(content, i + 7)
             if j < n && content.byte(j) == '(' {
                 if find_quoted_string(content, j + 1) is .Some((spec, end_pos)) {
                     if !spec.starts_with(".") && !spec.starts_with("/") && !spec.starts_with("$") {
@@ -386,14 +513,16 @@ pub fn is_empty_source(content: str) -> bool {
         }
         if b == '/' && i + 1 < n && content.byte(i + 1) == '*' {
             i += 2
+            let closed = false
             while i + 1 < n {
                 if content.byte(i) == '*' && content.byte(i + 1) == '/' {
                     i += 2
+                    closed = true
                     break
                 }
                 i += 1
             }
-            if i + 1 == n { i = n }
+            if !closed { i = n }
             continue
         }
         return false
@@ -564,5 +693,22 @@ test "Rams collector detects dead exports, unused deps, dynamic imports, and emp
         assert m.empty_files.len() == 1
         assert m.empty_files[0] == "src/empty.ts"
         assert m.score < 10.0 && m.score >= 1.0
+    }
+}
+
+test "Rams collector recognizes dynamic imports after semicolon-free exports and import.meta" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("proj/src")?
+        std.sys.write_text("proj/package.json", "{\"name\":\"demo\",\"dependencies\":{\"dyn-pkg\":\"1.0.0\",\"static-pkg\":\"1.0.0\"}}")?
+        std.sys.write_text(
+            "proj/src/index.ts",
+            "export const external = () => import('dyn-pkg')\nexport const local = () => import('./local')\nexport { external as ext }\nconst meta = import.meta.url\nimport { parse } from 'static-pkg'\nexport const out = [external, local, meta, parse]\n",
+        )?
+        std.sys.write_text("proj/src/local.ts", "export const localValue = 42\n")?
+
+        let files = walk_source_files("proj")
+        let m = collect_rams_metrics("proj", files)
+        assert m.unused_dependencies.is_empty()
+        assert m.dead_exports.is_empty()
     }
 }
