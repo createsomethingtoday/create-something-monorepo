@@ -603,6 +603,95 @@ test('retains a consistent in-memory sessionId when sessionStorage writes fail a
   }
 });
 
+test('idle session rotation after >30m initializes page_view for the replacement session before interaction', async () => {
+  let now = 1_790_000_000_000;
+  const env = createEnv({ href: 'https://createsomething.agency/services', now: () => now });
+  const bridge = createAgencyPrivacyBridge({
+    ...env,
+    now: () => now,
+    fetch: async (url) => {
+      if (url === '/api/marketing/consent') {
+        return Response.json({
+          marketing: false, available: true, blocked: false, analyticsOptInRequired: false
+        });
+      }
+      return Response.json({ success: true });
+    }
+  });
+  try {
+    await new Promise((r) => setTimeout(r, 10));
+    const firstSession = JSON.parse(env.sessionStorage.getItem('cs_analytics_session')!).id;
+
+    // Advance 31 minutes past the 30-minute idle timeout, then click a booking CTA.
+    now += 31 * 60 * 1000;
+    env.fireDoc('click', makeClickTarget({ href: '/book' }));
+    const rotatedSession = JSON.parse(env.sessionStorage.getItem('cs_analytics_session')!).id;
+    assert.notEqual(rotatedSession, firstSession);
+
+    env.fireWin('pagehide');
+    await new Promise((r) => setTimeout(r, 10));
+    const events = JSON.parse(env.beacons[0].payload).events;
+    const rotatedEvents = events.filter((e: { sessionId: string }) => e.sessionId === rotatedSession);
+    assert.deepEqual(
+      rotatedEvents.map((e: { action: string }) => e.action),
+      ['page_view', 'booking_cta_click', 'session_end']
+    );
+  } finally {
+    bridge.destroy();
+  }
+});
+
+test('superseded visibility refresh aborts initial GET without failing closed or dropping buffered clicks', async () => {
+  let now = 1_790_000_000_000;
+  let calls = 0;
+  let resolveSecond!: (r: Response) => void;
+  const env = createEnv({ href: 'https://createsomething.agency/', now: () => now });
+  const bridge = createAgencyPrivacyBridge({
+    ...env,
+    now: () => now,
+    fetch: async (url, init) => {
+      if (url === '/api/marketing/consent') {
+        calls++;
+        if (calls === 1) {
+          return new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => reject(new Error('Aborted')));
+          });
+        }
+        return new Promise<Response>((resolve) => { resolveSecond = resolve; });
+      }
+      return Response.json({ success: true });
+    }
+  });
+  try {
+    env.fireDoc('click', makeClickTarget({ href: '/book' }));
+    // Hide and return after >1s while first GET is still pending.
+    env.document.visibilityState = 'hidden';
+    env.fireDoc('visibilitychange');
+    now += 2000;
+    env.document.visibilityState = 'visible';
+    env.fireDoc('visibilitychange');
+    await new Promise((r) => setTimeout(r, 10));
+
+    // Aborted first GET must not have flipped status to ready / needsChoice or dropped pending click.
+    assert.equal(calls, 2);
+    assert.equal(bridge.getState().status, 'loading');
+    assert.equal(bridge.getState().needsChoice, false);
+
+    resolveSecond(Response.json({
+      marketing: false, available: true, blocked: false, analyticsOptInRequired: false
+    }));
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(bridge.getState().analyticsAllowed, true);
+
+    env.fireWin('pagehide');
+    await new Promise((r) => setTimeout(r, 10));
+    const events = JSON.parse(env.beacons[0].payload).events;
+    assert.deepEqual(events.map((e: { action: string }) => e.action), ['page_view', 'booking_cta_click', 'session_end']);
+  } finally {
+    bridge.destroy();
+  }
+});
+
 test('Canon AnalyticsClient.setUserOptOut(false) does not persist explicit cs_consent', async () => {
   const source = readFileSync(
     new URL('../../canon/src/lib/analytics/client.ts', import.meta.url),

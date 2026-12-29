@@ -216,6 +216,8 @@ export function createAgencyPrivacyBridge(options = {}) {
   let writes = Promise.resolve();
   let version = 0;
   let pageViewSent = false;
+  /** @type {string | null} */
+  let pageViewSessionId = null;
   let sessionEndSent = false;
   /** @type {{ id: string; startedAt: number; lastActivityAt: number; sourceProperty?: string } | null} */
   let memorySession = null;
@@ -366,22 +368,39 @@ export function createAgencyPrivacyBridge(options = {}) {
     }
     const active = ensureSession();
     const ref = raw.referrer ?? doc?.referrer ?? '';
-    /** @type {Record<string, unknown>} */
-    const event = {
-      eventId: randomId('e', nowFn),
-      sessionId: active.id,
-      property: PROPERTY,
-      ...(active.sourceProperty ? { sourceProperty: active.sourceProperty } : {}),
-      timestamp: new Date(nowFn()).toISOString(),
-      url: stripUrlQuery(href),
-      ...(ref ? { referrer: ref } : {}),
-      category: raw.category,
-      action: raw.action,
-      ...(raw.target ? { target: raw.target } : {}),
-      ...(raw.value !== undefined ? { value: raw.value } : {}),
-      ...(raw.metadata ? { metadata: raw.metadata } : {})
+    const pushEvent = (/** @type {RawBridgeEvent} */ item) => {
+      /** @type {Record<string, unknown>} */
+      const event = {
+        eventId: randomId('e', nowFn),
+        sessionId: active.id,
+        property: PROPERTY,
+        ...(active.sourceProperty ? { sourceProperty: active.sourceProperty } : {}),
+        timestamp: new Date(nowFn()).toISOString(),
+        url: stripUrlQuery(item.url ?? href),
+        ...(ref ? { referrer: item.referrer ?? ref } : {}),
+        category: item.category,
+        action: item.action,
+        ...(item.target ? { target: item.target } : {}),
+        ...(item.value !== undefined ? { value: item.value } : {}),
+        ...(item.metadata ? { metadata: item.metadata } : {})
+      };
+      queue.push(event);
     };
-    queue.push(event);
+    if (raw.action === 'page_view') {
+      pageViewSessionId = active.id;
+      pageViewSent = true;
+    } else if (raw.action !== 'session_end' && pageViewSessionId !== active.id) {
+      // Idle session rotated after >30m inactivity: initialize page_view for the new session first.
+      const title = typeof doc?.title === 'string' ? doc.title : undefined;
+      pageViewSessionId = active.id;
+      pageViewSent = true;
+      pushEvent({
+        category: 'navigation',
+        action: 'page_view',
+        ...(title ? { metadata: { title } } : {})
+      });
+    }
+    pushEvent(raw);
     if (queue.length >= BATCH_SIZE) {
       flush(false);
     } else if (flushTimer === null) {
@@ -447,6 +466,7 @@ export function createAgencyPrivacyBridge(options = {}) {
       if (state.storedChoice === false || effectiveBlocked) {
         clearSessionAndAttribution();
         pageViewSent = false;
+        pageViewSessionId = null;
         sessionEndSent = false;
       }
     } else if (!pageViewSent && (!doc || doc.visibilityState === 'visible')) {
@@ -493,13 +513,13 @@ export function createAgencyPrivacyBridge(options = {}) {
 
   function startConsentRefresh() {
     if (destroyed || localBrowserBlocked || !sendFetch) return;
-    const reqVersion = version;
+    const reqVersion = ++version;
     initAbort?.abort();
     const controller = typeof AbortController === 'function' ? new AbortController() : null;
     initAbort = controller;
     void fetchServerConsent(controller?.signal)
       .then((server) => {
-        if (destroyed || reqVersion !== version) return;
+        if (destroyed || reqVersion !== version || controller?.signal.aborted) return;
         initAbort = null;
         serverBlocked = server.blocked;
         reconcile({
@@ -509,7 +529,7 @@ export function createAgencyPrivacyBridge(options = {}) {
         });
       })
       .catch(() => {
-        if (destroyed || reqVersion !== version) return;
+        if (destroyed || reqVersion !== version || controller?.signal.aborted) return;
         initAbort = null;
         // Fail closed on read error.
         reconcile({
@@ -651,15 +671,18 @@ export function createAgencyPrivacyBridge(options = {}) {
     initAbort = null;
     pendingEvents = [];
     if (state.analyticsAllowed && pageViewSent && !sessionEndSent) {
-      sessionEndSent = true;
       const now = nowFn();
       const existing =
         readValidSession(session, now) ??
         (memorySession && now - memorySession.lastActivityAt < SESSION_TIMEOUT_MS ? memorySession : null);
-      const duration = existing
-        ? Math.min(Math.max(0, Math.round((now - existing.startedAt) / 1000)), MAX_SESSION_DURATION_S)
-        : 0;
-      enqueue({ category: 'navigation', action: 'session_end', value: duration });
+      if (existing && pageViewSessionId === existing.id) {
+        sessionEndSent = true;
+        const duration = Math.min(
+          Math.max(0, Math.round((now - existing.startedAt) / 1000)),
+          MAX_SESSION_DURATION_S
+        );
+        enqueue({ category: 'navigation', action: 'session_end', value: duration });
+      }
       flush(true);
     }
   }
