@@ -385,7 +385,7 @@
 	:global(body) {
 		background: #0a0a0f;
 		color: #e0e0e0;
-		font-family: 'JetBrains Mono', 'SF Mono', monospace;
+		font-family: var(--font-performance-mono);
 	}
 
 	.container {

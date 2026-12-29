@@ -9,7 +9,9 @@ export default {
 	theme: {
 		extend: {
 			fontFamily: {
-				'mono': ['JetBrains Mono', 'SF Mono', 'Monaco', 'Inconsolata', 'Fira Code', 'monospace'],
+				'sans': ['var(--font-performance-sans)'],
+				'serif': ['var(--font-performance-serif)'],
+				'mono': ['var(--font-performance-mono)'],
 			},
 		},
 	},

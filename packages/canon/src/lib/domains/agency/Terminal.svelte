@@ -288,7 +288,7 @@ Contact Create Something:
 <style>
 	.terminal {
 		background: var(--color-performance-bg-subtle);
-		font-family: monospace;
+		font-family: var(--font-performance-mono);
 	}
 
 	.terminal-header {

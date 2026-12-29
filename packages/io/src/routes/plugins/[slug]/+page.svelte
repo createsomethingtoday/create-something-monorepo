@@ -400,7 +400,7 @@
 		color: var(--color-performance-info);
 		font-size: var(--text-performance-body-sm);
 		font-weight: 600;
-		font-family: 'Monaco', 'Menlo', monospace;
+		font-family: var(--font-performance-mono);
 	}
 
 	.last-updated {
@@ -515,7 +515,7 @@
 	}
 
 	.provides-name {
-		font-family: 'Monaco', 'Menlo', monospace;
+		font-family: var(--font-performance-mono);
 		font-size: var(--text-performance-body);
 		color: var(--color-performance-fg-primary);
 		font-weight: 500;
@@ -584,7 +584,7 @@
 
 	.command-text {
 		flex: 1;
-		font-family: 'Monaco', 'Menlo', monospace;
+		font-family: var(--font-performance-mono);
 		font-size: var(--text-performance-body-sm);
 		color: var(--color-performance-fg-primary);
 		background: none;
@@ -644,7 +644,7 @@
 	}
 
 	.example-prompt {
-		font-family: 'Monaco', 'Menlo', monospace;
+		font-family: var(--font-performance-mono);
 		font-size: var(--text-performance-body);
 		color: var(--color-performance-fg-primary);
 		font-weight: 500;

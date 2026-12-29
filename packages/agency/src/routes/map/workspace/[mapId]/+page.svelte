@@ -106,7 +106,7 @@
 	.editor > p { margin: 0 0 1rem; color: #a1a1aa; line-height: 1.5; }
 	form { display: grid; gap: .85rem; }
 	textarea, input { box-sizing: border-box; width: 100%; border: 1px solid #3f3f46; border-radius: .5rem; padding: .75rem; background: #09090b; color: #f4f4f5; font: inherit; }
-	textarea { font-family: ui-monospace, monospace; font-size: .78rem; line-height: 1.5; resize: vertical; }
+	textarea { font-family: var(--font-performance-mono); font-size: .78rem; line-height: 1.5; resize: vertical; }
 	label { display: grid; gap: .35rem; color: #a1a1aa; font-size: .75rem; }
 	button { justify-self: start; border: 0; border-radius: 999px; padding: .75rem 1rem; font-weight: 700; cursor: pointer; }
 	button:disabled { cursor: not-allowed; opacity: .4; }

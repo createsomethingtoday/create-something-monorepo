@@ -135,7 +135,7 @@
 	}
 
 	.path {
-		font-family: 'Geist Mono', 'SF Mono', Monaco, monospace;
+		font-family: var(--font-performance-mono);
 		font-size: var(--text-performance-body-sm);
 		color: var(--color-performance-fg-tertiary);
 		background: var(--color-performance-bg-subtle);
@@ -176,7 +176,7 @@
 	}
 
 	.metadata-list code {
-		font-family: 'Geist Mono', 'SF Mono', Monaco, monospace;
+		font-family: var(--font-performance-mono);
 		font-size: var(--text-performance-caption);
 		color: var(--color-performance-fg-tertiary);
 	}

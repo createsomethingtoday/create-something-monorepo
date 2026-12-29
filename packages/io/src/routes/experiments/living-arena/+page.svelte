@@ -1814,7 +1814,7 @@
 		border-radius: var(--radius-performance-scale-sm);
 		font-size: var(--text-performance-caption);
 		color: var(--color-performance-fg-secondary);
-		font-family: monospace;
+		font-family: var(--font-performance-mono);
 	}
 
 	/* Cross-System Intelligence Section */
@@ -2159,7 +2159,7 @@
 	}
 
 	.incident-time {
-		font-family: monospace;
+		font-family: var(--font-performance-mono);
 		font-size: var(--text-performance-caption);
 		color: var(--color-performance-fg-muted);
 	}
@@ -2607,7 +2607,7 @@
 	.trigger-time {
 		font-size: var(--text-performance-caption);
 		color: var(--color-performance-fg-muted);
-		font-family: monospace;
+		font-family: var(--font-performance-mono);
 	}
 
 	.trigger-event {

@@ -1,7 +1,7 @@
 @import url('/agency/fonts/fonts.css');
 
 :root {
-  --font-sans: "Agency Editorial Sans", Arial, sans-serif;
+  --font-sans: "OpenMono", "SFMono-Regular", "SF Mono", Menlo, Monaco, Consolas, ui-monospace, monospace;
   --color-bg: #faf8f5;
   --color-fg: #262626;
   --color-fg-primary: var(--color-fg);
@@ -25,7 +25,7 @@ body {
 }
 
 h1 {
-  font: 400 clamp(2.75rem, 6vw, 4.5rem)/1.04 "Agency Editorial Serif", Georgia, serif;
+  font: 400 clamp(2.75rem, 6vw, 4.5rem)/1.04 var(--font-sans);
   letter-spacing: -.04em;
 }
 

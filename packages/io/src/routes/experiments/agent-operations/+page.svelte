@@ -489,7 +489,7 @@
 	}
 
 	.property-domain {
-		font-family: monospace;
+		font-family: var(--font-performance-mono);
 		color: var(--color-performance-fg-primary);
 	}
 
@@ -552,7 +552,7 @@
 		font-size: var(--text-performance-body-lg);
 		font-weight: 600;
 		color: var(--color-performance-fg-primary);
-		font-family: monospace;
+		font-family: var(--font-performance-mono);
 	}
 
 	.agent-description {
@@ -641,7 +641,7 @@
 
 	.activity-agent {
 		font-weight: 600;
-		font-family: monospace;
+		font-family: var(--font-performance-mono);
 		color: var(--color-performance-fg-primary);
 	}
 
@@ -666,7 +666,7 @@
 	}
 
 	.detail-chip.model {
-		font-family: monospace;
+		font-family: var(--font-performance-mono);
 	}
 
 	.detail-chip.healthy {

@@ -182,7 +182,7 @@
 
 	.error-details code {
 		color: var(--color-performance-fg-tertiary);
-		font-family: monospace;
+		font-family: var(--font-performance-mono);
 	}
 
 	.error-actions {

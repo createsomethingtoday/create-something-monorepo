@@ -1,5 +1,4 @@
-@import '@ibm/plex-mono/css/ibm-plex-mono-all.css';
-@import '@fontsource-variable/geist/wght.css';
+@import './openmono.css';
 
 @font-face {
   font-family: 'CS Editorial';

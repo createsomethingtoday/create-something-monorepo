@@ -47,7 +47,7 @@
             backgroundColor: 'var(--color-performance-bg-pure, #000000)',
           },
           '.cm-content': {
-            fontFamily: '"Fira Code", "JetBrains Mono", monospace',
+            fontFamily: 'var(--font-performance-mono)',
             padding: '16px 0',
           },
           '.cm-gutters': {

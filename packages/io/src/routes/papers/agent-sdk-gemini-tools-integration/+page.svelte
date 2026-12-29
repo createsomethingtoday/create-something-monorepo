@@ -461,7 +461,7 @@ FILE_READ_TOOL_SCHEMA = {'{'}
 	}
 
 	.body-text code {
-		font-family: 'Stack Sans', monospace;
+		font-family: var(--font-performance-mono);
 		background: var(--color-performance-bg-subtle);
 		padding: 0.125rem 0.375rem;
 		border-radius: var(--radius-performance-scale-sm);
@@ -516,7 +516,7 @@ FILE_READ_TOOL_SCHEMA = {'{'}
 	}
 
 	.code-block code {
-		font-family: 'Stack Sans', monospace;
+		font-family: var(--font-performance-mono);
 		font-size: var(--text-performance-body-sm);
 		color: var(--color-performance-fg-secondary);
 	}
@@ -567,7 +567,7 @@ FILE_READ_TOOL_SCHEMA = {'{'}
 	}
 
 	.metric-table code {
-		font-family: 'Stack Sans', monospace;
+		font-family: var(--font-performance-mono);
 		background: var(--color-performance-bg-subtle);
 		padding: 0.125rem 0.375rem;
 		border-radius: var(--radius-performance-scale-sm);

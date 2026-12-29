@@ -220,7 +220,7 @@
     margin: 0;
     background: #f3f3f0;
     color: #111;
-    font-family: Inter, system-ui, sans-serif;
+    font-family: var(--font-performance-sans);
   }
   main {
     width: min(78rem, calc(100% - 2rem));
@@ -250,7 +250,7 @@
   .eyebrow,
   dt,
   code {
-    font-family: ui-monospace, monospace;
+    font-family: var(--font-performance-mono);
     font-size: 0.75rem;
     letter-spacing: 0.06em;
     text-transform: uppercase;

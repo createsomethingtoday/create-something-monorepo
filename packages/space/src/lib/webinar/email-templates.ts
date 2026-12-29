@@ -12,7 +12,7 @@
 
 // Base styles shared across all templates
 const baseStyles = `
-  body { margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; background-color: #000000; color: #ffffff; }
+  body { margin: 0; padding: 0; font-family: 'OpenMono', 'SFMono-Regular', 'SF Mono', Menlo, Monaco, Consolas, ui-monospace, monospace; background-color: #000000; color: #ffffff; }
   .container { max-width: 600px; margin: 0 auto; padding: 40px 20px; }
   .header { margin-bottom: 40px; }
   .logo { font-size: 14px; font-weight: 500; color: rgba(255, 255, 255, 0.5); letter-spacing: 0.1em; text-transform: uppercase; }

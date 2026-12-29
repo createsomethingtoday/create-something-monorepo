@@ -13,11 +13,12 @@ export const typography = {
 	// Font families
 	family: {
 		sans:
-			"'Geist Variable', Arial, 'Helvetica Neue', Helvetica, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+			"'OpenMono', 'SFMono-Regular', 'SF Mono', Menlo, Monaco, Consolas, ui-monospace, monospace",
 		display: 'var(--font-performance-sans)',
 		mono:
-			'"IBM Plex Mono", "SFMono-Regular", "SF Mono", Menlo, Monaco, Consolas, monospace',
-		serif: 'Georgia, "Times New Roman", serif',
+			"'OpenMono', 'SFMono-Regular', 'SF Mono', Menlo, Monaco, Consolas, ui-monospace, monospace",
+		serif:
+			"'OpenMono', 'SFMono-Regular', 'SF Mono', Menlo, Monaco, Consolas, ui-monospace, monospace",
 		interface: 'var(--font-performance-sans)',
 		prose: 'var(--font-performance-sans)',
 		record: 'var(--font-performance-mono)',

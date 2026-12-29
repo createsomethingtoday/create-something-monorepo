@@ -2382,7 +2382,7 @@
     padding: 12px;
     background: white;
     color: var(--performance-system-ink);
-    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-family: var(--font-performance-mono);
     font-size: 0.72rem;
     line-height: 1.45;
   }

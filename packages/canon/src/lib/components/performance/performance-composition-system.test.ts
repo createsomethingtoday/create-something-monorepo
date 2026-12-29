@@ -303,14 +303,14 @@ describe('Performance composition typography', () => {
     const compactTokens = tokens.replace(/\s+/g, ' ');
     expect(tokens).toContain('--font-performance-display: var(--font-performance-sans)');
     expect(compactTokens).toContain(
-      "--font-performance-mono: 'IBM Plex Mono', 'SFMono-Regular', 'SF Mono', Menlo, Monaco, Consolas, monospace"
+      "--font-performance-mono: 'OpenMono', 'SFMono-Regular', 'SF Mono', Menlo, Monaco, Consolas, ui-monospace, monospace"
     );
     expect(tokens).toContain('--font-performance-display-weight: 500');
     expect(tokens).toContain('--tracking-performance-display: -0.03em');
     const displayLeading=Number(tokens.match(/--leading-performance-display:\s*([\d.]+)/)?.[1]);
     expect(displayLeading).toBeGreaterThanOrEqual(1.08);
     expect(displayLeading).toBeLessThanOrEqual(1.2);
-    expect(tokens).toContain("'Geist Variable'");
+    expect(tokens).toContain("'OpenMono'");
 
     for (const component of components) {
       const source = readFileSync(
@@ -350,11 +350,11 @@ describe('Performance composition typography', () => {
     }
   });
 
-  it('loads the approved local mono source without a remote display-font request', () => {
+  it('loads the approved local OpenMono source without a remote display-font request', () => {
     const source = readFileSync(join(process.cwd(), 'src/lib/styles/performance.css'), 'utf8');
 
     expect(source).not.toContain('fontshare');
-    expect(source).toContain('@ibm/plex-mono/css/ibm-plex-mono-all.css');
+    expect(source).toContain("./openmono.css");
     expect(source).toContain('font-family: var(--font-performance-display');
     expect(source).not.toMatch(
       /--font-performance-(sans|display|mono):\s*var\(--font-performance-\1\)/

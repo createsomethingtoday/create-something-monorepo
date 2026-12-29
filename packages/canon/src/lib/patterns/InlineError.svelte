@@ -182,7 +182,7 @@
 	}
 
 	.error-code {
-		font-family: monospace;
+		font-family: var(--font-performance-mono);
 		font-size: 0.85em;
 		background: var(--color-performance-bg-subtle);
 		padding: 0.1em 0.4em;

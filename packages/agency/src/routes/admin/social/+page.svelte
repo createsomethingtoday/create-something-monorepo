@@ -432,7 +432,7 @@
 		padding: var(--space-performance-xs) var(--space-performance-sm);
 		background: var(--color-performance-bg-subtle);
 		border-radius: var(--radius-performance-scale-sm);
-		font-family: monospace;
+		font-family: var(--font-performance-mono);
 		font-size: var(--text-performance-body-sm);
 		color: var(--color-performance-fg-primary);
 		text-decoration: none;

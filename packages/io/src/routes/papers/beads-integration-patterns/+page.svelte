@@ -234,14 +234,14 @@ bd update cs-123 --status in-progress`
 	}
 
 	.code-block code {
-		font-family: monospace;
+		font-family: var(--font-performance-mono);
 		font-size: var(--text-performance-body-sm);
 		color: var(--color-performance-fg-secondary);
 		white-space: pre-wrap;
 	}
 
 	.code-inline {
-		font-family: monospace;
+		font-family: var(--font-performance-mono);
 		font-size: var(--text-performance-body-sm);
 		color: var(--color-performance-fg-muted);
 		background: var(--color-performance-bg-subtle);

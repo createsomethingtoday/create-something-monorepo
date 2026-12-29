@@ -146,7 +146,7 @@
     --color-performance-bg-surface: oklch(98% 0.005 80.72);
     --color-performance-fg-primary: oklch(26.45% 0 89.88);
     --color-performance-fg-tertiary: #64615a;
-    font-family: "Newsletter Sans", Arial, sans-serif;
+    font-family: var(--font-performance-sans);
   }
   .newsletter-report .admin-nav { border-bottom: 1px solid #d9d5ce; }
   .newsletter-report .admin-content { padding: 0; }

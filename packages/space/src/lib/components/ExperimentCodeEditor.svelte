@@ -258,7 +258,7 @@
   .lesson-count {
     font-size: 0.75rem;
     color: var(--color-performance-fg-muted);
-    font-family: 'SF Mono', 'Monaco', 'Courier New', monospace;
+    font-family: var(--font-performance-mono);
     white-space: nowrap;
   }
 
@@ -288,7 +288,7 @@
     width: 100%;
     height: 100%;
     padding: 1rem;
-    font-family: 'SF Mono', 'Monaco', 'Courier New', monospace;
+    font-family: var(--font-performance-mono);
     font-size: 0.875rem;
     line-height: 1.6;
     border: none;
@@ -443,13 +443,13 @@
   }
 
   .exec-time {
-    font-family: 'SF Mono', 'Monaco', 'Courier New', monospace;
+    font-family: var(--font-performance-mono);
     color: var(--color-performance-fg-tertiary);
     font-weight: 500;
   }
 
   .improvement {
-    font-family: 'SF Mono', 'Monaco', 'Courier New', monospace;
+    font-family: var(--font-performance-mono);
     color: var(--color-performance-success);
     font-weight: 600;
   }
@@ -458,7 +458,7 @@
   .output-placeholder {
     margin: 0;
     padding: 1rem;
-    font-family: 'SF Mono', 'Monaco', 'Courier New', monospace;
+    font-family: var(--font-performance-mono);
     font-size: 0.875rem;
     line-height: 1.6;
     background: var(--color-performance-overlay);
@@ -488,7 +488,7 @@
     padding: 0.75rem;
     background: var(--color-performance-overlay);
     border-radius: 4px;
-    font-family: 'SF Mono', 'Monaco', 'Courier New', monospace;
+    font-family: var(--font-performance-mono);
     font-size: 0.875rem;
   }
 

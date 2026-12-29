@@ -234,8 +234,7 @@
 		background: var(--color-performance-bg-pure);
 		border-radius: var(--radius-performance-scale-md);
 		color: var(--color-performance-fg-primary);
-		font-family: 'SF Mono', Monaco, 'Cascadia Code', 'Roboto Mono', Consolas, 'Courier New',
-			monospace;
+		font-family: var(--font-performance-mono);
 		font-size: var(--text-performance-body-sm);
 		line-height: 1.6;
 		white-space: pre-wrap;

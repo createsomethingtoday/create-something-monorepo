@@ -585,7 +585,7 @@
 	}
 
 	.toolkit-meta {
-		font-family: ui-monospace, monospace;
+		font-family: var(--font-performance-mono);
 		color: var(--color-performance-fg-muted);
 	}
 
@@ -687,7 +687,7 @@
 	}
 
 	code {
-		font-family: ui-monospace, monospace;
+		font-family: var(--font-performance-mono);
 		font-size: 0.84rem;
 	}
 

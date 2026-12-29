@@ -23,8 +23,9 @@ export default {
 				}
 			},
 			fontFamily: {
-				sans: ['system-ui', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'sans-serif'],
-				mono: ['SF Mono', 'Monaco', 'Inconsolata', 'monospace'],
+				sans: ['var(--font-performance-sans)'],
+				serif: ['var(--font-performance-serif)'],
+				mono: ['var(--font-performance-mono)'],
 			},
 		},
 	},

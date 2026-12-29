@@ -103,18 +103,6 @@
 </div>
 
 <style>
-	@font-face {
-		font-family: "STIX Two Text";
-		src: url("/fonts/agency-stix-two-text.woff2") format("woff2");
-		font-weight: 400;
-		font-display: swap;
-	}
-	@font-face {
-		font-family: "Agency Geist";
-		src: url("/fonts/agency-geist-latin.woff2") format("woff2");
-		font-weight: 100 900;
-		font-display: swap;
-	}
 	.identity {
 		--paper: #faf8f5;
 		--ink: #262626;
@@ -137,7 +125,7 @@
 		background: var(--paper);
 		color: var(--ink);
 		color-scheme: light;
-		font: 400 1rem/1.5 "Agency Geist", Arial, sans-serif;
+		font: 400 1rem/1.5 var(--font-performance-sans);
 	}
 	.skip { position: absolute; left: 1rem; top: 1rem; transform: translateY(-200%); }
 	.skip:focus { transform: none; background: var(--paper); padding: .5rem; }
@@ -149,7 +137,7 @@
 	header a, footer a { font-size: .9rem; }
 	header .wordmark { font-size: 1.12rem; font-weight: 800; letter-spacing: -.055em; text-decoration: none; }
 	.auth-shell { display: grid; grid-template-columns: minmax(0,1.15fr) minmax(0,.85fr); gap: clamp(2rem, 7vw, 7rem); align-items: start; padding-block: clamp(4rem,12vh,9rem); }
-	h1 { margin: 0; max-width: 12ch; font: 400 clamp(3rem,5vw,4.75rem)/1.02 "STIX Two Text", Georgia, serif; letter-spacing: -.054em; }
+	h1 { margin: 0; max-width: 12ch; font: 400 clamp(3rem,5vw,4.75rem)/1.02 var(--font-performance-display); letter-spacing: -.054em; }
 	.intro p { max-width: 32ch; margin: 1.25rem 0 0; color: var(--subtle); font-size: 1.2rem; }
 	.doorway { display: block; width: 100%; max-width: 27rem; height: auto; margin-top: 2rem; border-radius: .55rem; }
 	.auth-form-panel :global(.form-header) { display: none; }

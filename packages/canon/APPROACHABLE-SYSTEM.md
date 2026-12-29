@@ -12,7 +12,7 @@ workshop materials supply the whimsy; the interface supplies clear decisions.
 | Raised neutral surface | `#111111` in the default dark scope |
 | Primary foreground | `#f2f2f2` in the default dark scope |
 | Light work surface | Explicit `data-theme="light"`, with rebound semantic roles |
-| Type | Locally loaded Geist for headings and prose; mono for actual records, code and measured chapter labels |
+| Type | Locally loaded OpenMono across headings, prose, interface labels, records, and code |
 | Geometry | Soft-square controls; square artwork frames and fine rules |
 | Materials | Solid interface surfaces; felt, paper, pale wood and matte ceramic inside original artwork |
 | State | Named success, error, review and waiting roles with text and an appropriate next action |
@@ -22,11 +22,7 @@ Use existing canonical imports, components and semantic tokens. A special
 specialist operator palettes explicitly scoped. Do not use a warm illustration's
 paper color as the website canvas or use a status color merely for decoration.
 
-Geist remains the installed house typeface. Alignment with OpenAI's clear,
-approachable design language is useful context for CREATE SOMETHING's Select
-Partner relationship; it does not turn Geist into OpenAI Sans or authorize
-third-party font assets. ChatGPT-embedded experiences follow their host's
-typography contract. Canon retains its own character, content and identity.
+OpenMono (SIL Open Font License 1.1) is the installed house typeface across all CREATE SOMETHING typography roles, aligning Canon with Blood Substrate and the open-source developer community. Alignment with OpenAI's clear, approachable design language is useful context for CREATE SOMETHING's Select Partner relationship; it does not authorize third-party font assets. ChatGPT-embedded experiences follow their host's typography contract. Canon retains its own character, content and identity.
 
 ## Scene composition
 
