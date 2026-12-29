@@ -270,7 +270,7 @@ test "markdown reporter and rule generator emit expected structure" {
         std.sys.Fs.make_dir_all("sample/src")?
         std.sys.write_text("sample/package.json", "{\"name\":\"sample\",\"dependencies\":{\"ghost\":\"1.0.0\"}}")?
         std.sys.write_text("sample/src/empty.ts", "// empty\n")?
-        let res = run_audit("sample")
+        let res = run_audit("sample")?
         let md = format_as_markdown(res)
         assert md.contains("# Subtractive Triad Audit: sample")
         assert md.contains("## Score Summary")

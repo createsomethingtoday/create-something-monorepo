@@ -511,7 +511,7 @@ test "Heidegger collector detects circular deps, orphaned files, and package com
         std.sys.write_text("mono/packages/alpha/src/b.ts", "import { a } from './a.js';\nexport function b() { return a(); }\n")?
         std.sys.write_text("mono/packages/alpha/src/orphan.ts", "export function loner() { return 0; }\n")?
 
-        let files = walk_source_files("mono")
+        let files = walk_source_files("mono")?
         let m = collect_heidegger_metrics("mono", files)
         assert m.package_completeness.len() == 1
         assert m.package_completeness[0].pkg_name == "alpha"
@@ -536,7 +536,7 @@ test "Heidegger collector tracks relative dynamic imports so target files are no
         )?
         std.sys.write_text("proj/src/local.ts", "export const localValue = 42\n")?
 
-        let files = walk_source_files("proj")
+        let files = walk_source_files("proj")?
         let m = collect_heidegger_metrics("proj", files)
         assert m.orphaned_files.is_empty()
     }

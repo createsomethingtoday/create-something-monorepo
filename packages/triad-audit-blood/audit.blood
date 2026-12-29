@@ -132,12 +132,13 @@ priv fn count_summary(
 
 /// Run the full Subtractive Triad audit over `root_path`.
 pub fn run_audit(root_path: str) -> AuditResult
-    needs { std.sys.Fs, std.sys.Clock } {
+    needs { std.sys.Fs, std.sys.Clock }
+    fails { WalkError } {
     let resolved = std.sys.Fs.resolve(root_path) catch { std.sys.IoError { .. } => root_path.clone() }
     let project = basename_of(resolved)
     let timestamp = std.time.format_rfc3339(std.sys.Clock.wall())
 
-    let files = walk_source_files(root_path)
+    let files = walk_source_files(root_path)?
     let dry = collect_dry_metrics(files)
     let rams = collect_rams_metrics(root_path, files)
     let heidegger = collect_heidegger_metrics(root_path, files)
@@ -251,7 +252,7 @@ test "full audit runs deterministically on MemFs + Clock.Fixed with exact weight
         std.sys.write_text("clean/src/index.ts", "import { add } from './math.js';\n/** Compute total. */\nexport function run() { return add(1, 2); }\n")?
         std.sys.write_text("clean/src/math.ts", "/** Add two numbers. */\nexport function add(a: number, b: number) { return a + b; }\n")?
 
-        let res = run_audit("clean")
+        let res = run_audit("clean")?
         assert res.timestamp == "1970-01-01T00:00:00Z"
         assert res.scores.dry == 10.0
         assert res.scores.rams == 10.0

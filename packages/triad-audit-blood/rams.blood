@@ -684,7 +684,7 @@ test "Rams collector detects dead exports, unused deps, dynamic imports, and emp
         std.sys.write_text("proj/src/util.ts", "export function liveFn() { return 1; }\nexport function unusedFn() { return 2; }\n")?
         std.sys.write_text("proj/src/empty.ts", "/* only a comment */\n// nothing here\n")?
 
-        let files = walk_source_files("proj")
+        let files = walk_source_files("proj")?
         let m = collect_rams_metrics("proj", files)
         assert m.dead_exports.len() == 1
         assert m.dead_exports[0].export_name == "unusedFn"
@@ -706,7 +706,7 @@ test "Rams collector recognizes dynamic imports after semicolon-free exports and
         )?
         std.sys.write_text("proj/src/local.ts", "export const localValue = 42\n")?
 
-        let files = walk_source_files("proj")
+        let files = walk_source_files("proj")?
         let m = collect_rams_metrics("proj", files)
         assert m.unused_dependencies.is_empty()
         assert m.dead_exports.is_empty()

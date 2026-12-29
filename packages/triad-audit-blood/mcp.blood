@@ -96,7 +96,17 @@ priv fn dispatch_tool_call(tool_name: str, args_cur_opt: Option<std.json.Cursor>
     }
 
     if tool_name == "triad_audit" || tool_name == "audit" {
-        let res = run_audit(path_arg)
+        let res = run_audit(path_arg) catch {
+            WalkError.FileLimitExceeded { limit, path } => {
+                return McpToolResult {
+                    content: [McpTextContent {
+                        kind: "text",
+                        text: format_walk_limit_error(limit, path),
+                    }],
+                    is_error: .Some(true),
+                }
+            }
+        }
         let text = if format_arg == "markdown" {
             format_as_markdown(res)
         } else {
@@ -375,5 +385,21 @@ test "MCP line framer preserves split multibyte UTF-8 across chunks and isolates
         assert r2[1].contains("-32700")
         assert r2[2].contains("\"id\":3")
         assert pending.is_empty()
+    }
+}
+
+test "MCP triad_audit surfaces explicit isError when MAX_WALK_FILES is exceeded" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        std.sys.Fs.make_dir_all("huge/src")?
+        for i in 0..(MAX_WALK_FILES + 1) {
+            std.sys.write_text("huge/src/f_${i}.ts", "export const v = 1;\n")?
+        }
+        let req = "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"tools/call\",\"params\":{\"name\":\"triad_audit\",\"arguments\":{\"path\":\"huge\",\"format\":\"json\"}}}"
+        let .Some(resp) = handle_mcp_request(req) else { assert false; return }
+        let res_cur = std.json.Cursor.new(resp).field("result")?
+        assert res_cur.field("isError")?.as_bool()?
+        let msg = res_cur.field("content")?.index(0)?.field("text")?.as_str()?
+        assert msg.contains("source-file limit exceeded")
+        assert msg.contains("2000")
     }
 }

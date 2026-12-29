@@ -19,11 +19,11 @@ Implemented under Linear issue `CRE-2971` with **zero external dependencies**, *
 |---|---|
 | **`blood check` (incremental / cached)** | **0.15s** / **0.00s** |
 | **`blood lint`** | **0 lint findings** |
-| **`blood test`** | **14 passed** (0 failed, 0 refused; includes `MemFs`, `Clock.Fixed`, `Stdio.Capture`, split-UTF-8 MCP framer, and `std.Tape` property test) |
+| **`blood test`** | **16 passed** (0 failed, 0 refused; includes `MemFs`, `Clock.Fixed`, `Stdio.Capture`, split-UTF-8 MCP framer, file-limit propagation, and `std.Tape` property test) |
 | **`blood build --release`** | **1.17s** |
 | **Release Binary Size** | **667 KB** (683,374 bytes; single CLI + MCP server binary) |
 | **Oracle Parity (`tools/compare-oracle.mjs`)** | **27/27 checks, 0 differences** (CLI JSON, Markdown, `--fail-below`, `rules`, MCP stdio, real self-audit of `packages/triad-audit`) |
-| **Source Lines (`.blood`)** | **3,352 lines** across 10 files |
+| **Source Lines (`.blood`)** | **3,435 lines** across 10 files |
 | **Compile-time Capabilities** | `caps: [.Fs, .Env, .Stdio, .Clock]` (zero `.Net`, `.Process`, external deps, or crypto) |
 
 ## Quick Start

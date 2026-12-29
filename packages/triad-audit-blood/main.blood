@@ -51,7 +51,12 @@ priv fn cmd_audit(args: Vec<str>) -> u8
         }
     }
 
-    let result = run_audit(target)
+    let result = run_audit(target) catch {
+        WalkError.FileLimitExceeded { limit, path } => {
+            std.sys.Stdio.eprintln(format_walk_limit_error(limit, path))
+            return 2
+        }
+    }
     if as_json && !as_markdown {
         write_line(format_as_json(result))?
     } else if as_markdown && !as_json {
@@ -95,7 +100,12 @@ priv fn cmd_rules(args: Vec<str>) -> u8
         }
     }
 
-    let result = run_audit(target)
+    let result = run_audit(target) catch {
+        WalkError.FileLimitExceeded { limit, path } => {
+            std.sys.Stdio.eprintln(format_walk_limit_error(limit, path))
+            return 2
+        }
+    }
     let report = generate_rules(result)
     if as_json {
         write_line(std.json.encode_pretty(report))?

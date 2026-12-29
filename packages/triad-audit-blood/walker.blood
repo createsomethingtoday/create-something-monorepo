@@ -4,6 +4,18 @@ namespace triad_audit
 pub const MAX_FILE_BYTES: u64 = 1048576
 pub const MAX_WALK_FILES: u64 = 2000
 
+/// Error raised when directory traversal encounters more eligible source files than the safety cap.
+pub enum WalkError {
+    FileLimitExceeded {
+        limit: u64,
+        path: str,
+    },
+}
+
+pub fn format_walk_limit_error(limit: u64, path: str) -> str {
+    "Error: source-file limit exceeded (max $limit eligible files; stopped at '$path'). Audit a narrower subdirectory or package for a complete audit."
+}
+
 /// Directories excluded from Subtractive Triad audits.
 pub fn should_skip_dir(name: str) -> bool {
     name == "node_modules"
@@ -131,11 +143,9 @@ pub fn strip_source_ext(p: str) -> str {
 priv fn walk_dir_rec(
     abs_dir: str,
     rel_prefix: str,
+    max_files: u64,
     mut out: Vec<SourceFile>,
-) needs { std.sys.Fs } {
-    if out.len() >= MAX_WALK_FILES {
-        return
-    }
+) needs { std.sys.Fs } fails { WalkError } {
     let entries = std.sys.Fs.list(abs_dir) catch { std.sys.IoError { .. } => return }
     // Collect names and sort for deterministic traversal across all filesystems.
     let names: Vec<str> = []
@@ -147,16 +157,13 @@ priv fn walk_dir_rec(
     names.sort()
 
     for name in names {
-        if out.len() >= MAX_WALK_FILES {
-            return
-        }
         let .Some(kind) = kinds.lookup(name) else { continue }
         let full = join_posix(abs_dir, name)
         let rel = join_posix(rel_prefix, name)
         match kind {
             .Dir => {
                 if !should_skip_dir(name) {
-                    walk_dir_rec(full, rel, mut out)
+                    walk_dir_rec(full, rel, max_files, mut out)?
                 }
             }
             .File => {
@@ -167,6 +174,9 @@ priv fn walk_dir_rec(
                 let info = std.sys.Fs.stat(full) catch { std.sys.IoError { .. } => continue }
                 if info.len > MAX_FILE_BYTES {
                     continue
+                }
+                if out.len() >= max_files {
+                    fail .FileLimitExceeded { limit: max_files, path: move rel }
                 }
                 let content = std.sys.Fs.read_text(full) catch {
                     std.sys.IoError { .. } => continue
@@ -185,11 +195,20 @@ priv fn walk_dir_rec(
     }
 }
 
-/// Recursively collect all bounded source files under `root_path`.
-pub fn walk_source_files(root_path: str) -> Vec<SourceFile> needs { std.sys.Fs } {
+/// Recursively collect bounded source files under `root_path`, failing explicitly if `max_files` is exceeded.
+pub fn walk_source_files_with_limit(root_path: str, max_files: u64) -> Vec<SourceFile>
+    needs { std.sys.Fs }
+    fails { WalkError } {
     let out: Vec<SourceFile> = []
-    walk_dir_rec(root_path, "", mut out)
+    walk_dir_rec(root_path, "", max_files, mut out)?
     out
+}
+
+/// Recursively collect all bounded source files under `root_path` (cap: `MAX_WALK_FILES`).
+pub fn walk_source_files(root_path: str) -> Vec<SourceFile>
+    needs { std.sys.Fs }
+    fails { WalkError } {
+    walk_source_files_with_limit(root_path, MAX_WALK_FILES)?
 }
 
 test "walker skips ignored directories, min/map files, and oversized >1MiB files" {
@@ -214,9 +233,36 @@ test "walker skips ignored directories, min/map files, and oversized >1MiB files
         }
         std.sys.Fs.write("repo/src/huge.ts", std.bytes.Bytes.into_vec(move big))?
 
-        let files = walk_source_files("repo")
+        let files = walk_source_files("repo")?
         assert files.len() == 1
         assert files[0].rel_path == "src/a.ts"
+    }
+}
+
+test "walker enforces file limit with explicit WalkError instead of silently truncating" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("capped/src")?
+        std.sys.write_text("capped/README.md", "# Not a source file\n")?
+        std.sys.write_text("capped/src/f1.ts", "export const a = 1;\n")?
+        std.sys.write_text("capped/src/f2.ts", "export const b = 2;\n")?
+        std.sys.write_text("capped/src/f3.ts", "export const c = 3;\n")?
+
+        // Exactly at cap (plus non-source README.md) succeeds.
+        let exact = walk_source_files_with_limit("capped", 3)?
+        assert exact.len() == 3
+
+        // Adding a 4th eligible source file triggers explicit FileLimitExceeded.
+        std.sys.write_text("capped/src/f4.ts", "export const d = 4;\n")?
+        let hit_limit = false
+        let _: Vec<SourceFile> = walk_source_files_with_limit("capped", 3) catch {
+            WalkError.FileLimitExceeded { limit, path } => {
+                assert limit == 3
+                assert path == "src/f4.ts"
+                hit_limit = true
+                []
+            }
+        }
+        assert hit_limit
     }
 }
 
