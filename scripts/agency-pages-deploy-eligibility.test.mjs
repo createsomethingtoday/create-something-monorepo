@@ -118,7 +118,7 @@ test('workflow triggers its policy and gates deploy plus preview emission', asyn
   assert.match(workflow, /name: Resolve deploy eligibility/);
   assert.match(workflow, /name: Skip Agency deploy/);
 
-  for (const stepName of ['Deploy Agency to Cloudflare Pages', 'Emit preview URL']) {
+  for (const stepName of ['Deploy Agency preview to Cloudflare Pages', 'Build Artifacts candidate', 'Queue Artifacts candidate', 'Emit preview URL']) {
     const escapedName = stepName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     assert.match(
       workflow,
