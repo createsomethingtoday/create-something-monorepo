@@ -134,12 +134,19 @@ function preflight(): Response {
   return new Response(null, { status: 204, headers: CORS_HEADERS });
 }
 
-function checkBearer(request: Request, env: Env): boolean {
-  // Enforce only when MCP_BEARER_TOKEN is set; open otherwise (backward-compat).
-  if (!env.MCP_BEARER_TOKEN) return true;
-  const header = request.headers.get('Authorization') ?? '';
-  const match = /^Bearer\s+(.+)$/i.exec(header);
-  return !!match && match[1] === env.MCP_BEARER_TOKEN;
+function authorizeMcpTransport(request: Request, env: Env): Response | null {
+  const expected = env.MCP_BEARER_TOKEN?.trim();
+  if (!expected) {
+    return jsonResponse({ error: 'MCP transport authentication is not configured' }, { status: 503 });
+  }
+  const match = /^Bearer\s+(\S+)$/i.exec(request.headers.get('Authorization') ?? '');
+  if (!match) return unauthorized();
+  const encoder = new TextEncoder();
+  const actual = encoder.encode(match[1]);
+  const secret = encoder.encode(expected);
+  return actual.length === secret.length && crypto.subtle.timingSafeEqual(actual, secret)
+    ? null
+    : unauthorized();
 }
 
 function isBlondishTicketSyncEnabled(env: Env): boolean {
@@ -242,12 +249,14 @@ export default {
     if (request.method === 'OPTIONS') return preflight();
 
     if (url.pathname === '/mcp' || url.pathname.startsWith('/mcp/')) {
-      if (!checkBearer(request, env)) return unauthorized();
+      const denied = authorizeMcpTransport(request, env);
+      if (denied) return denied;
       return NotionHalfDozenMcp.serve('/mcp').fetch(request, env, ctx);
     }
 
     if (url.pathname === '/sse' || url.pathname.startsWith('/sse/')) {
-      if (!checkBearer(request, env)) return unauthorized();
+      const denied = authorizeMcpTransport(request, env);
+      if (denied) return denied;
       return NotionHalfDozenMcp.serve('/sse').fetch(request, env, ctx);
     }
 

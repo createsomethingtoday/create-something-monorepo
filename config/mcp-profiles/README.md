@@ -15,7 +15,7 @@ private copy of the root config. Never replace a same-name entry silently.
 | [Morgan](morgan-c3-management.json) | Supply `CS_HUB_MORGAN_YOUNG_C3_MANAGEMENT_API_TOKEN` through the client's secret environment. |
 | [Postman](postman.json) | Supply `POSTMAN_API_KEY` through the client's secret environment. |
 
-For the two bearer profiles, use a client that expands environment placeholders.
+For bearer profiles, use a client that expands environment placeholders.
 Keep credentials out of files. Check the server list and account in a fresh
 session before using tools. Stop if the identity or destination differs.
 Existing automation that relied on root discovery needs the corresponding
@@ -43,13 +43,29 @@ scoped API key. Never commit keys or copy tokens from another client.
 ## Notion and YouTube hold
 
 An anonymous client could list both catalogs on December 29, 2026. Listing
-alone cannot establish read or write access. In this checkout the YouTube
-transport guard requires a configured bearer, while the Notion guard allows
-requests when its binding is absent. The deployed bindings and revisions
-were not verified. Keep both profiles out of automatic launchers.
+alone cannot establish read or write access. Both workers now require a
+nonblank `MCP_BEARER_TOKEN` in source. The live bindings and revisions
+remain unverified. Keep both profiles out of automatic launchers.
 
-Before enabling either profile, verify the deployed revision and binding in
-the owning account, require authentication on both transports and provision
-the intended client through a secret manager. Confirm anonymous requests
-are denied and a scoped client can read an approved synthetic fixture.
-Use a non-production fixture for cross-workspace denial and write checks.
+| WORKWAY worker | Client and Hub environment variable |
+| --- | --- |
+| `halfdozen-notion-mcp` | `HALFDOZEN_NOTION_BEARER_TOKEN` |
+| `halfdozen-youtube-sync-mcp` | `HALFDOZEN_YOUTUBE_SYNC_MCP_BEARER_TOKEN` |
+
+Use a separate high-entropy secret per worker. Verify its destination in the
+vault before binding it. Never reuse a Notion integration key, a webhook
+secret or a credential from another tenant. A valid bearer grants access to
+the worker's tools. It does not implement per-user or per-workspace roles.
+
+Run `node --test scripts/test/halfdozen-transport.test.mjs` with workspace
+dependencies installed. The local Workers must reject missing configuration
+(503) and missing or incorrect credentials (401) on both transports, and
+accept a valid MCP initialization. Test fixtures never perform a sync.
+
+Before activation, verify the WORKWAY account and current revisions, then
+coordinate the matching Hub and direct-client secrets. The Notion code is
+shared across tenants. Verify the binding separately before promoting any
+other instance. Confirm anonymous denial and authenticated discovery on
+each deployed host. Use non-production fixtures for tenant and write checks.
+If verification fails, keep access closed and restore only a known protected
+revision. Do not roll back to anonymous access.

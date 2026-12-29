@@ -34,6 +34,8 @@ test('optional integrations can be selected independently without shadowing defa
       assert.equal(server.type, 'http');
       assert.equal(new URL(server.url).protocol, 'https:');
       const variable = {
+        'notion-halfdozen-create-something': 'HALFDOZEN_NOTION_BEARER_TOKEN',
+        'half-dozen-youtube-sync': 'HALFDOZEN_YOUTUBE_SYNC_MCP_BEARER_TOKEN',
         'morgan-c3-management': 'CS_HUB_MORGAN_YOUNG_C3_MANAGEMENT_API_TOKEN',
         postman: 'POSTMAN_API_KEY'
       }[name];

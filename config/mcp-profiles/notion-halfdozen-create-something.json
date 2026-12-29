@@ -2,7 +2,10 @@
   "mcpServers": {
     "notion-halfdozen-create-something": {
       "type": "http",
-      "url": "https://createsomething-notion.mcp.workway.co/mcp"
+      "url": "https://createsomething-notion.mcp.workway.co/mcp",
+      "headers": {
+        "Authorization": "Bearer ${HALFDOZEN_NOTION_BEARER_TOKEN}"
+      }
     }
   }
 }

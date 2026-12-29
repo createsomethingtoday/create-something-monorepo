@@ -71,7 +71,7 @@ discovers a skill, connects to a server or completes a live workflow.
   long-lived checkout with `pnpm --filter @create-something/dotfiles install-codex-skills --check`.
   A review worktree has different symlink targets.
 - The [five optional profiles](../../config/mcp-profiles/README.md) plus the
-  four defaults reconstruct the original nine server definitions exactly.
+  four defaults preserve the nine server destinations. The two WORKWAY profiles now require distinct bearer headers.
   Configuration checks do not test authentication. Existing launchers that
   depend on implicit discovery must select the relevant profile. Check each
   affected workflow in a fresh client with a read-only identity or list call
