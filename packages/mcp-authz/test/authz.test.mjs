@@ -621,3 +621,31 @@ test('healthcare registry routes classify their reviewed effects without changin
  assert.equal(classifyHubRoute({proxyToolName:'abundance-healthcare-mcp__delete_registry_record',serverName:'abundance-healthcare-mcp',downstreamToolName:'delete_registry_record'}).accessType,'destructive');
  assert.equal(classifyHubRoute({proxyToolName:'hub__registry_update',serverName:'hub',downstreamToolName:'registry_update'}).accessType,'control_plane');
 });
+
+test('only canonical Webflow evidence runs are visible and executable read-only', async () => {
+  const server = 'webflow-template-review-mcp';
+  for (const kind of ['validation', 'sandbox']) {
+    const tool = 'template_review_run_published_site_' + kind;
+    const proxy = server + '__' + tool;
+    for (const [serverName, downstreamToolName, proxyToolName, expected] of [
+      [server, tool, proxy, 'read'],
+      ['other', tool, 'other__' + tool, 'write'],
+      [server, tool, proxy + '_copy', 'write'],
+      [server, tool + '_copy', proxy, 'write'],
+      [server, tool + '_update', proxy + '_update', 'write'],
+    ]) {
+      const route = { serverName, downstreamToolName, proxyToolName };
+      assert.equal(classifyHubRoute(route).accessType, expected);
+      assert.equal(classifyHubRoute(route, undefined, { invocationAction: 'update' }).accessType, 'write');
+      for (const actionName of ['discover', 'execute']) {
+        const request = buildHubAuthorizationRequest({
+          ...route, actionName, accountId: 'review', sessionId: 'test',
+          toolMode: 'read_only', identitySource: 'session',
+        });
+        const result = await evaluateAuthorizationRequest('policy.hub-route-authorization.v1',
+          request, { mode: 'legacy_enforce', canaryPercent: 0 }, { mode: 'legacy' });
+        assert.equal(result.final.decision, expected === 'read' ? 'allow' : 'block');
+      }
+    }
+  }
+});
