@@ -243,7 +243,7 @@
 			}
 
 			case 'text': {
-				ctx.font = `${shape.fontWeight ?? 'normal'} ${shape.fontSize ?? 14}px ${shape.fontFamily ?? 'system-ui, sans-serif'}`;
+				ctx.font = `${shape.fontWeight ?? 'normal'} ${shape.fontSize ?? 14}px ${shape.fontFamily ?? 'OpenMono, monospace'}`;
 				ctx.textAlign = shape.textAlign ?? 'center';
 				ctx.textBaseline = 'middle';
 				if (shape.fill) {

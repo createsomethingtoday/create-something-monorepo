@@ -13,6 +13,7 @@ export const gigiBetaHtml = `<!doctype html>
   <meta name="description" content="Try GiGi, a local Mac workspace for gigs, contacts, tasks and money. An early beta for Apple Silicon Macs.">
   <meta name="theme-color" content="#111111">
   <title>GiGi for Mac — beta · CREATE SOMETHING</title>
+  <link rel="stylesheet" href="/agency/fonts/fonts.css">
   <style>
     /* Canon operator palette used by .agency. Kept inline for a script-free page. */
     :root {
@@ -199,7 +200,7 @@ export const gigiBetaHeaders = {
   'Content-Type': 'text/html; charset=utf-8',
   'X-Robots-Tag': 'noindex, nofollow',
   'Cache-Control': 'no-store',
-  'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; media-src https://media.createsomething.io; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  'Content-Security-Policy': "default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; media-src https://media.createsomething.io; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
   'Referrer-Policy': 'no-referrer',
   'X-Content-Type-Options': 'nosniff'
 };

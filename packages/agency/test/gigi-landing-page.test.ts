@@ -23,6 +23,9 @@ test('landing preserves beta privacy and avoids active content or tracking', () 
   assert.equal(gigiLandingHeaders['Cache-Control'], 'no-store');
   assert.equal(gigiLandingHeaders['Referrer-Policy'], 'no-referrer');
   assert.match(gigiLandingHeaders['Content-Security-Policy'], /default-src 'none'/);
+  assert.match(gigiLandingHeaders['Content-Security-Policy'], /style-src 'self' 'unsafe-inline'/);
+  assert.match(gigiLandingHeaders['Content-Security-Policy'], /font-src 'self'/);
+  assert.match(gigiLandingHtml, /<link rel="stylesheet" href="\/agency\/fonts\/fonts\.css">/);
   assert.match(gigiLandingHtml, /content="script-src 'none'"/);
   assert.doesNotMatch(gigiLandingHtml, /<script|<iframe|<form|<img|@import|url\(|on(click|load)=/i);
   assert.doesNotMatch(gigiLandingHtml, /\/Users\/|libfile_|localhost|Design concept/);
