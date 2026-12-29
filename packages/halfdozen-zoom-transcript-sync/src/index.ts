@@ -16,6 +16,7 @@ import {
   listRecentRuns,
   markLedgerEnqueued,
   markLedgerFailed,
+  markLedgerFailedIfOwned,
   markLedgerSynced,
   releaseLock,
 } from './db';
@@ -25,6 +26,12 @@ import { downloadTranscript, inspectMeetingRecordings, listTranscriptCandidates,
 
 const DISCOVERY_LOCK_ID = 'zoom-transcript-sync-discovery';
 const LOCK_TTL_SECONDS = 10 * 60;
+
+class StaleTerminalFailureError extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(`Ingestion ownership lost before recording terminal failure: ${message}`, options);
+  }
+}
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
@@ -167,7 +174,11 @@ export default {
           continue;
         }
 
-        if (parseDefinitiveNotionValidationError(error) || message.attempts >= 3) {
+        if (error instanceof StaleTerminalFailureError || parseDefinitiveNotionValidationError(error)) {
+          // Definitive 400 ledger status and run counters were recorded atomically
+          // under lease ownership (or skipped when ownership was already lost).
+          message.ack();
+        } else if (message.attempts >= 3) {
           await markLedgerFailed(env.DB, message.body.dedupKey, errorMessage);
           if (message.body.runId) {
             await incrementRunCounter(env.DB, message.body.runId, 'failed_count');
@@ -340,7 +351,8 @@ async function processTranscriptMessage(env: Env, payload: TranscriptQueueMessag
     return 'processed';
   } catch (error) {
     if (!(error instanceof InlineContinuation)) {
-      const isTerminal = terminal || Boolean(parseDefinitiveNotionValidationError(error));
+      const definitive400 = Boolean(parseDefinitiveNotionValidationError(error));
+      const isTerminal = terminal || definitive400;
       await lease.invalidateReady();
       try {
         if (gatePage) await invalidateNotionReadiness(env, gatePage, lease);
@@ -349,6 +361,16 @@ async function processTranscriptMessage(env: Env, payload: TranscriptQueueMessag
       } catch (projectionError) {
         // The queue/ledger retains the original failure independently of Notion.
         console.error('Transcript failure status could not be verified; inspect ledger and pending gate intent', projectionError);
+      }
+      if (definitive400) {
+        const errorMessage = error instanceof Error ? error.message : String(error);
+        const recorded = await markLedgerFailedIfOwned(env.DB, payload.dedupKey, errorMessage, lease.projectionFence());
+        if (!recorded) {
+          throw new StaleTerminalFailureError(errorMessage, { cause: error });
+        }
+        if (payload.runId) {
+          await incrementRunCounter(env.DB, payload.runId, 'failed_count');
+        }
       }
     }
     throw error;

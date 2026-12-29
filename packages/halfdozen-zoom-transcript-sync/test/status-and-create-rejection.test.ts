@@ -517,3 +517,64 @@ test('definitive 400 during managed body append on attempt 1 projects Needs Atte
     f.close();
   }
 });
+
+test('stale delivery receiving definitive 400 after successor completes cannot overwrite synced ledger entry', async () => {
+  const f = await setupScenario('stale-400-ledger-race');
+  try {
+    let firstQueryPaused = true;
+    let releaseFirstQuery!: () => void;
+    const firstQueryReady = new Promise<void>(resolve => { releaseFirstQuery = resolve; });
+    let firstQueryEntered!: () => void;
+    const waitFirstQuery = new Promise<void>(resolve => { firstQueryEntered = resolve; });
+
+    f.setFetch(async (input, init) => {
+      const req = new Request(input, init);
+      if (firstQueryPaused && req.method === 'POST' && new URL(req.url).pathname.endsWith('/query')) {
+        firstQueryPaused = false;
+        firstQueryEntered();
+        await firstQueryReady;
+        return Response.json(
+          { object: 'error', status: 400, code: 'validation_error', message: 'stale query validation error', request_id: 'req-stale-400' },
+          { status: 400 },
+        );
+      }
+      return f.provider.handle(req);
+    });
+
+    let staleAcked = 0;
+    let staleRetried = 0;
+    const staleDelivery = worker.queue(
+      {
+        messages: [{
+          id: 'msg-stale',
+          timestamp: new Date(),
+          attempts: 1,
+          body: f.payload,
+          ack() { staleAcked++; },
+          retry() { staleRetried++; },
+        }],
+      } as any,
+      f.env,
+    );
+
+    await waitFirstQuery;
+    // Expire the stale delivery's lease and let a successor complete the sync cleanly.
+    f.sql.prepare("UPDATE transcript_ingestion SET expires_at = '2000-01-01T00:00:00.000Z'").run();
+    await f.deliver();
+    const afterSuccessor = await getLedgerByDedupKey(f.db, f.c.dedupKey);
+    assert.equal(afterSuccessor?.status, 'synced');
+    assert.equal(afterSuccessor?.last_error, null);
+
+    // Now unblock the stale delivery so it receives the definitive 400.
+    releaseFirstQuery();
+    await staleDelivery;
+
+    assert.equal(staleAcked, 1);
+    assert.equal(staleRetried, 0);
+    const finalLedger = await getLedgerByDedupKey(f.db, f.c.dedupKey);
+    assert.equal(finalLedger?.status, 'synced', 'Stale delivery must not overwrite successor synced ledger status');
+    assert.equal(finalLedger?.last_error, null, 'Stale delivery must not overwrite successor null last_error');
+  } finally {
+    f.close();
+  }
+});
