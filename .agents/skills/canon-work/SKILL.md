@@ -5,7 +5,7 @@ description: Carry CREATE SOMETHING repository implementation and review through
 
 Take the next useful step. For a repository task, state the intended result and relevant boundary briefly, then proceed without asking the operator to choose a process or model. Self-contained questions and trivial edits do not need a workflow ceremony.
 
-Use cs-context only when history changes the decision; cs-build owns implementation and regression checks, cs-design owns substantial visual work, and cs-release owns authorized promotion. Read the installed specialist before relying on it. If unavailable, report that gap and follow the explicit task scope; do not install or replace global skills.
+Use cs-context only when history changes the decision; cs-build owns implementation and regression checks, cs-design owns substantial visual work, and cs-release owns authorized promotion. Use cs-retro for requested retrospectives. In this repository, read `.agents/skills/<name>/SKILL.md` before relying on a specialist. Prefer that checkout over a same-name global copy unless the user specifies another source. If unavailable, report that gap and follow the explicit task scope; do not install or replace global skills.
 
 For read-only orientation, run `node .agents/skills/canon-work/scripts/workspace-check.mjs [directory] [--json]` from the adopted project root. If unavailable, inspect the same facts directly; trivial work does not depend on this helper. Local refs may be stale and script names do not certify validation.
 

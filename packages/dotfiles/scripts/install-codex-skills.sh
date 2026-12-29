@@ -4,6 +4,16 @@
 
 set -euo pipefail
 
+MODE=install
+if [[ $# -gt 0 ]]; then
+    if [[ $# -eq 1 && "$1" == "--check" ]]; then
+        MODE=check
+    else
+        echo "Usage: $0 [--check]" >&2
+        exit 2
+    fi
+fi
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DOTFILES_DIR="$(dirname "$SCRIPT_DIR")"
 SOURCE_DIR="$DOTFILES_DIR/codex/skills"
@@ -12,10 +22,10 @@ TARGET_DIR="$TARGET_ROOT/skills"
 
 # Node is already required by the pnpm entrypoint. Its exclusive symlink syscall
 # never follows an existing destination directory (unlike portable `ln -s`).
-node - "$SOURCE_DIR" "$TARGET_DIR" <<'NODE'
+node - "$SOURCE_DIR" "$TARGET_DIR" "$MODE" <<'NODE'
 const fs = require('node:fs');
 const path = require('node:path');
-const [sourceDir, targetDir] = process.argv.slice(2);
+const [sourceDir, targetDir, mode] = process.argv.slice(2);
 
 function isCorrectLink(target, source) {
     try {
@@ -37,10 +47,31 @@ function exists(target) {
     }
 }
 
-console.log('Installing Codex skills...');
+console.log(mode === 'check' ? 'Checking Codex skills...' : 'Installing Codex skills...');
 const skills = fs.readdirSync(sourceDir).filter((name) =>
     !name.startsWith('.') && fs.statSync(path.join(sourceDir, name)).isDirectory()
-).map((name) => ({ name, source: path.join(sourceDir, name), target: path.join(targetDir, name) }));
+).sort().map((name) => ({ name, source: path.join(sourceDir, name), target: path.join(targetDir, name) }));
+
+if (mode === 'check') {
+    let drift = false;
+    for (const { name, source, target } of skills) {
+        let status;
+        if (!exists(target)) status = 'missing';
+        else if (isCorrectLink(target, source)) status = 'linked';
+        else if (fs.lstatSync(target).isSymbolicLink()) {
+            try {
+                fs.realpathSync(target);
+                status = 'conflict';
+            } catch (error) {
+                if (error.code !== 'ENOENT') throw error;
+                status = 'dangling';
+            }
+        } else status = 'conflict';
+        console.log(`  ${status} ${name} → ${target} (requested source: ${source})`);
+        if (status !== 'linked') drift = true;
+    }
+    process.exit(drift ? 1 : 0);
+}
 
 // Check the complete source set before creating any skill links. Preserve every
 // collision, including alternate and dangling symlinks, for operator resolution.

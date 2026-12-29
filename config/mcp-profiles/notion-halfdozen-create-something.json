@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "notion-halfdozen-create-something": {
+      "type": "http",
+      "url": "https://createsomething-notion.mcp.workway.co/mcp"
+    }
+  }
+}

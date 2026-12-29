@@ -561,8 +561,8 @@ function installerSkills() {
     )
     .map((name) => ({ name }));
 }
-function runInstaller(codexHome) {
-  return spawnSync('bash', [installer], {
+function runInstaller(codexHome, args = []) {
+  return spawnSync('bash', [installer, ...args], {
     encoding: 'utf8',
     env: { ...process.env, CODEX_HOME: codexHome }
   });
@@ -706,4 +706,72 @@ test('Webflow stale checklist replay preserves exact guards and a human executio
     'mark only work the reviewer actually completed'
   ])
     assert(body.includes(clause), `guardrail guidance missing: ${clause}`);
+});
+
+test('installer check reports every skill without creating a missing home', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'codex-check-missing-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const home = path.join(root, 'absent');
+  const result = runInstaller(home, ['--check']);
+  assert.equal(result.status, 1);
+  assert.equal(existsSync(home), false, 'check created its target home');
+  for (const { name } of installerSkills()) {
+    assert(result.stdout.includes(`missing ${name} →`), result.stdout);
+  }
+});
+
+test('installer check distinguishes linked, missing, dangling and conflict without writes', (t) => {
+  const home = mkdtempSync(path.join(tmpdir(), 'codex-check-drift-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const actual = installerSkills();
+  assert(actual.length >= 5);
+  const targetDir = path.join(home, 'skills');
+  mkdirSync(targetDir);
+  symlinkSync(path.join(installerSource, actual[0].name), path.join(targetDir, actual[0].name));
+  symlinkSync(path.join(home, 'absent'), path.join(targetDir, actual[1].name));
+  writeFileSync(path.join(targetDir, actual[2].name), 'preserve file');
+  mkdirSync(path.join(targetDir, actual[3].name));
+  const other = path.join(home, 'other');
+  mkdirSync(other);
+  symlinkSync(other, path.join(targetDir, actual[4].name));
+  const before = readdirSync(targetDir).map((name) => [
+    name,
+    lstatSync(path.join(targetDir, name)).ino
+  ]);
+  const result = runInstaller(home, ['--check']);
+  assert.equal(result.status, 1);
+  const statuses = ['linked', 'dangling', 'conflict', 'conflict', 'conflict'];
+  for (const [index, { name }] of actual.entries()) {
+    assert(result.stdout.includes(`${statuses[index] ?? 'missing'} ${name} →`), result.stdout);
+  }
+  assert.deepEqual(
+    readdirSync(targetDir).map((name) => [name, lstatSync(path.join(targetDir, name)).ino]),
+    before
+  );
+  assert.equal(readFileSync(path.join(targetDir, actual[2].name), 'utf8'), 'preserve file');
+  assert.equal(readlinkSync(path.join(targetDir, actual[1].name)), path.join(home, 'absent'));
+  assert.equal(readlinkSync(path.join(targetDir, actual[4].name)), other);
+});
+
+test('installer check accepts clean links and rejects unknown options without writes', (t) => {
+  const home = mkdtempSync(path.join(tmpdir(), 'codex-check-clean-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  assert.equal(runInstaller(home).status, 0);
+  const before = installerSkills().map(
+    ({ name }) => lstatSync(path.join(home, 'skills', name)).ino
+  );
+  const checked = runInstaller(home, ['--check']);
+  assert.equal(checked.status, 0, checked.stderr);
+  for (const { name } of installerSkills()) assert(checked.stdout.includes(`linked ${name} →`));
+  assert.deepEqual(
+    installerSkills().map(({ name }) => lstatSync(path.join(home, 'skills', name)).ino),
+    before
+  );
+  const absent = path.join(home, 'new-home');
+  for (const args of [['--unknown'], ['--check', '--unknown'], ['--check', '--check']]) {
+    const rejected = runInstaller(absent, args);
+    assert.notEqual(rejected.status, 0);
+    assert.match(rejected.stderr, /Usage:/);
+    assert.equal(existsSync(absent), false);
+  }
 });

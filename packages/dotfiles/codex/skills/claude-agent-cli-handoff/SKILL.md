@@ -38,7 +38,10 @@ claude --print --output-format json --name "<short task name>" "<handoff prompt>
 ```
 
 Use `--mcp-config <path-or-json>` only when the relevant Claude MCP server is not
-already configured in Claude's project or user settings.
+already configured in Claude's project or user settings. In the CREATE SOMETHING
+monorepo, check `config/mcp-profiles/README.md` for optional integrations.
+Pass just the required profile from the repository root after verifying its
+prerequisites and account scope. Keep credentials out of the handoff prompt.
 
 Use background mode for long-running work:
 

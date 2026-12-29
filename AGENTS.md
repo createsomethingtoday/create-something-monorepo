@@ -36,25 +36,12 @@ Context is descriptive evidence, not action permission. See
 
 For Paperclip work, use `.agents/skills/paperclip-instance-operations/SKILL.md` and `docs/guides/PAPERCLIP_INSTANCE_OPERATING_MODEL.md`. The `create-something` instance is the monorepo home; the client-agent pilot is separate. Paperclip issue numbers overlap across instances, so include the instance or URL in handoffs.
 
-This repository uses **Linear** for agent-native coordination.
+## Coordination
 
-Important: Linear is now the source of truth for tracked work, ownership, status, and evidence. The previous local and remote Loom queues were migrated into Linear under the `Loom to Linear Coordination Migration` project. Preserve original `lm-*` IDs in Linear issue descriptions for traceability only; do not create new Loom work.
-
-Core Linear commands:
-
-```bash
-pnpm bootstrap:worktree
-pnpm linear:ready
-pnpm linear:list -- --status open --label code-quality
-pnpm linear:create -- --title "..." --description "..." --label code-quality
-pnpm linear:claim -- --issue CRE-123
-pnpm agent:claim-worktree -- --issue CRE-123
-pnpm linear:done -- --issue CRE-123 --evidence "..."
-```
-
-The Linear wrapper expects `LINEAR_API_KEY` in the environment. Keep the key in Infisical or another secret manager, not in repo files.
-
-Do not use `lm`, local `.loom`, or `pnpm loom:*` for new coordination. If legacy Loom evidence is needed, read it as historical migration context and mirror the finding into the relevant Linear issue.
+Use Linear for tracked work, ownership, status and evidence. Preserve legacy
+`lm-*` IDs in Linear descriptions for traceability. Never use `lm`, local `.loom` or `pnpm loom:*` for new work.
+Keep `LINEAR_API_KEY` in Infisical or another secret manager, outside the repo.
+See the commands under Default repo workflow.
 
 ## What this repo is
 
@@ -64,7 +51,7 @@ CREATE SOMETHING builds the connectivity and control layer between tools and AI.
 - **Framework**: all work maps to **Database / Automation / Judgment**
 - **Operating rule**: policy is an artifact, not just a prompt
 
-Read these first:
+For strategy and architecture, start with:
 
 - `docs/README.md` — documentation map
 - `docs/MCP_FIRST_THESIS.md` — strategic thesis and packaging
@@ -202,17 +189,11 @@ For third-party libraries, prefer **Context7** instead of memory:
 - fetch version-specific docs/examples
 - do not guess unstable APIs
 
-Common library IDs used here:
-
-- SvelteKit: `/sveltejs/kit`
-- Cloudflare Workers SDK: `/cloudflare/workers-sdk`
-- Cloudflare Docs: `/cloudflare/cloudflare-docs`
-- Hono: `/honojs/hono`
-- Vitest: `/vitest-dev/vitest`
-- TypeScript: `/microsoft/typescript`
-- Zod: `/colinhacks/zod`
-
 ## Tool preference
+
+For Webflow, Half Dozen, Morgan or Postman MCP access, select only the
+[project profile](config/mcp-profiles/README.md) needed for the task.
+Verify the account and target before acting. A profile grants no permission.
 
 - **Code verification**: `ground analyze`, `ground find-duplicates`
 - **Task coordination**: `pnpm linear:*`
@@ -231,8 +212,6 @@ commands and their findings, Linear/Git receipts, raw diffs, exact errors,
 source reads, review evidence, and all pipelines/redirections unfiltered. Use
 the native command in those cases; `rtk proxy <command>` is permitted only when
 tracking an otherwise byte-for-byte native command is useful.
-
-Linear replaces Loom in this repository. Use Linear for shared and repo-local task state.
 
 ## Atlas Studio and Pi
 

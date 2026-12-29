@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "half-dozen-youtube-sync": {
+      "type": "http",
+      "url": "https://youtube.mcp.workway.co/mcp"
+    }
+  }
+}

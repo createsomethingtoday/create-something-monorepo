@@ -15,32 +15,6 @@
     "linear": {
       "type": "http",
       "url": "https://mcp.linear.app/mcp"
-    },
-    "webflow": {
-      "command": "node",
-      "args": ["./packages/webflow-mcp/dist/index.js"]
-    },
-    "half-dozen-youtube-sync": {
-      "type": "http",
-      "url": "https://youtube.mcp.workway.co/mcp"
-    },
-    "notion-halfdozen-create-something": {
-      "type": "http",
-      "url": "https://createsomething-notion.mcp.workway.co/mcp"
-    },
-    "morgan-c3-management": {
-      "type": "http",
-      "url": "https://morgan-young-c3-management.mcp.createsomething.agency/mcp",
-      "headers": {
-        "Authorization": "Bearer ${CS_HUB_MORGAN_YOUNG_C3_MANAGEMENT_API_TOKEN}"
-      }
-    },
-    "postman": {
-      "type": "http",
-      "url": "https://mcp.postman.com/minimal",
-      "headers": {
-        "Authorization": "Bearer ${POSTMAN_API_KEY}"
-      }
     }
   }
 }
