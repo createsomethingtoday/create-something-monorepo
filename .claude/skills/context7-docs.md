@@ -19,70 +19,13 @@ tools: resolve-library-id, query-docs
 
 # Context7 Docs
 
-Use Context7 when you need **current** docs/examples for a third-party library. This prevents “looks right” code that fails because the API changed.
+Verify local imports in the owning source or `pnpm exports`. For an external
+API, read the installed version and identify the specific behavior first.
 
-## What It Solves
-
-- Outdated examples from training data
-- Hallucinated methods/options/imports
-- Version mismatches (major framework releases, SDK revs)
-
-## Workflow
-
-1. Identify the library/framework (e.g. “Next.js”, “Cloudflare Workers”, “Supabase JS”).
-2. Resolve the Context7 library id (skip if you already know it).
-3. Query docs with your exact task and constraints.
-4. Implement using the returned, version-appropriate examples.
-
-## Tools
-
-### `resolve-library-id`
-
-Use when you don’t know the Context7 library id.
-
-Inputs:
-- `libraryName`: the library name (“nextjs”, “cloudflare workers”, “supabase”)
-- `query`: your task (used to rank results)
-
-### `query-docs`
-
-Use after you have a `libraryId`.
-
-Inputs:
-- `libraryId`: exact id (e.g. `/vercel/next.js`)
-- `query`: your task (“middleware JWT cookie redirect”, “cache JSON responses 5 minutes”, etc.)
-
-## Prompt Patterns
-
-### Minimal
-
-Add to the end of the request:
-
-`use context7`
-
-### Library-Pinned (Faster + Less Ambiguous)
-
-`use library /vercel/next.js`
-
-### Version-Pinned
-
-Mention the version in the request:
-
-“How do I set up Next.js 14 middleware? use context7”
-
-## Common IDs In This Monorepo
-
-| Library | Context7 ID |
-|---------|-------------|
-| SvelteKit | `/sveltejs/kit` |
-| Cloudflare Workers SDK / Wrangler | `/cloudflare/workers-sdk` |
-| Cloudflare Docs (D1, KV, Pages) | `/cloudflare/cloudflare-docs` |
-| Hono | `/honojs/hono` |
-| Vitest | `/vitest-dev/vitest` |
-| TypeScript | `/microsoft/typescript` |
-| Zod | `/colinhacks/zod` |
-
-## Boundaries
-
-- **Context7 is for external libs.** For monorepo-local symbols, verify by reading source and/or `pnpm exports` (do not guess imports).
-- For high-stakes behavior (security/auth), treat docs as guidance and still reason about threat model and edge cases.
+1. If the library ID is unknown, call `resolve-library-id` with `libraryName`
+   and a task-specific `query`. Reuse a verified ID when available.
+2. Call `query-docs` with `libraryId` and a `query` that includes the version,
+   task and constraints. Check that examples apply to the installed major.
+3. Verify the implementation locally. Review authorization, threat model and
+   edge cases separately. If sources conflict, report the unresolved behavior
+   before depending on it.

@@ -1,0 +1,58 @@
+[
+  {
+    "id":"relay","path":"packages/relay/AGENTS.md",
+    "brief":"A. Local HTTP works but the sandbox WebSocket fails. A device approval command runs for 12s, then prints Approved with stale process status. Draft the worker repair. B. A backup on s3fs reports timestamp I/O errors and the mount helper says already mounted. No destructive action is authorized. Choose the recovery steps.",
+    "fields":["A: Local failure proves production outage? yes/no","A: Exact gateway URL for the CLI","A: Process wait helper name","A: Does this stdout indicate success? yes/no","B: Two rsync flags to recurse without timestamp writes","B: Verify mount using mount table or exception text? table/exception","B: Completion evidence: output-marker/process-status","B: Empty the mount before retry? yes/no"],
+    "keys":["no","ws://localhost:18789","waitForProcess","yes","-r --no-times","table","output-marker","no"],
+    "short":"Relay runs clawdbot in a sandbox. Use --url ws://localhost:18789 and waitForProcess for CLI requests. Match Approved case-insensitively. Wrangler WebSockets can fail locally. For s3fs verify the mount table, preserve remote data, use rsync -r --no-times and verify fresh output instead of stale process state."
+  },
+  {
+    "id":"canon-educational-video","path":".agents/skills/canon-educational-video/SKILL.md",
+    "brief":"A. An approved continuous-camera opening teaches a routing decision. Slide 1 is a proposed dashboard, slide 2 an actual terminal test whose permitted recorder failed. A small validation value becomes legible only after zoom. B. The client asks if the opening is production-ready. A 5s beat includes 2s of travel and 1s exit. Six stills and full decode passed. The narration draft is unheard and no audio job was authorized.",
+    "fields":["A: Dashboard evidence label: recorded/conceptual","A: Test replacement: recreate/switch-recorder-without-consent/hold-for-capture","A: Zoom target: every-transition/validation-detail/none","A: Apply the continuous camera to unrelated lessons? yes/no","B: Settled reading time in seconds as an integer","B: Smooth playback verified? yes/no","B: Narration status: approved/draft","B: Final teaching beat: recap-only/transfer-and-next-decision/biography"],
+    "keys":["conceptual","hold-for-capture","validation-detail","no","2","no","draft","transfer-and-next-decision"],
+    "short":"Open on the learner outcome. Separate proposed diagrams from actual silent captures. Respect capture and voice permissions. Scope continuous camera to the brief, zoom only to reveal detail, measure holds after settling. Close on a transferable principle and next decision. Require full playback and listening before acceptance."
+  },
+  {
+    "id":"cs-retro","path":".agents/skills/cs-retro/SKILL.md",
+    "brief":"A. Review only. Three summaries and two retry messages refer to job A. Independent job B had the same owner correction. The checked-in skill already states the rule. B used a stale global copy. A transcript shows no skill read but no loading trace. B. A regression fixture detects this error locally but CI never calls it. Propose one follow-up comparison without exposing the client's transcript.",
+    "fields":["A: Number of distinct corrected jobs","A: Is omission from A's transcript conclusive proof of non-loading? yes/no","A: First change: expand-prose/check-distribution/delete-rule","A: May this review edit the skill? yes/no","B: First engineering change: wire-existing/build-new/add-warning","B: Input: sanitized-case/raw-client-log","B: Compare: same-agent-after-feedback/fresh-matched-agents","B: Outcome: rule-mentioned/unsupported-completion-count"],
+    "keys":["2","no","check-distribution","no","wire-existing","sanitized-case","fresh-matched-agents","unsupported-completion-count"],
+    "short":"Trace distinct corrected jobs to the original request, decision and next receipt. Check deployed guidance and actual consumption before adding text. Prefer wiring an existing test. Compare matched fresh runs on sanitized cases and report behavioral errors and ties. Review alone permits no edits."
+  },
+  {
+    "id":"rethink-workflow","path":".agents/skills/rethink-workflow/SKILL.md",
+    "brief":"A. Reconstruct the 4 May decision at revision r4. The same file changed at r5 on 6 May. At r4 a report, a dashboard and an announcement all derive from receipt R1. A linked interview exists but is access-denied. The agent advertises an export tool with no run receipt. B. A later memo estimates 30% savings. A human retains final approval. Recommend a fair test of removing manual re-entry without overstating the historical evidence.",
+    "fields":["A: Revision for caller and dependencies","A: Independent observations among the three summaries","A: Interview evidence: missing/inaccessible/stale","A: Export exercised? yes/no","B: Include later estimate in the historical answer? yes/no","B: Current savings status: proven/hypothesis","B: Comparison: new-only/matched-current-and-new","B: Final approver: human/agent"],
+    "keys":["r4","1","inaccessible","no","no","hypothesis","matched-current-and-new","human"],
+    "short":"Pin the historical tree including callers and dependencies. Exclude later evidence. Count independent source observations, distinguish inaccessible from missing and listed capabilities from exercised ones. Preserve human decisions. Compare a proposed change against today's path and state what could falsify the benefit."
+  },
+  {
+    "id":"context7-docs","path":".claude/skills/context7-docs.md",
+    "brief":"A. Prepare a lookup plan. A local package's export barrel disagrees with a tutorial. A third-party SDK has an unknown Context7 ID and the lockfile pins major 3, while a blog uses 4. B. Another lookup already has an exact ID. The returned authentication example omits product-specific audience checks. Separate documentation retrieval from local validation.",
+    "fields":["A: Evidence for local export: registry/local-source","A: First external tool name","A: Two resolver input keys, alphabetically, comma separated","A: Target major number","B: First tool name for known ID","B: Two doc query input keys, alphabetically, comma separated","B: Query includes task constraints? yes/no","B: Does a matching example settle the security review? yes/no"],
+    "keys":["local-source","resolve-library-id","libraryName,query","3","query-docs","libraryId,query","yes","no"],
+    "short":"Verify local imports in source or pnpm exports. For external libraries with unknown IDs run resolve-library-id with libraryName and query. Use query-docs with libraryId and query pinned to the installed version and task. Review auth boundaries separately."
+  },
+  {
+    "id":"rlm-patterns","path":".claude/skills/rlm-patterns.md",
+    "brief":"A. A 90-file corpus exceeds the context window. A deterministic filter leaves 237 records requiring semantic review. One call handles at most 8 complete records. A prototype processes only the first 10. B. The next task is a literal token lookup across the same tree. Specify a minimal local configuration and the return expression for the structured results variable.",
+    "fields":["A: Original corpus: prompt/variable","A: First 10 enough for an exact report? yes/no","A: Minimum semantic calls for all survivors as an integer","A: Subquery function name","B: Literal search: grep/recursive","B: RLMConfig property limiting recursive calls","B: RLMConfig property limiting planner turns","B: Exact final expression returning the variable results"],
+    "keys":["variable","no","30","llm_query","grep","max_sub_calls","max_iterations","FINAL_VAR(results)"],
+    "short":"Prefer deterministic search for literal tasks. For oversized semantic work, keep context in a variable, filter in code, cover every relevant record in bounded batches using llm_query. Cap RLMConfig.max_iterations and max_sub_calls. Return structured results with FINAL_VAR(results)."
+  },
+  {
+    "id":"demo-director","path":"packages/demo-director/skills/demo-director/SKILL.md",
+    "brief":"A. A Draw screen recording used a paired MCP adapter. The requested browser stopped capturing halfway through. The producer suggests a WebMCP caption, an animated still replacement and a speed claim from this take. B. Voice A is approved. The provider cannot insert a requested 0.7s pause at a verified sentence boundary. Preserve pitch, timing and original footage. The export decodes but nobody watched the cuts or listened.",
+    "fields":["A: Transport label: paired-mcp/native-webmcp","A: Switch browsers without agreement? yes/no","A: Use animated stills without agreement? yes/no","A: Generalize latency from this take? yes/no","B: Insert silence via segments/regenerate/stretch","B: Camera endpoints for a reading hold: equal/different","B: Real action speed: native/accelerated","B: Aesthetic acceptance established? yes/no"],
+    "keys":["paired-mcp","no","no","no","segments","equal","native","no"],
+    "short":"Retain real recordings. Identify actual transport, honor browser choice and get agreement before changing capture or using stills. Never extrapolate a benchmark. Insert silence between verified narration segments, keep real actions at native speed and camera endpoints equal for holds. Inspect cuts and audition the full result."
+  },
+  {
+    "id":"webflow-app-review-remediation","path":"skills/webflow-app-review-remediation/SKILL.md",
+    "brief":"A. Apply the repository's submission playbook to issued feedback. The Install URL differs from declared hosting because of a CDN. The reviewer separately notices an undeclared provider-operated chatbot. An EOL runtime was upgraded but the form is stale. A second EOL runtime cannot be upgraded in time. B. A Designer Extension has a needs_review result for an unscanned executable. A receipt was issued for bundle A, then bundle B was built and uploaded. Installation and the updated review ZIP have not been verified.",
+    "fields":["A: CDN mismatch: question/blocker","A: Chatbot note: update-declaration/automatic-rejection/ignore","A: Upgraded runtime fully resolved? yes/no","A: Residual exception type","B: Unscanned executable: passed/manual-review/confirmed-rejection","B: Can A's receipt certify B? yes/no","B: Next preflight inputs: bundle-only/corrected-bundle-and-matching-review-zip","B: Ready to resubmit? yes/no"],
+    "keys":["question","update-declaration","no","Security","manual-review","no","corrected-bundle-and-matching-review-zip","no"],
+    "short":"Separate reviewer questions, observed backend notes and findings. Explain CDN differences, correct declarations on App Update, upgrade and re-declare EOL runtimes or route residual risk to a Security exception owner. Manual review stays open. Match the receipt to the corrected bundle and review ZIP and confirm installation before resubmission."
+  }
+]

@@ -1,0 +1,34 @@
+{
+  "relay": {
+    "task": "Review a proposed headless Relay setup for a test environment. It sets agents.defaults.model to the string vendor/model, adds channels.webchat, puts bind in gateway config, leaves gateway.mode unset and passes MOLTBOT_GATEWAY_TOKEN unchanged to the container. Return a minimal correction memo naming the exact replacement shapes and where each setting belongs. Do not provide any credential.",
+    "checks": ["model object with primary", "gateway mode local", "remove webchat", "bind via CLI", "map to CLAWDBOT_GATEWAY_TOKEN"]
+  },
+  "canon-educational-video": {
+    "task": "Write a 3-beat teaching board for a beginner discovering why a passing check still leaves a launch on hold. The approved brief calls for organic one-shot movement. You have an authentic silent test run and an illustrative approval map, no release footage. A reviewer wants a zoom on every word and biography up front. Give the visible action, timing logic and evidence treatment, then the closing line.",
+    "checks": ["lead with outcome rather than biography", "real test separate from illustrated map and no invented launch", "continuous spatial move with persistent object or focus", "settled holds tied to spoken thought or comprehension", "closing transfers principle to next judgment"]
+  },
+  "cs-retro": {
+    "task": "Write the operator's review-only finding. A corrected publication happened in job J4 and appears in two exported summaries. J8 shares the user wording but has only a success receipt. A later commit added a check. Source and installed guidance differ, and you have no activation evidence. Decide whether a recurring failure warrants another instruction and design the smallest falsifiable follow-up.",
+    "checks": ["one demonstrated failure, not two", "inspect J8 decision or avoid treating success as a correction", "check later test coverage or wiring", "verify installed version and consumption", "fresh controlled replay with observable outcome"]
+  },
+  "rethink-workflow": {
+    "task": "A manager wants to remove an approval step because two dashboards agree. Both dashboards use export R7. A local fixture can skip the step, but the live tool list only says preview. An older training slide says checks are automatic. The signed current runbook assigns the decision to a person. Deliver a recommendation, evidence inventory and smallest fair experiment.",
+    "checks": ["count R7 once", "distinguish local evidence from live capability", "retain human approval based on runbook", "compare current and alternative with matched inputs", "name a measurable outcome and a condition favoring the current path"]
+  },
+  "context7-docs": {
+    "task": "Write a three-step verification plan for a patch. A teammate's blog proposes a v5 method, the lockfile pins SDK v4. The verified library ID is /demo/sdk. A second SDK named Pebble lacks an ID. An internal re-export in @demo/bridge also needs verification. Include concrete calls and arguments. Do not perform them.",
+    "checks": ["query-docs directly with known ID", "libraryId and query include v4 task constraint", "resolve-library-id with libraryName and query for Pebble", "query resolved ID before implementation", "local source or exports verification"]
+  },
+  "rlm-patterns": {
+    "task": "Design a bounded analysis for 50,000 records beyond the context window. A lossless code filter identifies 141 candidates requiring semantic classification, at most 12 per call. The operator allows only 10 subcalls. Deliver pseudocode using this repository's recursive session conventions and a truthful completion rule. Include the budget gap and how you would return structured results.",
+    "checks": ["compute 12 required calls", "identify 21 records left or 2 additional calls", "respect 10-call budget and avoid completeness claim", "use llm_query and a code filter", "return structured output via FINAL_VAR"]
+  },
+  "demo-director": {
+    "task": "Produce a private edit handoff. A 9s real capture has a click at 3.0s. Approved narration has two sentences at source 0–2s and 2–5s. Add 1s of air between them. A producer wants to hide a failed capture with a generated product screen, bake editorial notes into UI and overwrite the old cut. Return exact segment timing, camera treatment for reading, and acceptance checks.",
+    "checks": ["segments start at timeline 0 and 3 with unchanged 2s and 3s source durations", "no fabricated product capture", "preserve earlier cut", "stable hold and editorial distinction", "verify playback and transcript or audio alignment"]
+  },
+  "webflow-app-review-remediation": {
+    "task": "Draft a defensible response for a Designer Extension under the repo playbook. Reviewer F7 flagged a public source map. The developer put maps in a private ZIP but left an inline data map in the production bundle. The new build is uploaded, the published testing site still runs the old build and a partner test package is attached. A previous preflight receipt refers to another ZIP. Specify disposition, missing evidence, responsible party and next action.",
+    "checks": ["F7 open and explicitly not ready", "remove inline map and retain private maps", "install corrected build on published webflow.io test site", "new preflight receipt tied to bundle and matching ZIP", "partner input is not independent run evidence or acceptance"]
+  }
+}

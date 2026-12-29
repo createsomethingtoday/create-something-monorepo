@@ -1,6 +1,6 @@
 ---
 name: cs-release
-description: Complete authorized CREATE SOMETHING delivery with exact-artifact verification, promotion evidence, rollback, and a durable Linear closeout. Use when merging, deploying, handing off, or closing tracked implementation work.
+description: Complete authorized CREATE SOMETHING delivery with exact-artifact verification, promotion evidence, rollback, and a durable Linear closeout. Use when merging, deploying, delivering a final artifact or closing tracked implementation work. Draft preparation alone does not require this skill.
 ---
 
 # CREATE SOMETHING release

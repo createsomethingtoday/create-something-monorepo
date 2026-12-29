@@ -38,6 +38,32 @@ with all entries of each type hidden failed both suites. A green removal
 means the selected checks missed the difference. It gives no assurance about
 model behavior, latency, cost or the usefulness of an occasional workflow.
 
+## Model evidence
+
+The first screen compared 83 distinct instruction texts (including five
+personal sections) with and without their reference in 332 isolated sessions.
+Another 34 sessions tested combinations and four checked candidate repairs.
+On the selected questions, decision scores rose from 73/100 to 100/100 and
+reference scores from 13/232 to 226/232. These are repeated answers, not
+independent tasks. Twelve texts helped decisions, 61 supplied lookup details,
+two supplied obsolete facts and eight tied. The CSS key originally rewarded
+the obsolete import. The figures use the current package as ground truth.
+
+- Replace Zed's Loom instructions with Linear and preserve Ground checks.
+  Update CSS Canon examples to the exported Canon paths.
+- Keep checkout precedence in canon-work. Load cs-build for checkout and
+  regression work, cs-context for relevant history and cs-design for visual
+  verification. The combined tasks lost those specialists' details without
+  them. Draft preparation alone showed no benefit from cs-release. Keep it
+  for promotion and final delivery evidence.
+- Retain instance-specific Paperclip and subscriber routing guidance on
+  demand. Personal settings stay outside this patch.
+
+The [harder comparison](../../evals/harness-ablation/domain/README.md)
+covers all eight ties, including free responses and the proposed rewrites.
+The experiments supply text directly. They cannot show that a client
+discovers a skill, connects to a server or completes a live workflow.
+
 ## Before adoption
 
 - Run `pnpm agent:skills:test`, `node scripts/agent-legibility-check.mjs` and
@@ -50,11 +76,17 @@ model behavior, latency, cost or the usefulness of an occasional workflow.
   depend on implicit discovery must select the relevant profile. Check each
   affected workflow in a fresh client with a read-only identity or list call
   before merging. Leave unrelated clients and plugin manifests alone.
-- Use the [ablation loop](HARNESS_ABLATION_LOOP.md) for model comparisons.
-  Replay a package fix, public design review, retrospective and scoped MCP
-  lookup with identical inputs and tools. Track missed approval boundaries,
-  wrong targets, task completion and corrections. Keep safety controls in
-  production throughout. The offline checks above cannot decide these cases.
+- Use the [ablation loop](HARNESS_ABLATION_LOOP.md) for end-to-end replay
+  in a fresh client. Compare native routing, tool selection and actual
+  artifacts under the same permissions. Keep approval boundaries in force.
 
 Revert the change as a unit to restore the previous defaults and router.
 The installer audit makes no changes to local links.
+
+## Exact edit checks
+
+Eight further sessions replayed the original two questions twice against
+each edited Zed, CSS, canon-work and cs-release file. All 16 answers matched
+the current tracker, Ground checks, Canon paths, checkout precedence,
+pending review, release hold and worktree evidence expectations. This checks
+the named facts only. The separate domain test covers the other two rewrites.

@@ -64,3 +64,68 @@ test('router names the checkout path and all five specialist entries exist', () 
     assert.match(read(`.agents/skills/${name}/SKILL.md`), new RegExp(`^name: ${name}$`, 'm'));
   }
 });
+
+test('Zed coordinates through Linear while retaining Ground verification', () => {
+  const instructions = read('.zed/AGENTS.md');
+  assert.match(instructions, /pnpm linear:ready/);
+  assert.match(instructions, /pnpm linear:claim -- --issue CRE-123/);
+  assert.doesNotMatch(instructions, /\b(?:lm|bd)\s|loom_|\.(?:loom|beads)\//i);
+  assert.match(instructions, /ground find-duplicates/);
+  assert.match(instructions, /ground_count_uses/);
+  assert.match(instructions, /ground_check_connections/);
+  assert.match(instructions, /ground_compare/);
+});
+
+test('CSS Canon examples use current exported package paths', () => {
+  const skill = read('.claude/skills/css-canon/SKILL.md');
+  const canon = JSON.parse(read('packages/canon/package.json'));
+  assert.doesNotMatch(skill, /(?:packages\/components|@create-something\/components)/);
+  assert.match(skill, /packages\/canon\/src\/lib\/styles\/tokens\.css/);
+  const references = [...skill.matchAll(/@create-something\/canon(\/[a-zA-Z0-9./-]+)/g)];
+  const imports = new Set(references.map(([, subpath]) => subpath));
+  for (const expected of ['/styles/tokens.css', '/styles/canon.css', '/styles/vertical-base.css', '/interactive']) {
+    assert(imports.has(expected), expected);
+  }
+  for (const [, subpath] of references) {
+    assert(Object.hasOwn(canon.exports, '.' + subpath), `Canon must export ${subpath}`);
+  }
+  assert.match(skill, /LiquidGlass, LiquidGlassIcon, IntegrationFlow/);
+});
+
+test('draft work skips promotion guidance and keeps specialist sources available', () => {
+  const router = read('.agents/skills/canon-work/SKILL.md');
+  assert.match(router, /skip.*cs-release.*draft/i);
+  for (const name of ['cs-build', 'cs-design', 'cs-release', 'cs-context', 'cs-retro']) {
+    assert(router.includes(name));
+  }
+});
+
+test('bounded RLM guidance distinguishes partial coverage from a complete result', () => {
+  const skill = read('.claude/skills/rlm-patterns.md');
+  for (const term of ['max_sub_calls', 'max_iterations', 'FINAL_VAR', 'llm_query', 'partial']) {
+    assert(skill.includes(term), term);
+  }
+  assert(!skill.includes('relevant[:10]'));
+});
+
+test('domain comparison covers each condition with one bit per criterion', () => {
+  const fixture = (name) => JSON.parse(read(`evals/harness-ablation/domain/${name}.json`));
+  const results = fixture('results');
+  const transfer = fixture('transfer');
+  const cases = fixture('cases');
+  assert.equal(new Set(cases.map(({ id }) => id)).size, 8);
+  for (const { id, fields, keys } of cases) {
+    assert.equal(fields.length, 8);
+    assert.equal(keys.length, fields.length);
+    assert.equal(transfer[id].checks.length, 5);
+    const arms = ['none', 'short', 'full'];
+    if (['context7-docs', 'rlm-patterns'].includes(id)) arms.push('proposed');
+    assert.deepEqual(Object.keys(results[id]).sort(), arms.sort());
+    for (const { raw, transfer: open } of Object.values(results[id])) {
+      assert.equal(raw.length, 3);
+      assert.equal(open.length, 2);
+      for (const bits of raw) assert.match(bits, /^[01]{8}$/);
+      for (const bits of open) assert.match(bits, /^[01]{5}$/);
+    }
+  }
+});
