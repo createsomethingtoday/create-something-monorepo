@@ -1,0 +1,110 @@
+namespace openprose_core
+
+priv fn fixture(name: str, kind: str, body: str) -> Source {
+    Source { path: "pkg/${name}.prose.md", text: "---\nname: ${name}\nkind: ${kind}\n---\n${body}" }
+}
+
+priv fn has(report: Report, code: str) -> bool {
+    for f in report.findings { if f.code == code { return true } }
+    false
+}
+
+test "valid function parses" {
+    let r = validate([fixture("helper", "function", "### Parameters\n- input\n### Returns\n- output\n")])
+    assert r.findings.is_empty()
+    assert r.contracts.len() == 1
+    assert r.contracts[0].name == "helper"
+}
+
+test "missing return hidden in fenced example is rejected" {
+    let r = validate([fixture("helper", "function", "### Parameters\n- input\n```markdown\n### Returns\n- fake\n```\n")])
+    assert has(r, "section_missing")
+}
+
+test "missing frontmatter and malformed scalar fail closed" {
+    assert has(validate([Source { path: "pkg/bad.prose.md", text: "### Parameters\n" }]), "frontmatter_missing")
+    assert has(validate([Source { path: "pkg/bad.prose.md", text: "---\nname: [bad]\nkind: function\n---\n" }]), "frontmatter_invalid")
+}
+
+test "duplicate package identity and unresolved subject rejected" {
+    let a = fixture("helper", "function", "### Parameters\n- x\n### Returns\n- y\n")
+    let b = Source { path: "pkg/other.prose.md", text: a.text.clone() }
+    let c = Source { path: "pkg/tests/missing.prose.md", text: "---\nname: missing\nkind: test\nsubject: absent\n---\n### Fixtures\n- x\n### Expects\n- y\n" }
+    let r = validate([a, b, c])
+    assert has(r, "name_duplicate")
+    assert has(r, "subject_unresolved")
+}
+
+test "quoted scalars and CRLF accepted" {
+    let r = validate([Source { path: "pkg/a.prose.md", text: "---\r\nname: 'a'\r\nkind: \"function\"\r\n---\r\n### Parameters\r\n- x\r\n### Returns\r\n- y\r\n" }])
+    assert r.findings.is_empty()
+}
+
+test "unclosed header duplicate fields and invalid kind rejected" {
+    assert has(validate([Source { path: "p/a.prose.md", text: "---\nname: a\nkind: function\n" }]), "frontmatter_unclosed")
+    assert has(validate([Source { path: "p/a.prose.md", text: "---\nname: a\nname: b\nkind: system\n---\n" }]), "frontmatter_duplicate")
+    assert has(validate([fixture("a", "system", "")]), "kind_invalid")
+}
+
+test "empty duplicate and malformed sections rejected" {
+    assert has(validate([fixture("a", "function", "### Parameters\n### Returns\n- x\n")]), "section_empty")
+    assert has(validate([fixture("a", "function", "### Parameters\n- x\n### Parameters\n- x\n### Returns\n- y\n")]), "section_duplicate")
+    assert has(validate([fixture("a", "function", "###Parameters\n- x\n### Returns\n- y\n")]), "heading_invalid")
+}
+
+test "tilde fences longer fences and indented code cannot forge sections" {
+    for body in ["### Parameters\n- x\n~~~~markdown\n### Returns\n~~~\n~~~~\n", "### Parameters\n- x\n    ### Returns\n", "### Parameters\n- x\n````markdown\n### Returns\n```\n````\n"] {
+        assert has(validate([fixture("a", "function", body)]), "section_missing")
+    }
+    assert has(validate([fixture("a", "function", "### Parameters\n- x\n### Returns\n```prose\nreturn x\n")]), "fence_unclosed")
+}
+
+test "function and gateway constraints" {
+    assert has(validate([fixture("a", "function", "### Parameters\n- x\n### Returns\n- y\n### Maintains\n- z\n")]), "section_forbidden")
+    assert has(validate([fixture("a", "gateway", "### Continuity\nnot external-driven\n### Maintains\n- x\n")]), "continuity_invalid")
+    assert validate([fixture("a", "gateway", "### Continuity\n- external-driven\n### Maintains\n- x\n")]).findings.is_empty()
+}
+
+test "test subjects resolve locally and cannot resolve other packages or tooling kinds" {
+    let helper = fixture("helper", "function", "### Parameters\n- x\n### Returns\n- y\n")
+    let test_source = Source { path: "pkg/tests/t.prose.md", text: "---\nname: t\nkind: test\nsubject: ../helper\n---\n### Fixtures\n- x\n### Expects\n- y\n" }
+    assert validate([helper, test_source]).findings.is_empty()
+    let foreign = Source { path: "other/helper.prose.md", text: "---\nname: helper\nkind: function\n---\n### Parameters\n- x\n### Returns\n- y\n" }
+    let t = Source { path: "pkg/t.prose.md", text: "---\nname: t\nkind: test\nsubject: helper\n---\n### Fixtures\n- x\n### Expects\n- y\n" }
+    assert has(validate([foreign, t]), "subject_unresolved")
+}
+
+test "stable identities and source paths validated" {
+    let text = "---\nname: a\nkind: responsibility\nid: 01M58ERJVEER9A20ZX73C8NMCJ\n---\n### Requires\n- x\n### Maintains\n- y\n"
+    let a = Source { path: "p/a.prose.md", text: text.clone() }
+    let b = Source { path: "q/a.prose.md", text: text.clone() }
+    assert has(validate([a, b]), "id_duplicate")
+    assert has(validate([Source { path: "../a.prose.md", text: text.clone() }]), "path_invalid")
+    assert has(validate([Source { path: "p/a.prose.md", text: text.replace("01M58ERJVEER9A20ZX73C8NMCJ", "01INVALID") }]), "id_invalid")
+}
+
+test "section_lines retains facets and excludes fenced content and fake headings" {
+    let text = "### Maintains\n- real\n#### facet\n- field\n````markdown\n### Requires\n- fake\n```\n````\n### Requires\n- real-input\n"
+    assert section_lines(text, "Maintains") == ["- real", "#### facet", "- field"]
+    assert section_lines(text, "Requires") == ["- real-input"]
+}
+
+test "subject traversal cannot leave then reenter its package" {
+    let helper = fixture("helper", "function", "### Parameters\n- x\n### Returns\n- y\n")
+    let t = Source { path: "pkg/tests/t.prose.md", text: "---\nname: t\nkind: test\nsubject: ../../pkg/helper\n---\n### Fixtures\n- x\n### Expects\n- y\n" }
+    assert has(validate([helper, t]), "subject_unresolved")
+}
+
+test "responsibility and pattern required sections" {
+    assert validate([fixture("a", "responsibility", "### Requires\n- x\n### Maintains\n- y\n")]).findings.is_empty()
+    assert validate([fixture("a", "pattern", "### Slots\n- worker\n### Delegation\n- use worker\n")]).findings.is_empty()
+    assert has(validate([fixture("a", "test", "### Fixtures\n- x\n### Expects\n- y\n")]), "subject_missing")
+}
+
+test "property arbitrary source text is handled without trapping" (seed: u64, mut t: std.Tape) {
+    let _ = seed
+    let text = t.ascii(500)
+    let r = validate([Source { path: "pkg/fuzz.prose.md", text: text.clone() }])
+    assert r.contracts.len() == 1
+    let _ = section_lines(text, "Maintains")
+}

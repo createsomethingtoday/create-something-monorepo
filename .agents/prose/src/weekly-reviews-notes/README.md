@@ -53,8 +53,8 @@ people in the room are reviewers.
 | `tests/*.prose.md` | test | Judgment | n/a |
 
 Wiring: the gateway maintains `run_request`. Collection requires it and
-maintains `week_evidence` (facets `templates`, `apps`, `own_work`,
-`carry_overs`). Drafting requires `week_evidence` and maintains
+maintains four evidence facets, `templates`, `apps`, `own_work` and
+`carry_overs`. Drafting requires these four facets and `run_request`. It maintains
 `draft_blocks`, `board_plan` and `evidence_requests`. Publication requires
 those three (anchors are nested on the `draft_blocks` entries and flattened
 by the publisher) and maintains `publication`; a `refresh` run reuses the
@@ -77,16 +77,16 @@ never runs on the schedule; its doc corrections use `write-doc-blocks` in
 
 ## Running it
 
-In a Claude Code session at the repo root:
+Run `pnpm openprose:check` from the repository root first. For in-session
+tests use a host with the pinned skill, synthetic inputs and no live writes.
 
 ```text
 prose lint .agents/prose/src/weekly-reviews-notes/review-week-collected.prose.md
 prose test .agents/prose/src/weekly-reviews-notes/tests
-prose run .agents/prose/src/weekly-reviews-notes/weekly-notes-tick.prose.md
 ```
 
-A gateway refuses direct `prose run`; use it to compile, then run
-`review-week-collected` with a manual `run_request`. The typical chat kick is
+For authorized work, supply a manual `run_request` directly to
+`review-week-collected`. The gateway cannot run directly. The typical chat kick is
 "Let's complete the notes for this week in <doc link>", which maps to
 `mode: manual`.
 

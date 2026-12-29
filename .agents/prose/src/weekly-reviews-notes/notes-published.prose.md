@@ -22,14 +22,15 @@ this week's board, and the evidence screenshots sit with the items they prove.
 
 - `draft_blocks`: the six blocks from `notes-drafted`; anchors are nested on
   their entries.
-- `board_plan` and `evidence_requests`: the two separate outputs of
-  `notes-drafted`.
+- `board_plan`: the FigJam zones from `notes-drafted`.
+- `evidence_requests`: the screenshot list from `notes-drafted`.
 - `run_request`: doc id, meeting date, mode. `mode` is `manual`, `scheduled`
   or `refresh`; the gateway routes `followup` to `resolve-open-items`, so it
   never reaches this responsibility.
-- for `mode: refresh`: the prior `publication` (its `board_url` and
-  `screenshots`). Without one the run stops and says there is no board to
-  reuse.
+
+For `mode: refresh`, read the prior `publication` from local state for its
+`board_url` and `screenshots`. Without one the run stops and says there is
+no board to reuse.
 
 ### Maintains
 

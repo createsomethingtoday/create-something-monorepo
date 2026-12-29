@@ -18,7 +18,10 @@ about, and links to the thing it describes.
 
 ### Requires
 
-- `week_evidence`: the four facets from `review-week-collected`.
+- `templates`: template queue numbers, rulings and reviewer decisions.
+- `apps`: app queue numbers, exceptions and review decisions.
+- `own_work`: the operator's independently sourced closures.
+- `carry_overs`: each prior discussion item and its current resolution.
 - `run_request`: meeting date and emphasis.
 
 ### Maintains
@@ -27,6 +30,9 @@ about, and links to the thing it describes.
   `A_QUEUE`, `A_DISC` of `{ text, nested, anchors: [{ text, url,
   must_contain? }] }`, matching the doc skeleton: Templates PSAs, Queue review,
   Discussion topics & Questions; Apps PSAs, Queue review, Discussion topics.
+  Each entry is one paragraph. `nested` is a Boolean, true only for an
+  indented paragraph. Keep a nested paragraph as a separate entry in order.
+  Each anchor's text must occur literally within its own paragraph.
 - `board_plan`: for each of the six FigJam zones (Templates Queue, This week,
   Decide; Apps Queue, This week, Decide) the card titles, bullet lines and the
   Decide stickies, derived from the blocks, never written separately.
@@ -48,8 +54,10 @@ read top to bottom. Draft timestamps are immaterial.
 
 **Postconditions**:
 
-- Each PSA block opens with per-reviewer decisions since the last meeting,
-  then rulings and judgment calls, then recurring creator or developer
+- The first bullet of each PSA block names each reviewer with their verified
+  decision counts by outcome since the last meeting. If counts are absent,
+  state that gap and never infer zero. Follow with rulings and judgment
+  calls, then recurring creator or developer
   mistakes, then systems items. With `emphasis: systems` the order of the
   last two swaps; it never drops the reviewer items.
 - The Queue review block has one nested line for the per-reviewer split and

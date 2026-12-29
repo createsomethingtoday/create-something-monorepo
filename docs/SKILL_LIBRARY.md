@@ -16,6 +16,16 @@ Use the host guide to install or invoke the skill you choose.
 
 For a repository UI build, start with shared `cs-design`. It routes design research to `canon-design-review`. For a Claude prose review, `voice-validator` applies the voice guide maintained by `writing-for-humans`.
 
+For reusable multi-agent contracts, use shared
+[`open-prose`](../.agents/skills/open-prose/SKILL.md). Its Codex entry is a small
+shim to the unchanged [Claude vendor pin](../.claude/skills/open-prose/SKILL.md).
+Both routes load the same runtime resources, with `.agents/prose/` as this
+repository's OpenProse root. Start a new host session rooted in the checkout for
+native discovery; an already-running session may retain its original skill list.
+Register `open-prose` once if a host scans both locations. The
+[repository guide](openprose/README.md) distinguishes offline checks from runtime
+execution and keeps Playbook authority and approval gates explicit.
+
 ## Plan, implement and verify a change
 
 | Job | Maintained dotfiles skill | Input and outcome |

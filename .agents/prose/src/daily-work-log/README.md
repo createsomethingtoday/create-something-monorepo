@@ -37,17 +37,19 @@ and nothing reaches Slack without a review render that did not produce it.
 
 ## Running it
 
-In a Claude Code session at the repo root, with `ctx` and `composio` on PATH:
+Run `pnpm openprose:check` from the repository root. In a host with the
+pinned skill, use synthetic data and disconnected writes for tests.
 
 ```text
 prose lint .agents/prose/src/daily-work-log/completed-work-discovered.prose.md
 prose test .agents/prose/src/daily-work-log/tests
-prose run .agents/prose/src/daily-work-log/daily-work-log-tick.prose.md
 ```
 
-A gateway refuses direct `prose run`; use it to compile, then run the
-discovery responsibility with a manual `run_request`. Run artifacts land in
-`.agents/prose/runs/` and are ignored by git.
+For authorized discovery, supply a manual `run_request` to
+`completed-work-discovered` with the required CTX profile. The gateway
+describes the trigger and cannot run directly. Delivery needs separate
+operator approval and the approved Composio binding. Git ignores artifacts
+under `.agents/prose/runs/`.
 
 ## Judging the pilot
 

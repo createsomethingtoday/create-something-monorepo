@@ -1,0 +1,148 @@
+namespace openprose_cli
+
+@derive(std.Json)
+struct Play {
+    name: str,
+    owner: str,
+    source: str,
+    source_sha256: str,
+    entry: str,
+    reviewer: str,
+    receipts: Vec<str>,
+    protected_steps: Vec<str>,
+    database: Vec<str>,
+    judgment: Vec<str>,
+}
+
+@derive(std.Json)
+struct Registry {
+    schema: str,
+    packages: Vec<Play>,
+}
+
+const REGISTRY: str = ".agents/prose/registry.json"
+
+// Only read a named source below the repository, never an absolute path,
+// generated run state, or a path traversing a symlink.
+fn ordinary(root: str, path: str, directory: bool) -> bool needs { std.sys.Fs } {
+    let parts = path.split("/")
+    let at = root.clone()
+    for i in 0..parts.len() {
+        let part = parts[i]
+        if part.is_empty() || part == "." || part == ".." || part.contains("\\") { return false }
+        let entries = std.sys.Fs.list(at) catch { std.sys.IoError { .. } => return false }
+        let found = false
+        for item in entries {
+            if item.name != part { continue }
+            let want_dir = directory || i + 1 < parts.len()
+            found = match item.kind { .Dir => want_dir, .File => !want_dir, _ => false }
+            break
+        }
+        if !found { return false }
+        at = "$at/$part"
+    }
+    true
+}
+
+// The typed decoder accepts extension fields. Reject them here so policy
+// misspellings and unrecognized authority claims cannot go unnoticed.
+fn registry_keys_known(raw: str) -> bool {
+    let value = std.json.Value.parse(raw) catch { std.json.Bad { .. } => return false }
+    let .Object { keys, values } = value else { return false }
+    let allowed: Vec<str> = ["name", "owner", "source", "source_sha256", "entry", "reviewer", "receipts", "protected_steps", "database", "judgment"]
+    for i in 0..keys.len() {
+        if keys[i] == "schema" { continue }
+        if keys[i] != "packages" { return false }
+        let .List { items } = values[i] else { return false }
+        for j in 0..items.len() {
+            let .Object { keys: fields, .. } = items[j] else { return false }
+            for k in 0..fields.len() { if !allowed.contains(fields[k]) { return false } }
+        }
+    }
+    true
+}
+
+fn load_registry(root: str, mut findings: Vec<openprose_core.Finding>) -> Vec<Play> needs { std.sys.Fs } {
+    if !ordinary(root, REGISTRY, false) {
+        issue(mut findings, REGISTRY, "registry_missing", "Missing or unsafe registry path")
+        return []
+    }
+    let raw = std.sys.Fs.read_text("$root/$REGISTRY") catch {
+        std.sys.IoError { .. } => { issue(mut findings, REGISTRY, "registry_read", "Cannot read registry"); return [] }
+        std.Malformed { .. } => { issue(mut findings, REGISTRY, "registry_encoding", "Expected UTF-8"); return [] }
+    }
+    let registry = std.json.decode<Registry>(raw) catch {
+        std.json.Bad { .. } => { issue(mut findings, REGISTRY, "registry_invalid", "Expected a complete OpenProse registry"); return [] }
+    }
+    if !registry_keys_known(raw) {
+        issue(mut findings, REGISTRY, "registry_invalid", "Unexpected field in registry or package policy")
+        return []
+    }
+    if registry.schema != "create-something/openprose.v1" || registry.packages.is_empty() {
+        issue(mut findings, REGISTRY, "registry_schema", "Expected create-something/openprose.v1 with at least one package")
+    }
+    registry.packages
+}
+
+// An offline change detector, never an authentication or approval decision.
+fn checksum(text: str) -> str {
+    let data = std.bytes.of_str(text)
+    let hash = std.crypto.sha256(data.view_of())
+    let digits = "0123456789abcdef"
+    let out = std.bytes.Bytes.with_capacity(64)
+    for b in hash {
+        out.push_byte(digits.byte(b.to_u64() / 16))
+        out.push_byte(digits.byte(b.to_u64() % 16))
+    }
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+
+fn validate_plays(root: str, plays: Vec<Play>, contracts: Vec<openprose_core.Contract>, mut findings: Vec<openprose_core.Finding>) needs { std.sys.Fs } {
+    let seen = Set.new<str>()
+    for play in plays {
+        if !seen.insert(play.name.clone()) {
+            issue(mut findings, REGISTRY, "package_duplicate", "Duplicate package ${play.name}")
+        }
+        if play.owner.trim().is_empty() || play.reviewer.trim().is_empty() || play.receipts.is_empty() || play.protected_steps.is_empty() {
+            issue(mut findings, REGISTRY, "policy_missing", "${play.name} needs an owner, reviewer, protected steps and receipts")
+        }
+        for receipt in play.receipts {
+            if receipt.trim().is_empty() { issue(mut findings, REGISTRY, "receipt_empty", "Empty receipt in ${play.name}") }
+        }
+        let steps = Set.new<str>()
+        let tests: u64 = 0
+        for c in contracts {
+            if c.package != play.name { continue }
+            if c.kind == "test" { tests += 1; continue }
+            if c.kind == "responsibility" || c.kind == "function" { let _ = steps.insert(c.name.clone()) }
+        }
+        if tests == 0 { issue(mut findings, play.name, "coverage_missing", "Add a contract test for this package") }
+        if !steps.contains(play.entry) { issue(mut findings, REGISTRY, "entry_missing", "Missing function or responsibility ${play.name}/${play.entry}") }
+        for group in [play.protected_steps.clone(), play.database.clone(), play.judgment.clone()] {
+            let listed = Set.new<str>()
+            for name in group {
+                if !listed.insert(name.clone()) { issue(mut findings, REGISTRY, "step_duplicate", "Duplicate policy step in group: ${play.name}/$name") }
+                if !steps.contains(name) { issue(mut findings, REGISTRY, "step_missing", "Unknown policy step ${play.name}/$name") }
+            }
+        }
+        for name in play.judgment {
+            if play.database.contains(name) { issue(mut findings, REGISTRY, "tier_ambiguous", "Conflicting tiers for ${play.name}/$name") }
+        }
+        let path = play.source
+        if !(path.starts_with("docs/") || path.starts_with("packages/") || path.starts_with("apps/") || path.starts_with(".agents/prose/src/${play.name}/")) || !ordinary(root, path, false) {
+            issue(mut findings, REGISTRY, "source_missing", "Missing or unsafe operating source for ${play.name}")
+            continue
+        }
+        let raw = std.sys.Fs.read_text("$root/$path") catch {
+            std.sys.IoError { .. } => { issue(mut findings, path, "source_read", "Cannot read operating source"); continue }
+            std.Malformed { .. } => { issue(mut findings, path, "source_encoding", "Expected UTF-8"); continue }
+        }
+        let digest = checksum(raw)
+        if digest != play.source_sha256 || raw.trim().is_empty() {
+            issue(mut findings, path, "source_drift", "Review ${play.name} against its operating source before updating registry.json (observed $digest)")
+        }
+    }
+    for c in contracts {
+        if !seen.contains(c.package) { issue(mut findings, c.path, "package_unregistered", "Register the owning package in $REGISTRY") }
+    }
+}

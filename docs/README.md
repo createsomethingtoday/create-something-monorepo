@@ -6,6 +6,10 @@ Use it as the system of record for strategy, architecture, policy, runbooks, and
 
 Use [How CREATE SOMETHING works](COMPANY_OPERATING_WIKI.md) to route marketing, development, socials, and future casting questions to their owning sources.
 
+For recurring agent workflows, use [OpenProse contracts](openprose/README.md)
+to inspect the workflow, validate its Playbook bindings in Blood and export
+its declared dependencies to Atlas.
+
 ## Start here
 
 Read in this order when you need broad repo context:

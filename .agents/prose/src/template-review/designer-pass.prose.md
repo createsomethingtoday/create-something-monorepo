@@ -21,6 +21,8 @@ version: 0.1.0
 - `result`: `{ components, variables, interactions, selectors, audits,
   screenshots, errors }`. Each panel entry lists what was read and a
   screenshot path. Each finding is labeled `Manual`.
+- If the host has no authorized Designer browser, return `errors` immediately
+  with every panel unchecked. Do not try another tool.
 - if the preview does not load or the panels are not found: `errors` names
   the step, and the caller treats every Designer item as unchecked.
 
@@ -45,6 +47,7 @@ version: 0.1.0
 - `prohibited`: editing the site; publishing; changing settings; using
   Node `fetch()` inside an ego script.
 
-### Skills
+### Interactive host
 
-- ego-browser
+Use the ego-browser skill only on an authorized host that supplies it. The
+restricted runner always takes the unavailable-browser branch above.

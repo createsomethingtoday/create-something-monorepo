@@ -1,0 +1,239 @@
+namespace openprose_core
+
+@derive(std.Eq, std.Show, std.Json)
+pub struct Source { pub path: str, pub text: str }
+@derive(std.Eq, std.Show, std.Json)
+pub struct Contract {
+    pub path: str, pub name: str, pub kind: str, pub subject: str,
+    pub id: str, pub package: str, pub sections: Vec<str>,
+}
+@derive(std.Eq, std.Show, std.Json)
+pub struct Finding { pub path: str, pub code: str, pub message: str }
+@derive(std.Eq, std.Show, std.Json)
+pub struct Report { pub contracts: Vec<Contract>, pub findings: Vec<Finding> }
+
+priv fn finding(mut out: Vec<Finding>, path: str, code: str, message: str) {
+    out.push(Finding { path: path.clone(), code: code.clone(), message: message.clone() })
+}
+
+priv fn slug(value: str) -> bool {
+    if value.is_empty() || value.starts_with("-") || value.ends_with("-") { return false }
+    for b in std.bytes.of_str(value) {
+        if !((b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 45) { return false }
+    }
+    true
+}
+
+priv fn scalar(value: str) -> Option<str> {
+    let v = value.trim()
+    if v.is_empty() { return .None }
+    if v.starts_with("\"") || v.starts_with("'") {
+        let q = v.byte(0)
+        if v.len() < 2 || v.byte(v.len() - 1) != q { return .None }
+        let inner = v[1..(v.len() - 1)].clone()
+        for b in std.bytes.of_str(inner) { if b == q || b == 92 { return .None } }
+        return .Some(inner)
+    }
+    for b in std.bytes.of_str(v) {
+        if b <= 32 || b == 35 || b == 58 || b == 91 || b == 93 || b == 123 || b == 125 || b == 38 || b == 42 || b == 124 || b == 62 { return .None }
+    }
+    .Some(v)
+}
+
+priv fn fence_count(line: str, marker: u8) -> u64 {
+    let n: u64 = 0
+    while n < line.len() && line.byte(n) == marker { n += 1 }
+    n
+}
+
+priv fn parse(source: Source, mut findings: Vec<Finding>) -> Contract {
+    if source.path.starts_with("/") || source.path.contains("\\") || source.path.split("/").contains("..") || !source.path.ends_with(".prose.md") {
+        finding(mut findings, source.path, "path_invalid", "Source path must be a relative .prose.md path without parent traversal")
+    }
+    let parts = source.path.split("/")
+    let package = if parts.len() > 1 { parts[0].clone() } else { "" }
+    let c = Contract { path: source.path.clone(), name: "", kind: "", subject: "", id: "", package: package, sections: [] }
+    let lines = source.text.lines()
+    if lines.is_empty() || lines[0].trim() != "---" {
+        finding(mut findings, source.path, "frontmatter_missing", "Contract must begin with --- frontmatter")
+        return c
+    }
+    let fields: Vec<str> = []
+    let i: u64 = 1
+    let closed = false
+    while i < lines.len() {
+        let line = lines[i].trim()
+        i += 1
+        if line == "---" { closed = true; break }
+        if line.is_empty() || line.starts_with("#") { continue }
+        let colon = (try line.find(":" )).ok()
+        let .Some(at) = colon else {
+            finding(mut findings, source.path, "frontmatter_invalid", "Expected a structural key: scalar")
+            continue
+        }
+        let key = line[0..at].clone()
+        if fields.contains(key) { finding(mut findings, source.path, "frontmatter_duplicate", "Repeated frontmatter field: ${key}") }
+        fields.push(key.clone())
+        let value = scalar(line[(at + 1)..line.len()])
+        let .Some(v) = value else {
+            finding(mut findings, source.path, "frontmatter_invalid", "Expected a nonempty simple scalar for ${key}")
+            continue
+        }
+        match key {
+            "name" => c.name = v.clone(),
+            "kind" => c.kind = v.clone(),
+            "subject" => c.subject = v.clone(),
+            "id" => c.id = v.clone(),
+            "version" => {},
+            _ => finding(mut findings, source.path, "frontmatter_unknown", "Unsupported structural field: ${key}")
+        }
+    }
+    if !closed { finding(mut findings, source.path, "frontmatter_unclosed", "Missing closing ---"); return c }
+    if !slug(c.name) { finding(mut findings, source.path, "name_invalid", "name must be a lowercase kebab-case slug") }
+    if c.kind != "responsibility" && c.kind != "function" && c.kind != "gateway" && c.kind != "pattern" && c.kind != "test" { finding(mut findings, source.path, "kind_invalid", "Unsupported or missing kind") }
+    if c.kind == "test" && c.subject.is_empty() { finding(mut findings, source.path, "subject_missing", "test requires subject") }
+    if c.kind != "test" && !c.subject.is_empty() { finding(mut findings, source.path, "subject_invalid", "Only tests declare subject") }
+    if !c.id.is_empty() {
+        let valid = c.id.len() == 26 && c.id.byte(0) <= 55
+        for b in std.bytes.of_str(c.id) {
+            if !((b >= 48 && b <= 57) || (b >= 65 && b <= 90 && b != 73 && b != 76 && b != 79 && b != 85)) { valid = false }
+        }
+        if !valid || (c.kind != "responsibility" && c.kind != "gateway") { finding(mut findings, source.path, "id_invalid", "id requires a responsibility/gateway Crockford 26-character identity") }
+    }
+    let fence: u8 = 0
+    let width: u64 = 0
+    let active = ""
+    let content = false
+    let external = false
+    while i < lines.len() {
+        let raw = lines[i].clone()
+        let line = raw.trim()
+        i += 1
+        let indented = raw.starts_with("    ") || raw.starts_with("\t")
+        if fence != 0 {
+            let n = fence_count(line, fence)
+            if !indented && n >= width && line[n..line.len()].trim().is_empty() { fence = 0 }
+            content = true
+            continue
+        }
+        if !indented && (line.starts_with("```") || line.starts_with("~~~")) {
+            fence = line.byte(0); width = fence_count(line, fence); content = true; continue
+        }
+        if !indented && line.starts_with("### ") {
+            if !active.is_empty() && !content { finding(mut findings, source.path, "section_empty", "Empty section: ${active}") }
+            active = line[4..line.len()].trim()
+            if c.sections.contains(active) { finding(mut findings, source.path, "section_duplicate", "Repeated section: ${active}") }
+            c.sections.push(active.clone()); content = false
+        } else if !indented && line.starts_with("#### ") {
+            if active.is_empty() { finding(mut findings, source.path, "heading_invalid", "Subsection requires a preceding ### section") }
+            content = true
+        } else if !indented && line.starts_with("###") {
+            finding(mut findings, source.path, "heading_invalid", "Contract sections use ### followed by a space")
+        } else if !line.is_empty() {
+            content = true
+            if active == "Continuity" && (line == "external-driven" || line == "- external-driven") { external = true }
+        }
+    }
+    if fence != 0 { finding(mut findings, source.path, "fence_unclosed", "Unclosed fenced block") }
+    if !active.is_empty() && !content { finding(mut findings, source.path, "section_empty", "Empty section: ${active}") }
+    let required: Vec<str> = match c.kind {
+        "responsibility" => ["Requires", "Maintains"],
+        "gateway" => ["Continuity", "Maintains"],
+        "function" => ["Parameters", "Returns"],
+        "test" => ["Fixtures", "Expects"],
+        "pattern" => ["Slots", "Delegation"],
+        _ => []
+    }
+    for section in required { if !c.sections.contains(section) { finding(mut findings, source.path, "section_missing", "${c.kind} requires ### ${section}") } }
+    if c.kind == "function" {
+        for section in ["Maintains", "Continuity"] { if c.sections.contains(section) { finding(mut findings, source.path, "section_forbidden", "function cannot declare ### ${section}") } }
+    }
+    if c.kind == "gateway" {
+        if c.sections.contains("Requires") { finding(mut findings, source.path, "section_forbidden", "gateway cannot declare Requires") }
+        if !external { finding(mut findings, source.path, "continuity_invalid", "gateway must declare external-driven continuity") }
+    }
+    c
+}
+
+priv fn within_package(base: str, relative: str) -> bool {
+    if relative.starts_with("/") || relative.contains("\\") { return false }
+    let depth = base.split("/").len()
+    for part in relative.split("/") {
+        if part == ".." {
+            if depth <= 1 { return false }
+            depth -= 1
+        } else if part != "." && !part.is_empty() { depth += 1 }
+    }
+    true
+}
+
+/// Resolve a test subject to a responsibility/function in its own package.
+/// Parent segments may climb within a package, never outside its boundary.
+pub fn resolves(test_contract: Contract, candidate: Contract) -> bool {
+    if candidate.kind != "responsibility" && candidate.kind != "function" { return false }
+    if test_contract.package != candidate.package { return false }
+    if !test_contract.subject.contains("/") { return test_contract.subject == candidate.name }
+    let parent = std.path.parent(test_contract.path) catch { std.NotFound { .. } => return false }
+    let subject = if test_contract.subject.ends_with(".prose.md") { test_contract.subject.clone() } else { "${test_contract.subject}.prose.md" }
+    (within_package(parent, subject) && candidate.path == std.path.normalize(std.path.join(parent, subject)))
+        || (within_package(test_contract.package, subject) && candidate.path == std.path.normalize(std.path.join(test_contract.package, subject)))
+}
+
+/// Pure validation of the pinned repository dialect; never executes contracts.
+pub fn validate(sources: Vec<Source>) -> Report {
+    let findings: Vec<Finding> = []
+    let contracts: Vec<Contract> = []
+    for source in sources { contracts.push(parse(source, mut findings)) }
+    for i in 0..contracts.len() {
+        let c = contracts[i]
+        for j in 0..i {
+            let other = contracts[j]
+            if c.path == other.path { finding(mut findings, c.path, "path_duplicate", "Duplicate source path") }
+            if !c.name.is_empty() && c.package == other.package && c.name == other.name { finding(mut findings, c.path, "name_duplicate", "Duplicate name in package: ${c.name}") }
+            if !c.id.is_empty() && c.id == other.id { finding(mut findings, c.path, "id_duplicate", "Duplicate stable identity: ${c.id}") }
+        }
+        if c.kind == "test" && !c.subject.is_empty() {
+            let count: u64 = 0
+            for candidate in contracts { if resolves(c, candidate) { count += 1 } }
+            if count == 0 { finding(mut findings, c.path, "subject_unresolved", "Cannot resolve responsibility/function subject: ${c.subject}") }
+            if count > 1 { finding(mut findings, c.path, "subject_ambiguous", "Subject resolves to multiple contracts: ${c.subject}") }
+        }
+    }
+    Report { contracts: move contracts, findings: move findings }
+}
+
+/// Raw lines of a named ### section, excluding all fenced blocks.
+pub fn section_lines(text: str, heading: str) -> Vec<str> {
+    read_section(text, heading, false)
+}
+
+pub fn execution_lines(text: str) -> Vec<str> {
+    read_section(text, "Execution", true)
+}
+
+priv fn read_section(text: str, heading: str, script: bool) -> Vec<str> {
+    let result: Vec<str> = []
+    let prose = false
+    let active = false
+    let fence: u8 = 0
+    let width: u64 = 0
+    for raw in text.lines() {
+        let line = raw.trim()
+        let indented = raw.starts_with("    ") || raw.starts_with("\t")
+        if fence != 0 {
+            let n = fence_count(line, fence)
+            if !indented && n >= width && line[n..line.len()].trim().is_empty() { fence = 0 }
+            else if active && script && prose { result.push(raw.clone()) }
+            continue
+        }
+        if !indented && (line.starts_with("```") || line.starts_with("~~~")) {
+            fence = line.byte(0)
+            width = fence_count(line, fence)
+            prose = line[width..line.len()].trim() == "prose"
+            continue
+        }
+        if !indented && line.starts_with("### ") { active = line[4..line.len()].trim() == heading; continue }
+        if active && !script { result.push(raw.clone()) }
+    }
+    result
+}

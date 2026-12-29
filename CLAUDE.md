@@ -2,6 +2,14 @@
 
 For repository context discovery, follow [Repository context search](AGENTS.md#repository-context-search).
 
+## OpenProse workflows
+
+Follow [OpenProse workflows](AGENTS.md#openprose-workflows) for recurring
+delegated work and `*.prose.md` sources. Claude loads the pinned
+[project skill](.claude/skills/open-prose/SKILL.md) directly. Use the
+attached OpenProse root at `.agents/prose/` and keep protected actions with their
+owning host and reviewer.
+
 ## Atlas/Substrate agent context
 
 For Atlas/Substrate orientation, use the shared repository skill at

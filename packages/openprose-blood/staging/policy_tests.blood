@@ -1,0 +1,12 @@
+namespace staging
+test "real version ids only" {
+    assert(version_ok("recABCDEFGHIJKLMN"))
+    assert(!version_ok("recTEST0000000001"))
+    assert(!version_ok("rec\"injected"))
+}
+test "default deny and dry boundary" {
+    assert(permitted(Event { tool_name: "mcp__claude_ai_Template_Review_MCP__template_review_save_agent_feedback", tool_input: Input { version_id: "recABCDEFGHIJKLMN" } }, false, "/repo", "/run") == "save:recABCDEFGHIJKLMN")
+    assert(permitted(Event { tool_name: "mcp__claude_ai_Template_Review_MCP__template_review_save_agent_feedback", tool_input: Input { version_id: "recABCDEFGHIJKLMN" } }, true, "/repo", "/run") == "deny")
+    assert(permitted(Event { tool_name: "mcp__claude_ai_Template_Review_MCP__template_review_release_feedback", tool_input: Input { version_id: "recABCDEFGHIJKLMN" } }, false, "/repo", "/run") == "deny")
+    assert(permitted(Event { tool_name: "Bash" }, false, "/repo", "/run") == "deny")
+}

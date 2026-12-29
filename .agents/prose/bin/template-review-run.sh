@@ -1,91 +1,106 @@
 #!/bin/bash
-# Scheduled template review run (OpenProse). Fired by launchd
-# (com.createsomething.template-review, weekdays 08:30 + 13:30 America/Chicago)
-# or by hand. Stops at a staged digest; decisions go through
-# apply-reviewer-decisions in an interactive session.
-#
-# Usage: template-review-run.sh [--dry-run] [--pickup N] [version_id ...]
-#   --dry-run   also blocks the internal Agent Review Feedback write
-#   --pickup N  claim the N oldest unassigned New versions first (the only
-#               run that may call assign_self)
-set -uo pipefail
+# Host glue only: Blood owns request validation and per-call policy.
+set -euo pipefail
+REPO="$(cd "$(dirname "$0")/../../.." && pwd -P)"
+POLICY="${TEMPLATE_REVIEW_POLICY_BIN:-$REPO/packages/openprose-blood/staging-policy}"
 
-REPO="/Users/micahjohnson/Code/create-something-monorepo"
-CLAUDE="${CLAUDE_BIN:-/Users/micahjohnson/.local/bin/claude}"
-export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-
-# Optional long-lived Claude token for unattended runs (made with `claude setup-token`),
-# kept in the macOS Keychain. Without it the run uses the interactive sign-in, which expires.
-if [ -z "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]; then
-  KEYCHAIN_TOKEN="$(security find-generic-password -s claude-code-oauth-token -a "${USER:-$(id -un)}" -w 2>/dev/null || true)"
-  [ -n "$KEYCHAIN_TOKEN" ] && export CLAUDE_CODE_OAUTH_TOKEN="$KEYCHAIN_TOKEN"
-  unset KEYCHAIN_TOKEN
+# Internal hook entry. Exit 2 blocks the call, including malformed input/failures.
+if [ "${1:-}" = --policy-hook ]; then
+  [ $# -eq 3 ] || exit 2
+  RUN="$2"; POLICY="$3"
+  REQUEST="$(cat "$RUN/request.json")" || exit 2
+  DECISION="$("$POLICY" policy "$REQUEST" "$REPO" "$RUN")" || exit 2
+  case "$DECISION" in
+    refresh:*)
+      mkdir "$RUN/context-pending/${DECISION#*:}" 2>/dev/null || exit 2
+      rm -rf "$RUN/capabilities/${DECISION#*:}"
+      DECISION=allow ;;
+    neutral:*)
+      rmdir "$RUN/context-pending/${DECISION#*:}" 2>/dev/null || true
+      exit 0 ;;
+    grant-save:*|grant-claim:*)
+      KIND="${DECISION%%:*}"; ID="${DECISION#*:}"
+      [ -d "$RUN/context-pending/$ID" ] || exit 2
+      mkdir -p "$RUN/capabilities/$ID/${KIND#grant-}"
+      rmdir "$RUN/context-pending/$ID" 2>/dev/null || exit 2
+      exit 0 ;;
+    save:*|claim:*)
+      KIND="${DECISION%%:*}"; REST="${DECISION#*:}"; ID="${REST%%:*}"; LIMIT="${REST#*:}"
+      case "$LIMIT" in [1-9]|1[0-2]) ;; *) exit 2 ;; esac
+      # Serialize use with context refresh. A failed write, including one with
+      # an unknown outcome, still consumes its slot and cannot be repeated.
+      mkdir "$RUN/context-pending/$ID" 2>/dev/null || exit 2
+      trap 'rmdir "$RUN/context-pending/$ID" 2>/dev/null || true' EXIT
+      [ -d "$RUN/capabilities/$ID/$KIND" ] || exit 2
+      mkdir -p "$RUN/attempts/$ID"
+      mkdir "$RUN/attempts/$ID/$KIND" 2>/dev/null || exit 2
+      PERMITTED=0
+      for ((i=1; i<=LIMIT; i++)); do
+        if mkdir "$RUN/permits/$KIND-$i" 2>/dev/null; then PERMITTED=1; break; fi
+      done
+      [ "$PERMITTED" = 1 ] || exit 2
+      DECISION=allow ;;
+  esac
+  [ "$DECISION" = allow ] || exit 2
+  printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"Blood staging policy"}}'
+  exit 0
 fi
 
-DRY_RUN=0
-PICKUP=0
+# Keep the existing unattended authentication path; synthetic CLI overrides never
+# access Keychain. This lookup runs only when actually invoking the real host.
+export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
+CLAUDE="${CLAUDE_BIN:-claude}"
+DRY=0; PICKUP=0
 while [ $# -gt 0 ]; do
   case "$1" in
-    --dry-run) DRY_RUN=1; shift ;;
-    --pickup) PICKUP="${2:-0}"; shift 2 ;;
+    --dry-run) DRY=1; shift ;;
+    --pickup) [ $# -ge 2 ] || exit 2; PICKUP="$2"; shift 2 ;;
+    --*) printf 'Unknown option: %s\n' "$1" >&2; exit 2 ;;
     *) break ;;
   esac
 done
-VERSION_IDS=("$@")
-MODE="scheduled"
-[ -t 0 ] && MODE="manual"
-[ ${#VERSION_IDS[@]} -gt 0 ] && MODE="targeted"
-
-cd "$REPO" || exit 1
-mkdir -p .agents/prose/state/template-review
-LOG=".agents/prose/state/template-review/run-$(date +%Y-%m-%d).log"
+[ -x "$POLICY" ] || { printf 'Build the Blood staging policy helper first.\n' >&2; exit 2; }
 STARTED="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-
-TR="mcp__claude_ai_Template_Review_MCP__template_review"
-# Decision, publishing, ticket, and metadata writes. The scheduled run must never call these.
-BLOCKED=(
-  "${TR}_approve_version" "${TR}_reject_version" "${TR}_request_changes"
-  "${TR}_set_review_status" "${TR}_set_checklist_items" "${TR}_update_version_review"
-  "${TR}_save_draft_feedback" "${TR}_send_ticket_followup" "${TR}_update_ticket_status"
-  "${TR}_create_ticket" "${TR}_link_version_ticket"
-  "${TR}_create_admin_template" "${TR}_complete_admin_template" "${TR}_complete_publishing"
-  "${TR}_update_asset_metadata" "${TR}_update_asset_publishing"
-  "${TR}_assign_reviewer" "${TR}_unassign_self"
-  "${TR}_delist_template" "${TR}_relist_template" "${TR}_delist_drift"
-  "${TR}_set_featured_flag" "${TR}_set_featured_pick" "${TR}_cast_featured_vote"
-  "${TR}_prepare_admin_template_create_execute" "${TR}_prepare_admin_template_update_execute"
-  "${TR}_prepare_admin_template_thumbnail_execute"
-  "mcp__claude_ai_Airtable__update_records_for_table" "mcp__claude_ai_Airtable__create_records_for_table"
-  "mcp__claude_ai_Airtable__delete_records_for_table"
-  "mcp__claude_ai_Slack__slack_send_message" "mcp__claude_ai_Gmail__send_message"
-)
-[ $DRY_RUN -eq 1 ] && BLOCKED+=("${TR}_save_agent_feedback")
-# assign_self is allowed only on a pickup run; claim-new-submissions is its only caller.
-[ "$PICKUP" -gt 0 ] || BLOCKED+=("${TR}_assign_self")
-
-IDS_JSON="[]"
-if [ ${#VERSION_IDS[@]} -gt 0 ]; then
-  IDS_JSON="[$(printf '"%s",' "${VERSION_IDS[@]}" | sed 's/,$//')]"
+MODE=scheduled
+[ ! -t 0 ] || MODE=manual
+[ $# -eq 0 ] || MODE=targeted
+REQUEST="$("$POLICY" request "$DRY" "$PICKUP" "$STARTED" "$MODE" "$@")" || exit 2
+# Shell quoting for the hook is deliberately bounded; reject unusual install paths.
+case "$REPO$POLICY" in *"'"*|*$'\n'*) exit 2 ;; esac
+VERSION="$("$CLAUDE" --version)"
+"$POLICY" host "${VERSION%% *}" || { echo "Claude Code 2.x with blocking hook support (>=2.1.295) required." >&2; exit 2; }
+HELP="$("$CLAUDE" --help)"
+for FLAG in --restricted --permission-prompts --tools --settings; do
+  case "$HELP" in *"$FLAG"*) ;; *) printf 'Claude lacks %s\n' "$FLAG" >&2; exit 2 ;; esac
+done
+if [ -z "${CLAUDE_BIN:-}" ] && [ -z "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]; then
+  KEYCHAIN_TOKEN="$(security find-generic-password -s claude-code-oauth-token -a "${USER:-$(id -un)}" -w 2>/dev/null || true)"
+  [ -z "$KEYCHAIN_TOKEN" ] || export CLAUDE_CODE_OAUTH_TOKEN="$KEYCHAIN_TOKEN"
+  unset KEYCHAIN_TOKEN
 fi
-
-PROMPT="prose run .agents/prose/src/template-review/review-queue-loaded.prose.md
-
-Use the open-prose skill. The gateway template-review-tick supplies this run_request:
-{ \"run_started_at\": \"$STARTED\", \"mode\": \"$MODE\", \"version_ids\": $IDS_JSON, \"max_versions\": 12, \"pickup_new\": $PICKUP }
-Wire and run review-queue-loaded, then review-evidence-collected, then review-verdict-staged.
-Run each ProseScript session that names an agent (loader, collector, judge) as a subagent through the Agent tool with that agent's model, one collector per version, so raw evidence stays out of this context.
-Never call apply-reviewer-decisions. dry_run=$DRY_RUN: when 1, skip template_review_save_agent_feedback and say so in the digest.
-Finish by printing the digest path and the count per lean."
-
-{
-  echo ""
-  echo "===== run $STARTED mode=$MODE dry_run=$DRY_RUN pickup=$PICKUP ids=$IDS_JSON ====="
-  "$CLAUDE" -p "$PROMPT" \
-    --model opus \
-    --permission-mode bypassPermissions \
-    --disallowedTools "${BLOCKED[@]}" </dev/null
-  STATUS=$?
-  echo "===== exit $STATUS at $(date -u +%Y-%m-%dT%H:%M:%SZ) ====="
-} >>"$LOG" 2>&1
-# Pass the Claude exit status on, so launchd and callers can tell a failed run from a finished one.
+cd "$REPO"
+umask 077
+mkdir -p .agents/prose/state/template-review
+RUN="$(mktemp -d "$REPO/.agents/prose/state/template-review/run-XXXXXXXX")"
+mkdir "$RUN/permits" "$RUN/output" "$RUN/capabilities" "$RUN/context-pending" "$RUN/attempts"
+HOOK="'$REPO/.agents/prose/bin/template-review-run.sh' --policy-hook '$RUN' '$POLICY' || exit 2"
+"$POLICY" settings "$HOOK" > "$RUN/settings.json"
+printf '%s\n' "$REQUEST" > "$RUN/request.json"
+CONTRACTS="$REPO/.agents/prose/src/template-review"
+PROMPT="Resolve OpenProse skill references under $REPO/.claude/skills/open-prose. Read and execute these contracts in order using the supplied run_request=$REQUEST
+$CONTRACTS/review-queue-loaded.prose.md
+$CONTRACTS/review-evidence-collected.prose.md
+$CONTRACTS/review-verdict-staged.prose.md
+Only if pickup_new is positive, the queue loader may call $CONTRACTS/claim-new-submissions.prose.md.
+Use only built-in general-purpose Agent sessions for loader, collector/rechecker, and judge with the contracts' models; child sessions inherit this restricted boundary. Only the listed Template Review MCP reads and internal save_agent_feedback are available; assign_self additionally consumes a permit only on explicit pickup. Dry-run has no external writes. Never apply reviewer decisions. Read workflow and health upfront; read get_review_context immediately before EACH save or claim. Never retry an uncertain write.
+Read prior verdicts only from $REPO/.agents/prose/state/template-review/verdicts.json if present. All local artifacts, digest, raw evidence and candidate verdict ledger must be written under $RUN/output/ using absolute paths. Do not alter shared state. Print digest path and counts. No shell, ctx, notifications or Designer browser are available; missing checks are unchecked and must produce needs_human. Fixture ids are rejected, and saves cannot be simulated as true."
+SKILL="$(cat "$REPO/.claude/skills/open-prose/SKILL.md")" || exit 2
+[ -n "$SKILL" ] || exit 2
+STATUS=0
+"$CLAUDE" -p "$PROMPT" --model opus \
+  --restricted --append-system-prompt "$SKILL" --setting-sources '' --settings "$RUN/settings.json" \
+  --tools Read,Write,Agent,ToolSearch --permission-mode dontAsk --permission-prompts none \
+  --disallowedTools Bash PowerShell Skill WebFetch WebSearch Edit NotebookEdit \
+  </dev/null >"$RUN/session.log" 2>&1 || STATUS=$?
+printf 'Staging artifact: %s (exit %s)\n' "$RUN" "$STATUS"
 exit "$STATUS"
