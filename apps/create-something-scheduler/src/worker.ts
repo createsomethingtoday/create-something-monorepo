@@ -642,11 +642,11 @@ export default {
           'content-security-policy': [
             "default-src 'self'",
             `script-src 'self' 'nonce-${nonce}' https://challenges.cloudflare.com`,
-            `style-src 'self' 'nonce-${nonce}' https://api.fontshare.com https://cdn.jsdelivr.net`,
+            `style-src 'self' 'nonce-${nonce}'`,
             "connect-src 'self' https://challenges.cloudflare.com",
             'frame-src https://challenges.cloudflare.com',
             "img-src 'self' data:",
-            "font-src 'self' data: https://cdn.fontshare.com https://cdn.jsdelivr.net",
+            "font-src 'self'",
             "base-uri 'none'",
             "form-action 'self'",
             embedded ? `frame-ancestors https://createsomething.agency ${agencyStagingOrigin}` : 'frame-ancestors https://createsomething.agency'
