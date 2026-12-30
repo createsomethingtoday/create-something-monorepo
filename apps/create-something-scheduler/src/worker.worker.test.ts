@@ -41,9 +41,6 @@ describe('scheduler Worker transport', () => {
     expect(page.headers.get('content-security-policy')).toContain(
       'frame-ancestors https://createsomething.agency'
     );
-    expect(page.headers.get('content-security-policy')).toContain('https://api.fontshare.com');
-    expect(page.headers.get('content-security-policy')).toContain('https://cdn.fontshare.com');
-    expect(page.headers.get('content-security-policy')).toContain('https://cdn.jsdelivr.net');
     const pageHtml = await page.text();
     expect(pageHtml).toContain('Workflow Mapping Session | CREATE SOMETHING');
     expect(pageHtml).toContain('Map One Workflow');
@@ -56,6 +53,11 @@ describe('scheduler Worker transport', () => {
     const previewOrigin = 'https://create-something-agency-staging.webflow.io';
     expect(page.headers.get('content-security-policy')).not.toContain(previewOrigin);
     const embedded = await SELF.fetch('https://scheduler.local/createsomething/together?embed=editorial');
+    for (const response of [page, embedded]) {
+      const policy = response.headers.get('content-security-policy');
+      expect(policy).toContain("font-src 'self';");
+      expect(policy).toMatch(/style-src 'self' 'nonce-[a-f0-9]+';/);
+    }
     expect(embedded.headers.get('content-security-policy')).toContain(
       'frame-ancestors https://createsomething.agency ' + previewOrigin
     );

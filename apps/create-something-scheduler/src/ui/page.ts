@@ -1,7 +1,6 @@
 import {
   PERFORMANCE_DOCUMENT_STYLE_VERSION,
-  performanceDocumentCss,
-  performanceDocumentFontLinks
+  performanceDocumentCss
 } from '@create-something/canon/performance/scheduler-document';
 import { operatorDocumentCss } from '@create-something/canon/styles/operator-document';
 import { normalizeSchedulerOfferIntent } from '../offers/intent.js';
@@ -96,8 +95,7 @@ export function schedulerPage(input: {
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="${offer.metaDescription}">
   <title>${offer.title}</title>
-  ${input.embedded ? `<link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=switzer@400,500,600&amp;display=swap">
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/stix-two-text@5.3.0/latin-400.css">` : performanceDocumentFontLinks}
+  <link rel="stylesheet" href="/assets/openmono.css">
   ${turnstileScript}
   <style nonce="${input.nonce}">
     ${performanceDocumentCss}
@@ -133,8 +131,9 @@ export function schedulerPage(input: {
     #status[data-kind="review"] #status-state { color:var(--color-operator-status-review-text); }
     #status[data-kind="stop"] #status-state { color:var(--color-operator-status-blocked-text); }
     #status-message { overflow-wrap:anywhere; }
-    .days { display:grid; gap:24px; }
+    .days { display:grid; gap:24px; container-type:inline-size; }
     .date-rail { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; }
+    @container (max-width:30rem) { .date-rail { grid-template-columns:repeat(2,minmax(0,1fr)); } }
     button.date-tab { display:grid; place-items:start; align-content:center; gap:6px; min-height:72px; padding:12px 8px; text-align:left; }
     .date-tab[aria-selected="true"] { border-color:var(--color-operator-foreground); background:var(--color-operator-foreground); color:var(--color-operator-background); }
     .date-name { font-size:13px; font-weight:600; }
@@ -166,12 +165,9 @@ export function schedulerPage(input: {
     .confirmation h2 { margin:0; font-size:clamp(1.5rem,4vw,2rem); }
     .receipt { overflow-wrap:anywhere; padding:16px; border:1px solid var(--color-operator-border); border-radius:var(--radius-operator-control); background:var(--color-operator-panel); font:12px/1.6 var(--font-mono); }
     [hidden] { display:none !important; }
-    @media (max-width:760px) { main { padding:20px 16px; } header { margin-bottom:24px; } .layout { grid-template-columns:1fr; gap:24px; } .details { position:static; padding:20px 0 0; border-left:0; border-top:1px solid var(--color-operator-border); } .detail { grid-template-columns:76px minmax(0,1fr); gap:12px; } .panel { padding:16px; } .date-rail { grid-template-columns:repeat(2,minmax(0,1fr)); } }
-    @media (max-width:390px) { #status { grid-template-columns:1fr; gap:4px; } }
+    @media (max-width:760px) { main { padding:20px 16px; } header { margin-bottom:24px; } .layout { grid-template-columns:1fr; gap:24px; } .details { position:static; padding:20px 0 0; border-left:0; border-top:1px solid var(--color-operator-border); } .detail { grid-template-columns:76px minmax(0,1fr); gap:12px; } .panel { padding:16px; } }
+    @media (max-width:390px) { .steps span { padding-inline:2px; font-size:11px; } #status { grid-template-columns:1fr; gap:4px; } }
     ${input.embedded ? `
-    :root { --font-performance-display:"Switzer",sans-serif; --font-sans:"Switzer",sans-serif; }
-    body,button,input,select { font-family:var(--font-sans); }
-    h2 { font-family:"STIX Two Text",serif; font-weight:400; letter-spacing:-.025em; }
     html,body { background:#f5f2eb; color:#25241f; }
     body { min-width:0; --color-operator-background:#f5f2eb; --color-operator-foreground:#25241f; --color-operator-muted:#605d54; --color-operator-border:#d5d0c5; --color-operator-panel:#fffdf7; --color-operator-secondary:#f5f2eb; --color-operator-raised:#e9e4d9; --color-operator-focus-ring-accessible:#504d42; --color-operator-status-running-text:#555044; --color-operator-status-done-text:#245c3b; --color-operator-status-review-text:#775000; --color-operator-status-blocked-text:#9a3027; font-size:15px; }
     main { width:100%; padding:20px; }
@@ -182,17 +178,16 @@ export function schedulerPage(input: {
     .timezone-picker { margin-top:8px; margin-bottom:18px; }
     .timezone-picker label { font-size:12px; }
     .timezone-picker button { font-size:12px; min-height:36px; padding:6px 10px; }
-    h2 { font-size:1.3rem; }
+    h2 { font-size:1.3rem; font-weight:400; letter-spacing:-.025em; }
     .steps { margin-bottom:20px; }
     .steps span { font-size:11px; }
     .duration-picker { max-width:27rem; }
     .duration-picker legend { color:var(--color-operator-foreground); font-weight:600; }
-    .date-rail { grid-template-columns:repeat(4,minmax(0,1fr)); }
     .details { position:static; padding:14px 0 0; border-left:0; border-top:1px solid var(--color-operator-border); }
     .detail { grid-template-columns:70px minmax(0,1fr); gap:12px; padding:9px 0; }
     .detail-host { display:none; }
     #status { margin-bottom:20px; }
-    @media (max-width:420px) { main { padding:16px 12px; } .date-rail { grid-template-columns:repeat(2,minmax(0,1fr)); } .duration-picker { gap:6px; } .duration-picker button { padding-inline:6px; } }
+    @media (max-width:420px) { main { padding:16px 12px; } .duration-picker { gap:6px; } .duration-picker button { padding-inline:6px; } }
     ` : ''}
     @media (prefers-reduced-motion:no-preference) { button,.button { transition:background-color .14s,color .14s,border-color .14s; } }
   </style>

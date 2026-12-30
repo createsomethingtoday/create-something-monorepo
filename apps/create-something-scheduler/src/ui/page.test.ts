@@ -7,6 +7,13 @@ import { describe, expect, it } from 'vitest';
 import { renderBookingManagementActions, schedulerPage } from './page.js';
 
 describe('scheduler public page', () => {
+  it.each([true, false])('loads the same self-hosted OpenMono face for embedded=%s', embedded => {
+    const html = schedulerPage({ nonce: 'font-check', embedded });
+    expect(html).toContain('<link rel="stylesheet" href="/assets/openmono.css">');
+    expect(html).toContain('--font-performance-sans:"OpenMono"');
+    expect(html).not.toMatch(/Switzer|STIX Two Text|fontshare\.com|cdn\.jsdelivr\.net/i);
+  });
+
   it('opts into compact editorial presentation while preserving booking controls and nonce', () => {
     const html = schedulerPage({ nonce: 'editorial-nonce', embedded: true, intent: 'technical-review' });
     expect(html).toContain('data-scheduler-embed="editorial"');
