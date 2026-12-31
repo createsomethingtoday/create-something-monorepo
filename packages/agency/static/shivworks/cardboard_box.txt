@@ -1,0 +1,67 @@
+# Rain-softened street corrugated cardboard carton with bowed/slumped side walls,
+# crushed upper corner, uneven partially-peeled/drooping top flaps, dark wet
+# capillary-wicked lower base skirt, and matte weathered brown kraft packing tape
+model cardboard_box ground=yes
+style curve=0.008
+material cb_wet = paper old color=#493829 rough=0.72 wear=0.64 uneven=0.52
+material cb_soaked = paper old color=#241a12 rough=0.52 wear=0.74 uneven=0.56
+material cb_mid_damp = paper old color=#372a1e rough=0.62 wear=0.68 uneven=0.52
+material cb_top_wet = paper old color=#3c2d20 rough=0.60 wear=0.66 uneven=0.50
+material cb_inner = paper old color=#1e1610 rough=0.82 wear=0.56 uneven=0.44
+material tape = paper old color=#564026 rough=0.78 wear=0.58 uneven=0.38
+material label_w = paper old color=#6e685c rough=0.84 wear=0.62
+material label_ink = paint color=#16191e rough=0.86
+material stamp_ink = paint color=#1a1511 rough=0.88
+
+# Slumped, rain-softened main corrugated carton body with crushed upper-front-right corner
+body: box (0.436,0.276,0.356) at=(0,0.138,0) rot=(0.8,0,-1.4) round=0.026 mat=cb_wet
+cut body: box (0.145,0.115,0.135) at=(0.205,0.268,0.165) rot=(14,-22,-18)
+
+# Bowed outward lower-mid side walls buckling softly under rain moisture & weight
+bow_front: box (0.370,0.175,0.036) at=(-0.008,0.120,0.172) rot=(4.5,0,-1.0) round=0.016 mat=cb_wet
+bow_back: box (0.375,0.170,0.034) at=(0.006,0.118,-0.170) rot=(-4.0,0,1.2) round=0.016 mat=cb_wet
+bow_left: box (0.036,0.180,0.295) at=(-0.210,0.122,0.006) rot=(1.2,0,4.8) round=0.016 mat=cb_wet
+bow_right: box (0.034,0.165,0.285) at=(0.210,0.112,-0.010) rot=(-1.5,0,-4.2) round=0.015 mat=cb_wet
+
+# Crushed/creased upper-front-right corner fold panel seating cleanly into the caved-in corner
+crush_fold: box (0.115,0.068,0.105) at=(0.162,0.228,0.124) rot=(16,-24,-22) round=0.014 mat=cb_mid_damp
+
+# Uneven dark wet capillary-wicked lower base skirt (3 staggered wobbly bands — zero ruler-straight stripe!)
+wick_base: box (0.456,0.088,0.376) at=(0,0.044,0) rot=(0.6,0,-1.0) round=0.020 mat=cb_soaked
+wick_high_l: box (0.245,0.064,0.380) at=(-0.108,0.098,0.004) rot=(1.8,0,3.2) round=0.016 mat=cb_soaked
+wick_high_r: box (0.230,0.052,0.378) at=(0.112,0.088,-0.006) rot=(-2.2,0,-3.5) round=0.015 mat=cb_soaked
+wick_tide_f: box (0.390,0.048,0.016) at=(-0.018,0.132,0.180) rot=(2.0,0,-4.2) round=0.006 mat=cb_mid_damp
+wick_tide_s: box (0.016,0.056,0.305) at=(-0.219,0.136,0.010) rot=(3.4,0,2.5) round=0.006 mat=cb_mid_damp
+
+# Dark recessed soggy interior cavity & collapsed inner dust-flaps visible beneath split top flaps
+top_inner: box (0.386,0.024,0.312) at=(-0.006,0.264,-0.004) rot=(0.8,0,-1.4) mat=cb_inner
+under_flap_f: box (0.365,0.008,0.125) at=(-0.012,0.274,0.086) rot=(-7.5,0,-1.5) mat=cb_inner
+under_flap_b: box (0.365,0.008,0.125) at=(0.004,0.276,-0.088) rot=(6.0,0,-1.0) mat=cb_inner
+
+# Uneven partially-peeled & water-logged drooping top flaps:
+# Left flap sags inward into the soggy cavity; right flap peels & pops askew from rain warp
+flap_l: box (0.214,0.011,0.348) at=(-0.112,0.274,-0.002) rot=(2.5,-1.5,-11.5) round=0.005 mat=cb_top_wet
+flap_l_curl: box (0.052,0.010,0.336) at=(-0.012,0.258,0.004) rot=(3.0,-1.5,-4.0) round=0.004 mat=cb_soaked
+flap_r: box (0.206,0.011,0.340) at=(0.116,0.296,-0.008) rot=(-4.5,4.2,17.5) round=0.005 mat=cb_top_wet
+flap_r_lip: box (0.056,0.010,0.320) at=(0.024,0.322,-0.016) rot=(-5.5,4.2,24.0) round=0.004 mat=cb_mid_damp
+
+# Matte weathered brown kraft packing tape — split across center seam, peeling up at back, sagging down front
+tape_top_l: box (0.056,0.005,0.250) at=(-0.022,0.272,0.042) rot=(2.5,-3.0,-11.0) mat=tape
+tape_peel_r: box (0.048,0.005,0.155) at=(0.032,0.320,-0.085) rot=(-14.0,11.0,22.0) mat=tape
+tape_f_upper: box (0.062,0.072,0.006) at=(-0.008,0.244,0.180) rot=(3.5,0,-2.5) mat=tape
+tape_f_curl: box (0.058,0.032,0.005) at=(-0.010,0.198,0.186) rot=(18.0,0,-4.0) mat=tape
+tape_b: box (0.060,0.076,0.006) at=(0.006,0.246,-0.178) rot=(-2.0,0,1.5) mat=tape
+
+# Corrugated vertical glued-joint seam strip on left/right side
+seam_strip: box (0.006,0.238,0.030) at=(0.222,0.132,0.105) rot=(0,0,-4.0) mat=cb_inner
+
+# Rain-darkened weathered shipping label peeling slightly at bottom-left corner
+label_bg: box (0.118,0.078,0.005) at=(0.098,0.186,0.182) rot=(4.2,0,-3.2) mat=label_w
+label_hdr: box (0.096,0.010,0.004) at=(0.097,0.212,0.184) rot=(4.2,0,-3.2) mat=label_ink
+label_ln1: box (0.080,0.005,0.004) at=(0.091,0.196,0.184) rot=(4.2,0,-3.2) mat=label_ink
+label_ln2: box (0.066,0.005,0.004) at=(0.086,0.184,0.184) rot=(4.2,0,-3.2) mat=label_ink
+label_bc: box (0.088,0.018,0.004) at=(0.098,0.162,0.184) rot=(4.2,0,-3.2) mat=label_ink
+
+# Faded dark handling stencil mark on left side wall
+stencil_box: box (0.005,0.040,0.062) at=(-0.224,0.196,-0.055) rot=(1.2,0,4.8) mat=stamp_ink
+stencil_bar: box (0.005,0.010,0.088) at=(-0.223,0.160,-0.055) rot=(1.2,0,4.8) mat=stamp_ink

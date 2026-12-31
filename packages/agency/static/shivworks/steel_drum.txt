@@ -1,0 +1,68 @@
+model steel_drum ground=yes
+material drum_steel = gunmetal old color=#2a323d rough=0.58 wear=0.64 uneven=0.34
+material dark_rim = steel old color=#1e2228 rough=0.62 wear=0.66 uneven=0.30
+material rust_band = iron old color=#422618 rough=0.86 wear=0.82 uneven=0.46
+material rust_crust = iron old color=#56321d rough=0.88 wear=0.84 uneven=0.48
+material bare_chip = steel old color=#5e6772 rough=0.48 wear=0.66 uneven=0.32
+material scuff_base = iron old color=#1c1917 rough=0.88 wear=0.78 uneven=0.40
+material oil_drip = rubber color=#0d0e11 rough=0.22 wear=0.32
+material stripe_ochre = paint old color=#745d25 rough=0.74 wear=0.68 uneven=0.38
+material bung_steel = steel color=#5a636e rough=0.42 wear=0.44
+style mat=drum_steel
+
+// Main 55-gallon stamped steel drum body with recessed head pan (top sits at y=0.856, cleanly below chime rim y=0.892)
+body: cylinder 0.288 0.856 at=(0,0.428,0) sides=36 bevel=0.008
+
+// Upper crimped chime wall & rolled chime rim creating a true recessed lid pan (zero protruding lid spikes)
+top_chime_wall: tube 0.294 0.276 0.034 at=(0,0.869,0) sides=36 mat=dark_rim
+top_rim: torus 0.288 0.011 at=(0,0.883,0) sides=36 mat=dark_rim
+bot_chime_wall: tube 0.294 0.276 0.028 at=(0,0.014,0) sides=36 mat=scuff_base
+bot_rim: torus 0.288 0.012 at=(0,0.012,0) sides=36 mat=scuff_base
+
+// Two rolled structural hoop ribs + weathered rust collars, bottom grime skirt & scuffed ochre stripe
+rib1: torus 0.293 0.012 at=(0,0.295,0) sides=36 mat=drum_steel
+rib2: torus 0.293 0.012 at=(0,0.575,0) sides=36 mat=drum_steel
+scuff_lo: cylinder 0.290 0.086 at=(0,0.072,0) sides=36 mat=scuff_base
+rust_collar_lo: cylinder 0.291 0.038 at=(0,0.128,0) sides=36 mat=rust_band
+rust_collar_hi: cylinder 0.290 0.056 at=(0,0.812,0) sides=36 mat=rust_band
+rust_rib_wear_1: cylinder 0.291 0.024 at=(0,0.274,0) sides=36 mat=rust_band
+rust_rib_wear_2: cylinder 0.291 0.022 at=(0,0.596,0) sides=36 mat=rust_band
+band: cylinder 0.291 0.135 at=(0,0.435,0) sides=36 mat=stripe_ochre
+
+// Flush curved asymmetric rust & grime patches (smaller r=0.185 cylinders offset cleanly so outer arc rises ~3mm above r=0.288 with steep non-coplanar exit -> ZERO flicker!)
+rust_cres_hi_e: cylinder 0.185 0.120 at=(0.098,0.742,0.034) sides=28 mat=rust_crust
+rust_cres_lo_ne: cylinder 0.185 0.110 at=(0.080,0.186,0.068) sides=28 mat=rust_band
+rust_cres_lo_se: cylinder 0.185 0.092 at=(0.078,0.222,-0.070) sides=28 mat=rust_crust
+rust_cres_mid_w: cylinder 0.185 0.108 at=(-0.096,0.718,-0.042) sides=28 mat=rust_band
+grime_cres_e: cylinder 0.185 0.155 at=(0.092,0.650,-0.050) sides=28 mat=scuff_base
+// Chipped paint & rust patches breaking up the yellow ochre stripe smoothly around the cylinder curvature
+band_rust_e: cylinder 0.185 0.066 at=(0.095,0.454,0.050) sides=28 mat=rust_band
+band_chip_se: cylinder 0.185 0.042 at=(0.088,0.400,-0.060) sides=28 mat=scuff_base
+band_rust_w: cylinder 0.185 0.058 at=(-0.095,0.436,-0.048) sides=28 mat=rust_crust
+
+// Chipped bare-steel & rust scuffs hugging the rolling hoops & top chime rim (compact capsules embedded cleanly into torus crest -> ZERO flicker!)
+hoop2_chip_e: cylinder 0.0135 0.095 at=(0.288,0.575,-0.035) rot=(90,0,8) sides=12 mat=bare_chip
+hoop2_rust_w: cylinder 0.0135 0.085 at=(-0.288,0.575,0.040) rot=(90,0,-8) sides=12 mat=rust_crust
+hoop1_chip_e: cylinder 0.0135 0.098 at=(0.287,0.295,0.045) rot=(90,0,-10) sides=12 mat=bare_chip
+hoop1_rust_se: cylinder 0.0135 0.085 at=(0.238,0.295,-0.168) rot=(90,0,36) sides=12 mat=rust_band
+rim_chip_e: cylinder 0.0125 0.088 at=(0.284,0.883,0.048) rot=(90,0,-10) sides=12 mat=bare_chip
+rim_rust_n: cylinder 0.0125 0.082 at=(-0.055,0.883,-0.282) rot=(0,0,90) sides=12 mat=rust_crust
+
+// Slender flush dried dark motor-oil drip streaks hugging the barrel wall (embedded half-deep into r=0.288 wall -> ~2.5mm relief)
+oil_run_e1: cylinder 0.011 0.560 at=(0.283,0.580,-0.022) sides=12 mat=oil_drip
+oil_run_e1b: cylinder 0.007 0.220 at=(0.285,0.340,-0.022) sides=10 mat=oil_drip
+oil_run_e2: cylinder 0.008 0.360 at=(0.273,0.680,0.076) sides=10 mat=oil_drip
+oil_run_e3: cylinder 0.009 0.450 at=(0.244,0.635,-0.146) sides=10 mat=oil_drip
+oil_run_ne: cylinder 0.008 0.310 at=(0.200,0.705,0.202) sides=10 mat=oil_drip
+oil_run_s1: cylinder 0.010 0.480 at=(-0.036,0.620,0.282) sides=12 mat=oil_drip
+oil_run_w1: cylinder 0.009 0.430 at=(-0.281,0.645,0.038) sides=10 mat=oil_drip
+// Pooled dark oil & rust ring inside recessed head pan around 2-inch bung
+lid_oil_pool: cylinder 0.082 0.005 at=(0.132,0.858,0.025) sides=18 mat=oil_drip
+lid_rust_ring: tube 0.274 0.228 0.005 at=(0,0.858,0) sides=32 mat=rust_band
+
+// Low-profile recessed 2-inch & 3/4-inch steel drum bungs seated flush INSIDE the recessed lid pan (max y=0.870 < chime y=0.894)
+bung_2in_collar: tube 0.036 0.024 0.012 at=(0.145,0.862,0.02) sides=18 mat=dark_rim
+bung_2in_plug: cylinder 0.025 0.010 at=(0.145,0.861,0.02) sides=16 mat=bung_steel
+bung_2in_bar: box (0.030,0.005,0.007) at=(0.145,0.867,0.02) mat=dark_rim
+bung_vent_collar: tube 0.020 0.012 0.010 at=(-0.140,0.861,-0.04) sides=14 mat=dark_rim
+bung_vent_plug: cylinder 0.013 0.008 at=(-0.140,0.860,-0.04) sides=12 mat=bung_steel

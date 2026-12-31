@@ -1,0 +1,68 @@
+# PS5-detail 22 cm forged tactical combat fixed-blade knife (flush 9.2 cm ergonomic 4-finger G10 grip + bold 4.6 mm spine 3D sabre-bevel drop-point blade)
+# Origin (0,0,0) sits at 4-finger grip center; +Y blade tip forward out of fist, +Z cutting edge, -Z spine, +/-X thickness.
+model tactical_knife
+
+material g10 = rubber color=#181c22 rough=0.82 wear=0.14
+material g10_groove = rubber color=#0f1217 rough=0.94 wear=0.04
+material tang = steel color=#7c8694 rough=0.32 wear=0.24
+material hardware = chrome color=#aeb8c4 rough=0.30 wear=0.18
+material bolster = gunmetal color=#2b323d rough=0.34 wear=0.34
+material jimping = gunmetal color=#1a1f27 rough=0.46 wear=0.28
+material blade_flat = steel color=#4b535e rough=0.36 metal=0.80 wear=0.22
+material blade_bevel = steel color=#6c7886 rough=0.35 metal=0.80 wear=0.14
+material spine_bevel = steel color=#58606a rough=0.36 metal=0.80 wear=0.22
+material fuller = gunmetal color=#1d2229 rough=0.44 wear=0.24
+material edge = steel color=#8e9aa8 rough=0.28 metal=0.82 wear=0.04
+
+style mat=g10 soft=0.4
+
+# --- Full-tang steel chassis & contoured matte-black G10 scales tucked cleanly flush at y >= -0.048 (ZERO protruding pommel spike!) ---
+tang_core: box (0.0046,0.094,0.0216) at=(0,-0.001,0.000) bevel=0.0008 mat=tang
+pommel_cap: box (0.0110,0.006,0.0206) at=(0,-0.045,0.0004) round=0.0024 mat=g10
+
+# Contoured 9.2 cm G10 grip scales (y = -0.048 to +0.044) with palm swell and CNC traction grooves cleanly framed between hex bolts
+mirror x
+  scale_main: box (0.0058,0.092,0.0228) at=(0.0042,-0.002,0.0004) round=0.0024 mat=g10
+  scale_swell: box (0.0028,0.060,0.0176) at=(0.0063,-0.003,0.0004) round=0.0012 mat=g10
+  repeat g1 3
+    grip_cut_lo: box (0.0016,0.0024,0.0160) at=(0.0073,-0.028+g1*0.0078,0.0008) rot=(14,0,0) bevel=0.0003 mat=g10_groove
+  repeat g2 3
+    grip_cut_hi: box (0.0016,0.0024,0.0160) at=(0.0073,0.006+g2*0.0078,0.0008) rot=(14,0,0) bevel=0.0003 mat=g10_groove
+  # Countersunk hex pivot & tang bolts
+  repeat b 3
+    bolt_collar: cylinder 0.0030 0.0018 at=(0.0074,-0.038+b*0.036,0.0004) rot=(0,0,90) sides=16 mat=bolster
+    bolt_head: prism 6 0.0023 0.0018 at=(0.0080,-0.038+b*0.036,0.0004) rot=(0,0,90) mat=hardware
+    bolt_socket: prism 6 0.0011 0.0010 at=(0.0087,-0.038+b*0.036,0.0004) rot=(0,0,90) mat=jimping
+
+# Subtle ergonomic finger-groove contour along grip belly (+Z), staying strictly within y >= -0.048
+grip_finger_1: box (0.0126,0.0082,0.0048) at=(0,0.020,0.0120) round=0.0018 mat=g10
+grip_finger_2: box (0.0122,0.0076,0.0042) at=(0,-0.010,0.0118) round=0.0016 mat=g10
+grip_butt_hook: box (0.0126,0.0092,0.0054) at=(0,-0.043,0.0118) rot=(-12,0,0) round=0.0020 mat=g10
+
+# --- Machined cross-guard bolster (bottom face y = +0.0438) with lower finger guard & upper thumb-ramp shoulder ---
+bolster_core: box (0.0156,0.0084,0.0286) at=(0,0.0480,0.0020) bevel=0.0014 mat=bolster
+guard_lower: box (0.0132,0.0066,0.0132) at=(0,0.0495,0.0172) rot=(-18,0,0) bevel=0.0012 mat=bolster
+guard_upper: box (0.0126,0.0060,0.0074) at=(0,0.0490,-0.0122) rot=(14,0,0) bevel=0.0010 mat=bolster
+ricasso: box (0.0046,0.0142,0.0235) at=(0,0.0562,0.0008) bevel=0.0005 mat=blade_flat
+choil_guard: box (0.0048,0.0046,0.0056) at=(0,0.0630,0.0106) bevel=0.0004 mat=bolster
+
+# --- Bold 4.6 mm forged drop-point blade (+15% broader sabre chord) with satin gunmetal flat, smooth bevel & anti-aliased satin edge ---
+# Smoothly chamfered machined spine jimping notches tucked flush into the thumb ramp (-Z spine)
+repeat jp 6
+  jimp_tooth: box (0.0042,0.0024,0.0018) at=(0,0.055+jp*0.0036,-0.0101) round=0.0006 mat=jimping
+
+# Solid 4.6 mm forged dark gunmetal satin upper blade flats tapering cleanly to the drop-point tip (y = +0.054..+0.170, subtle +Z forward cant clear of forearm/sleeve)
+blade_flat_core: loft [(0.054,0.0046,0.0129,-0.0046),(0.072,0.0046,0.0136,-0.0036),(0.108,0.0041,0.0129,-0.0014),(0.132,0.0032,0.0104,0.0005),(0.150,0.0021,0.0064,0.0028),(0.162,0.0013,0.0028,0.0044),(0.170,0.0007,0.0009,0.0056)] axis=y square=2.2 sides=20 smooth=2 mat=blade_flat
+
+# Smoothly beveled 3D sabre/hollow-grind machined bevel facet catching creamy anti-aliased satin gunmetal sheen at 3/4 cant
+blade_bevel_grind: loft [(0.064,0.0042,0.0156,0.0058),(0.076,0.0041,0.0161,0.0066),(0.108,0.0036,0.0154,0.0082),(0.132,0.0028,0.0129,0.0084),(0.150,0.0019,0.0085,0.0076),(0.162,0.0011,0.0039,0.0065),(0.170,0.0006,0.0009,0.0057)] axis=y square=0.45 sides=24 smooth=3 mat=blade_bevel
+
+# Smoothly beveled 4.6 mm satin spine crown tapering seamlessly into the drop-point swedge
+blade_spine_flat: loft [(0.056,0.0044,0.0041,-0.0090),(0.074,0.0043,0.0041,-0.0082),(0.094,0.0040,0.0039,-0.0070),(0.112,0.0035,0.0036,-0.0052),(0.128,0.0028,0.0030,-0.0030),(0.142,0.0020,0.0022,-0.0004),(0.154,0.0013,0.0014,0.0022),(0.164,0.0008,0.0009,0.0044)] axis=y square=2.0 sides=20 smooth=2 mat=spine_bevel
+
+# Smooth anti-aliased #8e9aa8 satin honed cutting edge bevel running cleanly along +Z to the tip
+blade_edge: loft [(0.064,0.0017,0.0051,0.0128),(0.108,0.0016,0.0048,0.0148),(0.132,0.0013,0.0041,0.0138),(0.150,0.0010,0.0029,0.0110),(0.162,0.0008,0.0017,0.0078),(0.170,0.0005,0.0008,0.0060)] axis=y square=0.55 sides=20 smooth=3 mat=edge
+
+# Recessed dual-sided deep dark machined fuller groove along the 4.6 mm upper blade flats
+mirror x
+  fuller_slot: box (0.0008,0.052,0.0036) at=(0.00215,0.0940,-0.0026) rot=(2.8,0,0) bevel=0.0002 mat=fuller

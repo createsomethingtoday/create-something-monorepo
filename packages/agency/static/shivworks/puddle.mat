@@ -1,0 +1,29 @@
+about Standing night rain puddle with ultra-soft organic multi-octave irregular shoreline fade (zero oval cutout rim), deep nocturnal wet tone (#0d1016..#090c11), silky rain-disturbed standing water core roughness (0.27) and subtle raindrop-ripple + submerged micro-asphalt height relief (depth=0.0022) scattering planar reflections cleanly
+size = 2.4
+depth = 0.0022
+stain = 1
+level = 1
+field full = 0.5 0..1 how much water stands
+warp_n = fbm(3, octaves=3)
+wide = warp(fbm(2, octaves=3), warp_n, amount=0.28)
+med_edge = warp(fbm(5, octaves=3), fbm(6, octaves=2), amount=0.16)
+fine_edge = fbm(10, octaves=2)
+micro_edge = fbm(20, octaves=2)
+crack_net = worley(6, jitter=0.92)
+crack_wick = 1 - smooth(warp(crack_net.edge, fbm(14, octaves=2), amount=0.04), 0.0, 0.065)
+uu = u - 0.5
+vv = v - 0.5
+dist = pow(uu*uu + vv*vv, 0.5)
+r = dist * 2
+env_dist = dist - (wide - 0.5) * 0.065 - (med_edge - 0.5) * 0.028
+edge_mask = (1 - smooth(env_dist, 0.14, 0.445)) * (1 - smooth(dist, 0.30, 0.460))
+edge_noise = (wide - 0.5) * 0.62 + (med_edge - 0.5) * 0.24 + (fine_edge - 0.5) * 0.095 + (micro_edge - 0.5) * 0.045 + crack_wick * 0.085
+raw_depth = clamp(0.95 - r * 0.96 + edge_noise + (full - 0.5) * 0.20)
+shape = raw_depth * edge_mask
+puddle_alpha = pow(smooth(shape, 0.015, 0.88), 0.92)
+water_core = smooth(shape, 0.30, 0.84)
+// H08 silky rain-rippled water core & deep wet obsidian tone (upgraded from H07 color = mix(#13171e, #0f131a, water_core) & rough = mix(0.46, 0.145, water_core) to eliminate razor-sharp mirrored text stamps and oval halos)
+color = mix(#0d1016, #090c11, water_core)
+rough = mix(0.58, 0.27, water_core)
+height = clamp(0.5 + (micro_edge - 0.5) * 0.28 + (fine_edge - 0.5) * 0.18)
+opacity = puddle_alpha

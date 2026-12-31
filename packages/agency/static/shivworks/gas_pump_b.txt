@@ -1,0 +1,346 @@
+model gas_pump_b ground=yes
+style curve=0.003
+material pump_red = paint old color=#82201d rough=0.50 wear=0.50 uneven=0.24
+material pump_dark = gunmetal old color=#171c23 rough=0.54 wear=0.52 uneven=0.22
+material pump_trim = steel old color=#727c88 rough=0.46 wear=0.46 uneven=0.22
+material pump_skirt = steel old color=#444c58 rough=0.58 wear=0.66 uneven=0.34
+material scuff_dark = iron color=#20252d rough=0.64 wear=0.70
+material grime_drip = enamel color=#13110f rough=0.20 wear=0.74
+material grime_scuff = rubber color=#1a1c20 rough=0.86 wear=0.76 uneven=0.36
+material noz_alum = aluminium color=#c2cad4 rough=0.32 wear=0.28
+material hose_rub = rubber color=#262b33 rough=0.60 wear=0.44
+material apron_rub = rubber color=#181c22 rough=0.78 wear=0.48
+material boot_red = rubber color=#b62b23 rough=0.52 wear=0.34
+material boot_yel = rubber color=#c49321 rough=0.52 wear=0.34
+material plinth_conc = concrete color=#454b55 wear=0.58
+material sign_white = paint old color=#dbd5c8 rough=0.48 wear=0.30
+material dec_amber = paint color=#d4a226 wear=0.18
+material dec_red = paint color=#c83228 wear=0.18
+material dec_blue = paint color=#296098 wear=0.18
+material lcd_bg = paint color=#070b0f rough=0.22
+material lcd_glaze = darkglass color=#0d161e opacity=0.28 rough=0.04 wear=0.04 uneven=0.0
+material lcd_gasket = rubber color=#0b0d11 rough=0.86 wear=0.12
+material lcd_mint = glow color=#76e0c8 glow=0.64
+material lcd_amber = glow color=#f0bc68 glow=0.58
+material card_green = glow color=#22dc76 glow=0.88
+material key_red = paint color=#9c2824 rough=0.46
+material key_grn = paint color=#247a42 rough=0.46
+
+// Reusable 3D 7-segment numeric LCD digit shapes (viewed from +Z: -X is left, +X is right)
+// Width ~0.036, height ~0.064, bar thickness 0.0072 for crisp macro readability at 8-15 ft
+// Distinct bar names per shape prevent any naming ambiguity; bars separated cleanly at junctions
+shape seg_0
+  s0_a: box (0.022,0.0070,0.005) at=(0,0.028,0)
+  s0_d: box (0.022,0.0070,0.005) at=(0,-0.028,0)
+  s0_f: box (0.0070,0.021,0.005) at=(-0.014,0.014,0)
+  s0_b: box (0.0070,0.021,0.005) at=(0.014,0.014,0)
+  s0_e: box (0.0070,0.021,0.005) at=(-0.014,-0.014,0)
+  s0_c: box (0.0070,0.021,0.005) at=(0.014,-0.014,0)
+
+shape seg_1
+  s1_b: box (0.0070,0.021,0.005) at=(0.006,0.014,0)
+  s1_c: box (0.0070,0.021,0.005) at=(0.006,-0.014,0)
+
+shape seg_3
+  s3_a: box (0.022,0.0070,0.005) at=(0,0.028,0)
+  s3_b: box (0.0070,0.021,0.005) at=(0.014,0.014,0)
+  s3_g: box (0.022,0.0070,0.005) at=(0,0,0)
+  s3_c: box (0.0070,0.021,0.005) at=(0.014,-0.014,0)
+  s3_d: box (0.022,0.0070,0.005) at=(0,-0.028,0)
+
+shape seg_4
+  s4_f: box (0.0070,0.021,0.005) at=(-0.014,0.014,0)
+  s4_g: box (0.022,0.0070,0.005) at=(0,0,0)
+  s4_b: box (0.0070,0.021,0.005) at=(0.014,0.014,0)
+  s4_c: box (0.0070,0.021,0.005) at=(0.014,-0.014,0)
+
+shape seg_5
+  s5_a: box (0.022,0.0070,0.005) at=(0,0.028,0)
+  s5_f: box (0.0070,0.021,0.005) at=(-0.014,0.014,0)
+  s5_g: box (0.022,0.0070,0.005) at=(0,0,0)
+  s5_c: box (0.0070,0.021,0.005) at=(0.014,-0.014,0)
+  s5_d: box (0.022,0.0070,0.005) at=(0,-0.028,0)
+
+shape seg_8
+  s8_a: box (0.022,0.0070,0.005) at=(0,0.028,0)
+  s8_g: box (0.022,0.0070,0.005) at=(0,0,0)
+  s8_d: box (0.022,0.0070,0.005) at=(0,-0.028,0)
+  s8_f: box (0.0070,0.021,0.005) at=(-0.014,0.014,0)
+  s8_b: box (0.0070,0.021,0.005) at=(0.014,0.014,0)
+  s8_e: box (0.0070,0.021,0.005) at=(-0.014,-0.014,0)
+  s8_c: box (0.0070,0.021,0.005) at=(0.014,-0.014,0)
+
+shape seg_dlr
+  sd_a: box (0.020,0.006,0.005) at=(0,0.024,0)
+  sd_g: box (0.020,0.006,0.005) at=(0,0,0)
+  sd_d: box (0.020,0.006,0.005) at=(0,-0.024,0)
+  sd_f: box (0.006,0.018,0.005) at=(-0.011,0.012,0)
+  sd_c: box (0.006,0.018,0.005) at=(0.011,-0.012,0)
+  sd_bar: box (0.005,0.064,0.005) at=(0,0,0)
+
+// Beveled concrete plinth, weathered dark-stainless base mounting flange with anchor bolts & heavy scuff kickplate
+scuff_apron: box (1.24,0.036,0.82) at=(0,0.018,0) round=0.006 mat=apron_rub
+base: box (1.16,0.145,0.74) at=(0,0.098,0) round=0.020 mat=plinth_conc
+steel_skirt: box (1.19,0.082,0.77) at=(0,0.078,0) round=0.009 mat=pump_skirt
+curb_trim: box (1.20,0.028,0.78) at=(0,0.170,0) round=0.005 mat=scuff_dark
+// Bolted weathered stainless base mounting flange sitting cleanly atop concrete curb trim (y=0.184..0.214)
+base_flange: box (1.14,0.030,0.75) at=(0,0.197,0) round=0.006 mat=scuff_dark
+mirror x
+  flange_wash_f: cylinder 0.024 0.008 at=(0.48,0.214,0.340) sides=12 mat=pump_trim
+  flange_wash_b: cylinder 0.024 0.008 at=(0.48,0.214,-0.340) sides=12 mat=pump_trim
+  flange_bolt_f: cylinder 0.015 0.024 at=(0.48,0.228,0.340) sides=6 mat=noz_alum
+  flange_bolt_b: cylinder 0.015 0.024 at=(0.48,0.228,-0.340) sides=6 mat=noz_alum
+flange_bolt_cf: cylinder 0.015 0.024 at=(0,0.228,0.340) sides=6 mat=noz_alum
+flange_bolt_cb: cylinder 0.015 0.024 at=(0,0.228,-0.340) sides=6 mat=noz_alum
+// Weathered dark-stainless scuff kickplate with horizontal impact ribs, boot rub grime & drip lip
+kick: box (1.02,0.125,0.62) at=(0,0.254,0) round=0.010 mat=pump_skirt
+kick_plate_f: box (0.94,0.098,0.016) at=(0,0.258,0.312) round=0.004 mat=scuff_dark
+kick_rib_f1: box (0.86,0.010,0.008) at=(0,0.280,0.322) mat=pump_skirt
+kick_rib_f2: box (0.86,0.010,0.008) at=(0,0.236,0.322) mat=pump_skirt
+kick_scuff_f1: box (0.84,0.024,0.008) at=(0.02,0.258,0.320) mat=grime_scuff
+kick_scuff_f2: box (0.80,0.018,0.008) at=(-0.03,0.219,0.320) mat=grime_drip
+kick_plate_b: box (0.94,0.098,0.016) at=(0,0.258,-0.312) round=0.004 mat=scuff_dark
+kick_scuff_b1: box (0.88,0.024,0.008) at=(-0.01,0.258,-0.320) mat=grime_scuff
+kick_scuff_b2: box (0.76,0.018,0.008) at=(0.02,0.220,-0.320) mat=grime_drip
+kick_lip: box (1.07,0.024,0.64) at=(0,0.316,0) round=0.004 mat=noz_alum
+// Dark fuel-drip stain pools on mounting flange directly beneath both nozzle holsters
+drip_pool_r: box (0.09,0.008,0.26) at=(0.525,0.213,0.16) mat=grime_drip
+drip_pool_l: box (0.08,0.008,0.22) at=(-0.525,0.213,0.18) mat=grime_drip
+
+// Lower cabinet with brushed-steel side pillars, recessed service doors, latch & warning decal strips
+lower: box (0.92,0.82,0.54) at=(0,0.70,0) round=0.02 mat=pump_red
+pillar_l: box (0.11,1.62,0.56) at=(-0.47,1.10,0) round=0.015 mat=pump_trim
+pillar_r: box (0.11,1.62,0.56) at=(0.47,1.10,0) round=0.015 mat=pump_trim
+door_frame_f: box (0.78,0.72,0.016) at=(0,0.69,0.268) round=0.006 mat=pump_trim
+door_f: box (0.72,0.66,0.022) at=(0,0.69,0.275) round=0.006 mat=pump_dark
+door_lock_f: cylinder 0.012 0.014 at=(0.30,0.70,0.289) rot=(90,0,0) sides=12 mat=noz_alum
+door_vent_f1: box (0.48,0.010,0.006) at=(0,0.44,0.288) mat=scuff_dark
+door_vent_f2: box (0.48,0.010,0.006) at=(0,0.415,0.288) mat=scuff_dark
+door_frame_b: box (0.78,0.72,0.016) at=(0,0.69,-0.268) round=0.006 mat=pump_trim
+door_b: box (0.72,0.66,0.022) at=(0,0.69,-0.275) round=0.006 mat=pump_dark
+// Safety & payment placard decals, NO SMOKING plaque & lower scuff grime on service doors
+warn_y_f: box (0.64,0.024,0.008) at=(0,0.97,0.286) mat=dec_amber
+warn_r_f: box (0.64,0.018,0.008) at=(0,0.94,0.286) mat=dec_red
+decal_card_f1: box (0.10,0.062,0.006) at=(-0.22,0.85,0.287) mat=dec_blue
+decal_card_f2: box (0.10,0.062,0.006) at=(-0.09,0.85,0.287) mat=dec_amber
+decal_warn_f: box (0.24,0.072,0.006) at=(0.16,0.85,0.287) mat=sign_white
+decal_warn_bar: box (0.20,0.016,0.004) at=(0.16,0.868,0.291) mat=dec_red
+// Red NO SMOKING / STOP ENGINE safety plaque & PAY AT PUMP decal on lower door (offset slightly vs pump A)
+nosmoke_bg_f: box (0.35,0.148,0.008) at=(-0.04,0.64,0.287) mat=sign_white
+nosmoke_hdr_f: box (0.33,0.048,0.006) at=(-0.04,0.682,0.292) mat=dec_red
+nosmoke_txt1_f: text "NO SMOKING" 0.024 0.006 weight=0.18 at=(-0.04,0.682,0.296) rot=(0,180,0) scale=0.36 mat=sign_white
+nosmoke_txt2_f: text "STOP ENGINE" 0.022 0.006 weight=0.16 at=(-0.04,0.628,0.292) rot=(0,180,0) scale=0.34 mat=pump_dark
+nosmoke_ln_f: box (0.28,0.008,0.004) at=(-0.04,0.592,0.2915) mat=pump_dark
+pay_plq_bg_f: box (0.14,0.11,0.008) at=(0.22,0.56,0.287) mat=sign_white
+pay_plq_hdr_f: box (0.128,0.036,0.006) at=(0.22,0.592,0.292) mat=dec_blue
+pay_plq_txt_f: text "PAY" 0.024 0.006 weight=0.18 at=(0.22,0.592,0.296) rot=(0,180,0) scale=0.38 mat=sign_white
+pay_plq_ln1_f: box (0.10,0.010,0.004) at=(0.22,0.554,0.2915) mat=dec_blue
+pay_plq_ln2_f: box (0.08,0.008,0.004) at=(0.22,0.532,0.2915) mat=pump_dark
+door_grime_f: box (0.68,0.038,0.008) at=(0,0.384,0.286) mat=grime_scuff
+door_scuff_fr: box (0.16,0.072,0.006) at=(0.24,0.48,0.286) mat=grime_scuff
+warn_y_b: box (0.64,0.024,0.008) at=(0,0.97,-0.286) mat=dec_amber
+warn_r_b: box (0.64,0.018,0.008) at=(0,0.94,-0.286) mat=dec_red
+nosmoke_bg_b: box (0.35,0.148,0.008) at=(0.04,0.64,-0.287) mat=sign_white
+nosmoke_hdr_b: box (0.33,0.048,0.006) at=(0.04,0.682,-0.292) mat=dec_red
+nosmoke_txt1_b: text "NO SMOKING" 0.024 0.006 weight=0.18 at=(0.04,0.682,-0.296) scale=0.36 mat=sign_white
+nosmoke_txt2_b: text "STOP ENGINE" 0.022 0.006 weight=0.16 at=(0.04,0.628,-0.292) scale=0.34 mat=pump_dark
+door_grime_b: box (0.68,0.040,0.008) at=(0,0.385,-0.286) mat=grime_scuff
+// Dark fuel-drip stain streaks beneath both nozzle holsters & hose-slap scuff strips on side pillars
+drip_r_main: box (0.010,0.58,0.17) at=(0.524,0.84,0.15) mat=grime_drip
+drip_r_run1: box (0.008,0.34,0.056) at=(0.525,0.46,0.17) mat=grime_drip
+drip_r_run2: box (0.008,0.24,0.042) at=(0.525,0.52,0.09) mat=grime_drip
+hose_rub_rf: box (0.074,0.50,0.008) at=(0.478,0.76,0.280) mat=grime_scuff
+drip_l_main: box (0.010,0.52,0.16) at=(-0.524,0.87,0.15) mat=grime_drip
+drip_l_run1: box (0.008,0.30,0.050) at=(-0.525,0.51,0.18) mat=grime_drip
+drip_l_run2: box (0.008,0.22,0.036) at=(-0.525,0.55,0.10) mat=grime_drip
+hose_rub_lf: box (0.072,0.46,0.008) at=(-0.478,0.77,0.280) mat=grime_scuff
+// Pillar-mounted weights & measures inspection seal (right) & safety warning sticker (left)
+pillar_seal_r: box (0.068,0.088,0.008) at=(0.47,1.58,0.281) mat=sign_white
+pillar_seal_rb: box (0.058,0.024,0.006) at=(0.47,1.604,0.286) mat=dec_blue
+pillar_seal_rg: box (0.036,0.036,0.006) at=(0.47,1.566,0.286) mat=dec_amber
+pillar_warn_l: box (0.072,0.092,0.008) at=(-0.47,1.62,0.281) mat=sign_white
+pillar_warn_lr: box (0.062,0.030,0.006) at=(-0.47,1.644,0.286) mat=dec_red
+pillar_warn_lk: box (0.054,0.010,0.004) at=(-0.47,1.602,0.2855) mat=pump_dark
+
+// Upper dispenser head with metallic bezel divider, 7-segment numeric LCD windows, payment terminal & octane buttons
+mid_trim: box (0.94,0.036,0.58) at=(0,1.12,0) round=0.006 mat=pump_trim
+upper: box (0.86,0.66,0.50) at=(0,1.45,0) round=0.015 mat=pump_dark
+top_cap: box (1.14,0.24,0.64) at=(0,1.91,0) round=0.02 mat=pump_red
+trim_band: box (1.16,0.04,0.66) at=(0,1.80,0) round=0.005 mat=pump_trim
+
+// === FRONT (+Z) RECESSED DARK-TINTED LCD DISPLAY WITH DISTINCT 3D 7-SEGMENT DIGITS ($38.40 / 08.15) ===
+bezel_f: box (0.72,0.31,0.032) at=(0,1.60,0.254) round=0.008 mat=pump_trim
+glass_f: box (0.66,0.255,0.018) at=(0,1.60,0.268) mat=lcd_bg
+// Dark rubber glazing perimeter gasket + reflective dark-glass cover pane framing LED readouts
+lcd_gask_ft: box (0.664,0.014,0.018) at=(0,1.724,0.279) bevel=0.003 mat=lcd_gasket
+lcd_gask_fb: box (0.664,0.014,0.018) at=(0,1.476,0.279) bevel=0.003 mat=lcd_gasket
+lcd_gask_fl: box (0.014,0.260,0.018) at=(-0.326,1.600,0.279) bevel=0.003 mat=lcd_gasket
+lcd_gask_fr: box (0.014,0.260,0.018) at=(0.326,1.600,0.279) bevel=0.003 mat=lcd_gasket
+lcd_glaze_f: box (0.642,0.238,0.004) at=(0,1.600,0.287) bevel=0.001 mat=lcd_glaze
+mirror x
+  lcd_riv_ft: cylinder 0.0055 0.006 at=(0.340,1.736,0.272) rot=(90,0,0) sides=8 mat=noz_alum
+  lcd_riv_fb: cylinder 0.0055 0.006 at=(0.340,1.464,0.272) rot=(90,0,0) sides=8 mat=noz_alum
+// Recessed sub-window dividers separating SALE ($38.40) and GALLONS (08.15) readouts
+lcd_div_f: box (0.62,0.014,0.012) at=(0,1.598,0.276) mat=pump_trim
+lcd_win_top_f: box (0.60,0.096,0.006) at=(0,1.660,0.276) mat=lcd_bg
+lcd_win_bot_f: box (0.60,0.092,0.006) at=(0,1.538,0.276) mat=lcd_bg
+// Crisp micro labels on left of each LCD window
+lbl_sale_f: text "SALE" 0.044 0.006 weight=0.18 at=(-0.210,1.662,0.281) rot=(0,180,0) scale=0.44 mat=sign_white
+lbl_gal_f: text "GAL" 0.044 0.006 weight=0.18 at=(-0.210,1.538,0.281) rot=(0,180,0) scale=0.44 mat=sign_white
+// Upper LCD: "$38.40" in glowing mint 7-segment bars
+lcd_f_dlr: seg_dlr at=(-0.088,1.660,0.281) mat=lcd_mint
+lcd_f_s1: seg_3 at=(-0.032,1.660,0.281) mat=lcd_mint
+lcd_f_s2: seg_8 at=(0.020,1.660,0.281) mat=lcd_mint
+lcd_f_sdot: box (0.009,0.009,0.005) at=(0.052,1.635,0.281) mat=lcd_mint
+lcd_f_s3: seg_4 at=(0.084,1.660,0.281) mat=lcd_mint
+lcd_f_s4: seg_0 at=(0.136,1.660,0.281) mat=lcd_mint
+// Lower LCD: "08.15" in glowing amber 7-segment bars
+lcd_f_g1: seg_0 at=(-0.044,1.538,0.281) mat=lcd_amber
+lcd_f_g2: seg_8 at=(0.008,1.538,0.281) mat=lcd_amber
+lcd_f_gdot: box (0.009,0.009,0.005) at=(0.040,1.513,0.281) mat=lcd_amber
+lcd_f_g3: seg_1 at=(0.068,1.538,0.281) mat=lcd_amber
+lcd_f_g4: seg_5 at=(0.116,1.538,0.281) mat=lcd_amber
+
+// === BACK (-Z) RECESSED DARK-TINTED LCD DISPLAY WITH DISTINCT 3D 7-SEGMENT DIGITS ($38.40 / 08.15) ===
+bezel_b: box (0.72,0.31,0.032) at=(0,1.60,-0.254) round=0.008 mat=pump_trim
+glass_b: box (0.66,0.255,0.018) at=(0,1.60,-0.268) mat=lcd_bg
+lcd_gask_bt: box (0.664,0.014,0.018) at=(0,1.724,-0.279) bevel=0.003 mat=lcd_gasket
+lcd_gask_bb: box (0.664,0.014,0.018) at=(0,1.476,-0.279) bevel=0.003 mat=lcd_gasket
+lcd_gask_bl: box (0.014,0.260,0.018) at=(-0.326,1.600,-0.279) bevel=0.003 mat=lcd_gasket
+lcd_gask_br: box (0.014,0.260,0.018) at=(0.326,1.600,-0.279) bevel=0.003 mat=lcd_gasket
+lcd_glaze_b: box (0.642,0.238,0.004) at=(0,1.600,-0.287) bevel=0.001 mat=lcd_glaze
+lcd_div_b: box (0.62,0.014,0.012) at=(0,1.598,-0.276) mat=pump_trim
+lbl_sale_b: text "SALE" 0.044 0.006 weight=0.18 at=(0.210,1.662,-0.281) scale=0.44 mat=sign_white
+lbl_gal_b: text "GAL" 0.044 0.006 weight=0.18 at=(0.210,1.538,-0.281) scale=0.44 mat=sign_white
+lcd_b_dlr: seg_dlr at=(0.088,1.660,-0.281) rot=(0,180,0) mat=lcd_mint
+lcd_b_s1: seg_3 at=(0.032,1.660,-0.281) rot=(0,180,0) mat=lcd_mint
+lcd_b_s2: seg_8 at=(-0.020,1.660,-0.281) rot=(0,180,0) mat=lcd_mint
+lcd_b_sdot: box (0.009,0.009,0.005) at=(-0.052,1.635,-0.281) mat=lcd_mint
+lcd_b_s3: seg_4 at=(-0.084,1.660,-0.281) rot=(0,180,0) mat=lcd_mint
+lcd_b_s4: seg_0 at=(-0.136,1.660,-0.281) rot=(0,180,0) mat=lcd_mint
+lcd_b_g1: seg_0 at=(0.044,1.538,-0.281) rot=(0,180,0) mat=lcd_amber
+lcd_b_g2: seg_8 at=(-0.008,1.538,-0.281) rot=(0,180,0) mat=lcd_amber
+lcd_b_gdot: box (0.009,0.009,0.005) at=(-0.040,1.513,-0.281) mat=lcd_amber
+lcd_b_g3: seg_1 at=(-0.068,1.538,-0.281) rot=(0,180,0) mat=lcd_amber
+lcd_b_g4: seg_5 at=(-0.116,1.538,-0.281) rot=(0,180,0) mat=lcd_amber
+
+// === FRONT (+Z) PAYMENT TERMINAL: GLOWING GREEN CARD-READER BEZEL + 4x3 STAINLESS PIN KEYPAD + RECEIPT SLOT ===
+pay_plate_f: box (0.265,0.265,0.022) at=(-0.235,1.295,0.260) round=0.006 mat=pump_trim
+pay_recess_f: box (0.235,0.235,0.012) at=(-0.235,1.295,0.270) round=0.004 mat=pump_dark
+// Glowing green card-reader bezel + black swipe slot (upper-left of payment terminal)
+card_body_f: box (0.105,0.076,0.022) at=(-0.295,1.370,0.280) round=0.005 mat=scuff_dark
+card_glow_f: box (0.088,0.026,0.014) at=(-0.295,1.368,0.292) round=0.003 mat=card_green
+card_slit_f: box (0.076,0.008,0.010) at=(-0.295,1.368,0.298) mat=lcd_bg
+// Receipt dispenser bezel + silver lip + exit slot (upper-right of payment terminal)
+rcpt_bez_f: box (0.095,0.068,0.018) at=(-0.175,1.370,0.278) round=0.004 mat=scuff_dark
+rcpt_lip_f: box (0.078,0.022,0.012) at=(-0.175,1.366,0.288) round=0.002 mat=noz_alum
+rcpt_slit_f: box (0.066,0.007,0.008) at=(-0.175,1.368,0.293) mat=lcd_bg
+// Angled 4x3 stainless PIN keypad + Cancel/Enter accent keys (lower section of payment terminal)
+pin_tray_f: box (0.185,0.132,0.018) at=(-0.235,1.248,0.278) rot=(10,0,0) round=0.004 mat=scuff_dark
+repeat kr 4
+  repeat kc 3
+    pin_key_f: box (0.028,0.018,0.012) at=(-0.294+kc*0.040,1.292-kr*0.027,0.294+kr*0.0048) rot=(10,0,0) round=0.002 mat=noz_alum
+pin_act_r_f: box (0.024,0.022,0.012) at=(-0.168,1.286,0.295) rot=(10,0,0) round=0.002 mat=key_red
+pin_act_y_f: box (0.024,0.022,0.012) at=(-0.168,1.254,0.300) rot=(10,0,0) round=0.002 mat=dec_amber
+pin_act_g_f: box (0.024,0.022,0.012) at=(-0.168,1.222,0.305) rot=(10,0,0) round=0.002 mat=key_grn
+
+// === FRONT (+Z) 3 COLOR-CODED RECESSED OCTANE GRADE PUSH-BUTTONS (87 YELLOW, 89 BLUE, 91 RED) ===
+// Octane 87 (Regular — Yellow)
+btn_f1: box (0.128,0.185,0.026) at=(-0.01,1.285,0.262) round=0.006 mat=pump_trim
+btn_f1_cav: box (0.108,0.165,0.014) at=(-0.01,1.285,0.274) round=0.003 mat=pump_dark
+btn_f1_hdr: box (0.098,0.026,0.010) at=(-0.01,1.350,0.280) mat=dec_amber
+btn_f1_plq: box (0.094,0.068,0.010) at=(-0.01,1.298,0.280) round=0.002 mat=sign_white
+btn_f1_num: text "87" 0.056 0.005 weight=0.22 at=(-0.01,1.298,0.286) rot=(0,180,0) scale=0.46 mat=pump_dark
+btn_f1_pad: box (0.096,0.044,0.018) at=(-0.01,1.232,0.284) round=0.004 mat=dec_amber
+
+// Octane 89 (Plus — Blue)
+btn_f2: box (0.128,0.185,0.026) at=(0.135,1.285,0.262) round=0.006 mat=pump_trim
+btn_f2_cav: box (0.108,0.165,0.014) at=(0.135,1.285,0.274) round=0.003 mat=pump_dark
+btn_f2_hdr: box (0.098,0.026,0.010) at=(0.135,1.350,0.280) mat=dec_blue
+btn_f2_plq: box (0.094,0.068,0.010) at=(0.135,1.298,0.280) round=0.002 mat=sign_white
+btn_f2_num: text "89" 0.056 0.005 weight=0.22 at=(0.135,1.298,0.286) rot=(0,180,0) scale=0.46 mat=pump_dark
+btn_f2_pad: box (0.096,0.044,0.018) at=(0.135,1.232,0.284) round=0.004 mat=dec_blue
+
+// Octane 91 (Premium — Red)
+btn_f3: box (0.128,0.185,0.026) at=(0.280,1.285,0.262) round=0.006 mat=pump_trim
+btn_f3_cav: box (0.108,0.165,0.014) at=(0.280,1.285,0.274) round=0.003 mat=pump_dark
+btn_f3_hdr: box (0.098,0.026,0.010) at=(0.280,1.350,0.280) mat=dec_red
+btn_f3_plq: box (0.094,0.068,0.010) at=(0.280,1.298,0.280) round=0.002 mat=sign_white
+btn_f3_num: text "91" 0.056 0.005 weight=0.22 at=(0.280,1.298,0.286) rot=(0,180,0) scale=0.46 mat=pump_dark
+btn_f3_pad: box (0.096,0.044,0.018) at=(0.280,1.232,0.284) round=0.004 mat=dec_red
+
+// === BACK (-Z) PAYMENT TERMINAL & OCTANE BUTTONS ===
+pay_plate_b: box (0.265,0.265,0.022) at=(0.235,1.295,-0.260) round=0.006 mat=pump_trim
+pay_recess_b: box (0.235,0.235,0.012) at=(0.235,1.295,-0.270) round=0.004 mat=pump_dark
+card_glow_b: box (0.088,0.026,0.014) at=(0.295,1.368,-0.286) round=0.003 mat=card_green
+btn_b1: box (0.128,0.185,0.026) at=(0.01,1.285,-0.262) round=0.006 mat=pump_trim
+btn_b1_plq: box (0.094,0.068,0.010) at=(0.01,1.298,-0.280) mat=sign_white
+btn_b1_pad: box (0.096,0.044,0.018) at=(0.01,1.232,-0.284) round=0.004 mat=dec_amber
+btn_b2: box (0.128,0.185,0.026) at=(-0.135,1.285,-0.262) round=0.006 mat=pump_trim
+btn_b2_plq: box (0.094,0.068,0.010) at=(-0.135,1.298,-0.280) mat=sign_white
+btn_b2_pad: box (0.096,0.044,0.018) at=(-0.135,1.232,-0.284) round=0.004 mat=dec_blue
+btn_b3: box (0.128,0.185,0.026) at=(-0.280,1.285,-0.262) round=0.006 mat=pump_trim
+btn_b3_plq: box (0.094,0.068,0.010) at=(-0.280,1.298,-0.280) mat=sign_white
+btn_b3_pad: box (0.096,0.044,0.018) at=(-0.280,1.232,-0.284) round=0.004 mat=dec_red
+
+// RIGHT-FRONT unmistakable nozzle holster, brushed-aluminum fuel nozzle w/ crimson boot & wide sweeping charcoal hose
+holster_r: box (0.13,0.34,0.18) at=(0.505,1.33,0.15) rot=(0,-16,0) round=0.012 mat=pump_dark
+holster_r_lip: box (0.14,0.030,0.19) at=(0.505,1.49,0.15) rot=(0,-16,0) round=0.005 mat=noz_alum
+holster_r_bot: box (0.14,0.026,0.19) at=(0.505,1.165,0.15) rot=(0,-16,0) round=0.005 mat=pump_trim
+noz_body_r: box (0.092,0.195,0.140) at=(0.578,1.29,0.194) rot=(0,-18,8) round=0.014 mat=noz_alum
+noz_shroud_r: box (0.096,0.095,0.148) at=(0.576,1.33,0.194) rot=(0,-18,8) round=0.014 mat=boot_red
+noz_grip_r: box (0.056,0.15,0.050) at=(0.588,1.20,0.224) rot=(12,-18,10) round=0.008 mat=hose_rub
+noz_guard_f_r: box (0.038,0.125,0.020) at=(0.588,1.21,0.156) rot=(0,-18,8) round=0.005 mat=noz_alum
+noz_guard_b_r: box (0.040,0.022,0.084) at=(0.590,1.155,0.192) rot=(0,-18,8) round=0.005 mat=noz_alum
+noz_trig_r: box (0.022,0.082,0.016) at=(0.588,1.21,0.184) rot=(16,-18,8) round=0.004 mat=noz_alum
+noz_latch_r: box (0.026,0.016,0.026) at=(0.589,1.168,0.194) rot=(0,-18,8) bevel=0.002 mat=pump_trim
+noz_bellows_r: cylinder 0.036 0.058 at=(0.556,1.385,0.180) rot=(-10,0,14) sides=14 mat=boot_red
+noz_bel_r1: torus 0.038 0.006 at=(0.560,1.372,0.182) rot=(80,0,14) sides=14 ring=8 mat=boot_red
+noz_bel_r2: torus 0.038 0.006 at=(0.554,1.396,0.178) rot=(80,0,14) sides=14 ring=8 mat=boot_red
+noz_splash_r: cylinder 0.044 0.010 at=(0.551,1.416,0.176) rot=(-10,0,14) sides=16 mat=hose_rub
+noz_spout_r: cylinder 0.017 0.21 at=(0.546,1.46,0.172) rot=(-10,0,14) sides=14 mat=noz_alum
+swivel_r: cylinder 0.032 0.13 at=(0.535,1.74,0.15) rot=(0,0,90) sides=14 mat=noz_alum
+swivel_nut_r: cylinder 0.040 0.036 at=(0.592,1.74,0.15) rot=(0,0,90) sides=12 mat=pump_trim
+hose_r: pipe [(0.54,1.74,0.15),(0.68,1.58,0.185),(0.76,1.24,0.22),(0.76,0.82,0.22),(0.72,0.56,0.205),(0.64,0.48,0.20),(0.575,0.56,0.208),(0.568,0.86,0.214),(0.584,1.15,0.224)] r=0.028 smooth=8 sides=16 mat=hose_rub
+coup_r: cylinder 0.037 0.085 at=(0.682,1.56,0.186) rot=(10,0,-26) sides=14 mat=noz_alum
+coup_band_r: cylinder 0.042 0.018 at=(0.682,1.56,0.186) rot=(10,0,-26) sides=14 mat=boot_red
+hose_strain_r: cylinder 0.033 0.072 at=(0.758,1.18,0.220) rot=(0,0,4) sides=14 mat=scuff_dark
+hose_clamp_r: box (0.082,0.034,0.042) at=(0.535,0.92,0.212) bevel=0.004 mat=pump_trim
+ferrule_r: cylinder 0.035 0.056 at=(0.584,1.15,0.224) rot=(10,-18,8) sides=14 mat=noz_alum
+
+// LEFT-FRONT unmistakable nozzle holster, brushed-aluminum fuel nozzle w/ high-vis yellow boot & wide sweeping charcoal hose
+holster_l: box (0.13,0.34,0.18) at=(-0.505,1.33,0.15) rot=(0,16,0) round=0.012 mat=pump_dark
+holster_l_lip: box (0.14,0.030,0.19) at=(-0.505,1.49,0.15) rot=(0,16,0) round=0.005 mat=noz_alum
+holster_l_bot: box (0.14,0.026,0.19) at=(-0.505,1.165,0.15) rot=(0,16,0) round=0.005 mat=pump_trim
+noz_body_l: box (0.092,0.195,0.140) at=(-0.578,1.29,0.194) rot=(0,18,-8) round=0.014 mat=noz_alum
+noz_shroud_l: box (0.096,0.095,0.148) at=(-0.576,1.33,0.194) rot=(0,18,-8) round=0.014 mat=boot_yel
+noz_grip_l: box (0.056,0.15,0.050) at=(-0.588,1.20,0.224) rot=(12,18,-10) round=0.008 mat=hose_rub
+noz_guard_f_l: box (0.038,0.125,0.020) at=(-0.588,1.21,0.156) rot=(0,18,-8) round=0.005 mat=noz_alum
+noz_guard_b_l: box (0.040,0.022,0.084) at=(-0.590,1.155,0.192) rot=(0,18,-8) round=0.005 mat=noz_alum
+noz_trig_l: box (0.022,0.082,0.016) at=(-0.588,1.21,0.184) rot=(16,18,-8) round=0.004 mat=noz_alum
+noz_latch_l: box (0.026,0.016,0.026) at=(-0.589,1.168,0.194) rot=(0,18,-8) bevel=0.002 mat=pump_trim
+noz_bellows_l: cylinder 0.036 0.058 at=(-0.556,1.385,0.180) rot=(-10,0,-14) sides=14 mat=boot_yel
+noz_bel_l1: torus 0.038 0.006 at=(-0.560,1.372,0.182) rot=(80,0,-14) sides=14 ring=8 mat=boot_yel
+noz_bel_l2: torus 0.038 0.006 at=(-0.554,1.396,0.178) rot=(80,0,-14) sides=14 ring=8 mat=boot_yel
+noz_splash_l: cylinder 0.044 0.010 at=(-0.551,1.416,0.176) rot=(-10,0,-14) sides=16 mat=hose_rub
+noz_spout_l: cylinder 0.017 0.21 at=(-0.546,1.46,0.172) rot=(-10,0,-14) sides=14 mat=noz_alum
+swivel_l: cylinder 0.032 0.13 at=(-0.535,1.74,0.15) rot=(0,0,90) sides=14 mat=noz_alum
+swivel_nut_l: cylinder 0.040 0.036 at=(-0.592,1.74,0.15) rot=(0,0,90) sides=12 mat=pump_trim
+hose_l: pipe [(-0.54,1.74,0.15),(-0.68,1.58,0.185),(-0.76,1.24,0.22),(-0.76,0.82,0.22),(-0.72,0.56,0.205),(-0.64,0.48,0.20),(-0.575,0.56,0.208),(-0.568,0.86,0.214),(-0.584,1.15,0.224)] r=0.028 smooth=8 sides=16 mat=hose_rub
+coup_l: cylinder 0.037 0.085 at=(-0.682,1.56,0.186) rot=(10,0,26) sides=14 mat=noz_alum
+coup_band_l: cylinder 0.042 0.018 at=(-0.682,1.56,0.186) rot=(10,0,26) sides=14 mat=boot_yel
+hose_strain_l: cylinder 0.033 0.072 at=(-0.758,1.18,0.220) rot=(0,0,-4) sides=14 mat=scuff_dark
+hose_clamp_l: box (0.082,0.034,0.042) at=(-0.535,0.92,0.212) bevel=0.004 mat=pump_trim
+ferrule_l: cylinder 0.035 0.056 at=(-0.584,1.15,0.224) rot=(10,18,-8) sides=14 mat=noz_alum
+
+// Front & back FUEL signage + PAY AT PUMP & state inspection seal stickers on top cap
+sign_f: text "FUEL" 0.09 0.016 weight=0.18 at=(0,1.92,0.324) rot=(0,180,0) scale=0.45 mat=sign_white
+sign_b: text "FUEL" 0.09 0.016 weight=0.18 at=(0,1.92,-0.324) scale=0.45 mat=sign_white
+top_pay_bg_f: box (0.20,0.092,0.008) at=(-0.40,1.91,0.321) mat=sign_white
+top_pay_hdr_f: box (0.184,0.044,0.006) at=(-0.40,1.926,0.326) mat=dec_blue
+top_pay_txt_f: text "PAY" 0.028 0.006 weight=0.18 at=(-0.40,1.926,0.330) rot=(0,180,0) scale=0.40 mat=sign_white
+top_pay_bar_f: box (0.16,0.012,0.004) at=(-0.40,1.884,0.3255) mat=dec_blue
+seal_bg_f: box (0.105,0.110,0.008) at=(0.41,1.91,0.321) mat=sign_white
+seal_hdr_f: box (0.094,0.028,0.006) at=(0.41,1.944,0.326) mat=dec_blue
+seal_disc_f: box (0.048,0.048,0.006) at=(0.41,1.902,0.326) mat=dec_amber
+seal_bar_f: box (0.072,0.008,0.004) at=(0.41,1.868,0.3255) mat=pump_dark

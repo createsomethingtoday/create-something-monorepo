@@ -1,0 +1,30 @@
+model meter_box ground=no
+material box_steel = steel color=#5a636e rough=0.52 wear=0.4
+material conduit = steel color=#6b7480 rough=0.45 wear=0.35
+material clamp = iron color=#2a2f38 rough=0.55
+material warn_y = paint color=#d8a422 rough=0.45
+material dial_dark = gunmetal color=#1a1e24 rough=0.4
+style mat=box_steel
+
+// Main utility electrical enclosure mounted flush on z=0 facing +Z
+enclosure: box (0.54,0.76,0.22) at=(0,0,0.11) round=0.012
+door: box (0.48,0.68,0.025) at=(0,0,0.225) round=0.008
+latch: box (0.04,0.10,0.035) at=(0.20,-0.02,0.242) round=0.005 mat=clamp
+warn_plate: box (0.16,0.09,0.008) at=(0,-0.22,0.240) mat=warn_y
+
+// Circular kWh meter socket collar, glass dome, and inner dial ring
+collar: cylinder 0.125 0.045 at=(0,0.12,0.248) rot=(90,0,0) sides=24 mat=clamp
+dial_bg: cylinder 0.102 0.03 at=(0,0.12,0.265) rot=(90,0,0) sides=24 mat=dial_dark
+dial_face: cylinder 0.082 0.012 at=(0,0.12,0.282) rot=(90,0,0) sides=24 mat=paint color=#ced4dc
+dome: cylinder 0.108 0.075 at=(0,0.12,0.295) rot=(90,0,0) sides=24 mat=glass
+
+// Upper & lower rigid galvanized steel conduit risers with wall straps
+pipe_up_l: cylinder 0.028 1.55 at=(-0.14,1.12,0.06) sides=14 mat=conduit
+pipe_up_r: cylinder 0.022 1.35 at=(0.14,1.02,0.06) sides=14 mat=conduit
+pipe_dn: cylinder 0.032 1.35 at=(0,-1.02,0.06) sides=14 mat=conduit
+junction: box (0.18,0.16,0.12) at=(-0.14,1.25,0.08) round=0.008 mat=conduit
+
+repeat c 3
+  strap_u: box (0.10,0.035,0.07) at=(-0.14,0.58+c*0.46,0.05) mat=clamp
+repeat d 2
+  strap_d: box (0.11,0.035,0.07) at=(0,-0.62-d*0.48,0.05) mat=clamp

@@ -1,0 +1,41 @@
+about Goldilocks H17 seamless rough crushed-basalt Seattle asphalt (size=1.6 m -> 1.56 mm/texel, depth=0.0215, strictly integer frequencies for 100% seamless tiling, ZERO 1.6 m repeating puddle spots!): matte-damp coarse 2-5 mm basalt mineral grit (pebble_48/96, grit_32/64, sand_128/192) with sharp stone-facet height contrast, raised matte-damp roughness strictly inside 0.46..0.70 (eliminating wet-epoxy/plastic sheen on non-puddle tarmac), dark wet crevices #0d1016 vs lighter basalt mineral flecks #3b4454 — all sharp mirror puddles are driven in infinite non-repeating world space by sdf_hyper.blood
+size = 1.6
+// H17 sharply boosted crushed-basalt stone relief depth=0.0215 (upgraded from H07 depth = 0.0028 / H09 depth = 0.0050 / H10 depth = 0.0082 / H12 depth = 0.0116 / H15 depth = 0.0145 / H16 depth = 0.0115)
+depth = 0.0215
+// High-frequency crushed-stone facets & sparkling wet mineral grit (strictly integer frequencies -> 100% seamless at 1.6 m)
+grit_32 = fbm(32, octaves=3)
+grit_64 = fbm(64, octaves=3)
+sand_128 = fbm(128, octaves=2)
+sand_192 = fbm(192, octaves=2)
+pebble_48 = worley(48, jitter=0.95)
+pebble_96 = worley(96, jitter=0.95)
+pebble_chip = smooth(pebble_48.edge, 0.025, 0.145) * 0.46 + smooth(pebble_96.edge, 0.025, 0.155) * 0.54
+pebble_var = rand(pebble_48.id) * 0.48 + rand(pebble_96.id) * 0.52
+pebble_pores = (1 - smooth(pebble_48.edge, 0.015, 0.115)) * 0.48 + (1 - smooth(pebble_96.edge, 0.015, 0.125)) * 0.52
+// Gentle micro-undulation & subtle damp-band variation (strictly integer frequencies, ZERO binary 1.6 m puddle spots!)
+undul = fbm(1, octaves=2)
+damp_band = fbm(2, octaves=2) * 0.45 + fbm(4, octaves=2) * 0.55
+// Ultra-subtle high-frequency hairline micro-pores (zero recognizable 1.6 m crack loops; evolved from H07 crack_zone = smooth(fbm(2, octaves=3), 0.56, 0.82) / crack_pool = clamp((tar_vein * 0.55 + fine_crack * 0.35) * crack_zone) / - crack_pool * 0.025)
+pore_cells = worley(16, jitter=0.95)
+hairline_pore = (1 - smooth(warp(pore_cells.edge, fbm(32, octaves=2), amount=0.008), 0.0, 0.0085)) * smooth(fbm(8, octaves=2), 0.54, 0.86)
+// High-contrast 2-5 mm crushed-basalt facet relief & deep wet micro-crevice occlusion (no flattened 1.6 m puddle patches)
+fine_grit = grit_64 * 0.28 + sand_128 * 0.40 + sand_192 * 0.32
+mineral_glint = smooth(pebble_var, 0.62, 0.95) * pebble_chip * smooth(sand_128, 0.34, 0.76) * smooth(sand_192, 0.32, 0.74)
+pebble_crest = pebble_chip * (0.28 + pebble_var * 0.72) + mineral_glint * 0.24
+height = clamp(0.24 + undul * 0.03 + fine_grit * 0.44 + pebble_crest * 0.48 - pebble_pores * 0.26 - hairline_pore * 0.08)
+occlusion = clamp(0.94 - pebble_pores * 0.28 - (1 - fine_grit) * 0.14 - hairline_pore * 0.18)
+// Dark wet-slate Seattle crushed basalt (#13171f..#202632) with dark wet crevices (#0d1016) vs lighter basalt mineral flecks (#3b4454) (evolved from H07 #0a0c10, #12151a, #1d2128)
+bitumen_col = ramp(grit_32 * 0.44 + grit_64 * 0.40 + damp_band * 0.16, #11151d, #161b25, #1b212c)
+grit_col = ramp(pebble_var * 0.52 + fine_grit * 0.48, #13171f, #1a202b, #202632)
+sparkle_mask = clamp(mineral_glint * 0.94 + smooth(pebble_var, 0.68, 0.97) * pebble_chip * smooth(sand_128, 0.38, 0.78) * 0.48)
+with_grit = mix(bitumen_col, grit_col, clamp(fine_grit * 0.58 + pebble_chip * 0.42))
+with_flecks = mix(with_grit, #3b4454, sparkle_mask * 0.52)
+with_pores = mix(with_flecks, #0d1016, pebble_pores * 0.48)
+color = mix(with_pores, #0a0d12, clamp(hairline_pore * 0.46))
+// H17 matte-damp rough Seattle basalt roughness strictly inside 0.46..0.70 (kills smooth wet-epoxy smear on non-puddle tarmac & stays above 0.45 SSR cutoff; upgraded from H07 flat_rough = mix(0.32, 0.22, / crest_rough = mix(0.36, 0.44, / rough = max(0.10, min(0.52, / H16 rough = max(0.18, min(0.44, tarmac_rough)))
+damp_sheen = clamp(damp_band * 0.48 + grit_32 * 0.52)
+binder_rough = mix(0.56, 0.46, damp_sheen)
+stone_rough = mix(0.58, 0.70, clamp(grit_64 * 0.28 + sand_128 * 0.36 + sand_192 * 0.24 + pebble_var * 0.12))
+crest_mask = smooth(fine_grit * 0.48 + pebble_crest * 0.52, 0.24, 0.74)
+tarmac_rough = mix(binder_rough, stone_rough, crest_mask) - mineral_glint * 0.04 + pebble_pores * 0.05 + hairline_pore * 0.05
+rough = max(0.46, min(0.70, tarmac_rough))

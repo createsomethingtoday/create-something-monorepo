@@ -1,0 +1,23 @@
+about Weathered Seattle board-formwork poured concrete with shutter panel seams, tie-rod holes, aggregate micro-pitting, damp water-stain mottling, and matte-to-damp roughness contrast
+size = 3.2
+depth = 0.011
+form = tiles(2, 4, gap=0.014, bevel=0.010, round=0, wobble=0.004, vary=0.02)
+board_grain = fbm(3, y=28, octaves=3)
+tie = scatter(4, shape=pebble, length=0.042, width=0.042, layers=1, vary=0, jitter=0).mask
+bugholes = scatter(28, shape=pebble, length=0.14, width=0.12, layers=2, amount=0.34, vary=0.75).mask
+hairline = cracks(3, width=0.012, wander=0.35, amount=0.30)
+mottle = fbm(3, octaves=5)
+grain = fbm(48, octaves=4)
+micro = fbm(120, octaves=2)
+speck = smooth(grain * 0.55 + micro * 0.45, 0.58, 0.86)
+damp_patch = smooth(fbm(2, octaves=4), 0.42, 0.78)
+runoff = leaks(10, length=0.72, width=0.45, amount=0.58)
+damp = clamp(runoff * 0.65 + damp_patch * 0.50)
+height = clamp(0.62 + (rand(form.id) - 0.5) * 0.08 + (board_grain - 0.5) * 0.06 + (mottle - 0.5) * 0.08 + (grain - 0.5) * 0.10 + (micro - 0.5) * 0.06 - form.gap * 0.34 - tie * 0.42 - bugholes * 0.24 - hairline * 0.20)
+occlusion = clamp(1 - form.gap * 0.48 - tie * 0.55 - bugholes * 0.28 - hairline * 0.30)
+panel_col = vary(ramp(mottle * 0.52 + board_grain * 0.24 + grain * 0.24, #2b3038, #3d434d, #525964), rand(form.id), 0.02, 0.08, 0.12)
+agg_col = mix(mix(panel_col, #666d78, speck * 0.24 * (1 - damp * 0.45)), #1b1f26, clamp(bugholes * 0.42 + form.gap * 0.52 + tie * 0.58 + hairline * 0.46))
+color = mix(agg_col, agg_col * #626873, damp * 0.56)
+dry_r = 0.83 + grain * 0.04 + form.gap * 0.03
+wet_r = 0.56 + grain * 0.05
+rough = clamp(mix(dry_r, wet_r, damp * (1 - form.gap * 0.75)))

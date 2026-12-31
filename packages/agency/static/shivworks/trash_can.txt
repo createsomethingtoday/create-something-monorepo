@@ -1,0 +1,20 @@
+model litter_bin ground=yes
+material green1 = paint color=#2f353d wear=0.45
+style mat=green1
+base: cylinder 0.25 0.05 at=(0,0.025,0) sides=36 bevel=0.008
+liner: tube 0.215 0.205 0.68 at=(0,0.38,0) sides=36 mat=black
+rubbish: ball (0.2,0.05,0.2) at=(0,0.6,0) mat=plastic color=#2b2d33 noise=(0.02,0.08,3)
+ring i 20 r=0.24
+  slat: box (0.014,0.62,0.052) at=(0,0.375,0) bevel=0.004
+repeat i 2
+  hoop: torus 0.246 0.014 at=(0,0.09+i*0.58,0) sides=40
+rim: torus 0.245 0.024 at=(0,0.7,0) sides=40
+ring i 4 r=0.235 start=45
+  post: cylinder 0.011 0.26 at=(0,0.83,0) mat=steel
+roof: lathe [(0.285,0),(0.28,0.025),(0.2,0.08),(0.05,0.12),(0,0.122)] smooth=4 sides=40 at=(0,0.945,0)
+lidrim: cylinder 0.28 0.012 at=(0,0.945,0) sides=40
+knob: ball 0.026 at=(0,1.08,0)
+badge: cylinder 0.06 0.012 at=(0,0.42,-0.245) rot=(90,0,0) mat=paint color=#efe9d6
+mark: gear 6 0.034 0.008 tooth=0.012 bore=0.012 at=(0,0.42,-0.253) mat=green1
+can1: cylinder 0.03 0.11 at=(0.05,0.65,-0.04) rot=(24,0,18) round=0.004 mat=aluminium color=#c8d2da
+cup1: cylinder 0.034 0.1 bottom=0.025 at=(-0.07,0.655,0.04) rot=(-18,0,24) mat=paper color=#d9543a

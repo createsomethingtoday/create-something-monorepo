@@ -1,0 +1,61 @@
+model price_pylon ground=yes
+material plinth = concrete color=#4a505a rough=0.86
+material pylon_steel = gunmetal color=#1f242c wear=0.35
+material fascia_red = paint color=#9c2522 rough=0.46 wear=0.2
+material trim_al = aluminium color=#7b8490 rough=0.38
+material cabinet = gunmetal color=#181c22 rough=0.42
+material amber_led = glow color=#ffaa3c glow=1.65
+material red_led = glow color=#e83b2c glow=1.55
+material green_led = glow color=#42d480 glow=1.35
+material sign_white = glow color=#f2e6d0 glow=1.15
+style mat=pylon_steel
+
+// Grounded concrete monument plinth & anchor plates
+base: box (1.76,0.34,0.68) at=(0,0.17,0) round=0.02 mat=plinth
+base_cap: box (1.82,0.06,0.74) at=(0,0.36,0) round=0.01 mat=plinth
+plate_l: box (0.28,0.04,0.32) at=(-0.62,0.40,0) round=0.006 mat=pylon_steel
+plate_r: box (0.28,0.04,0.32) at=(0.62,0.40,0) round=0.006 mat=pylon_steel
+
+// Twin structural steel support columns & lower cross-brace
+pole_l: box (0.16,4.85,0.20) at=(-0.62,2.82,0) round=0.015
+pole_r: box (0.16,4.85,0.20) at=(0.62,2.82,0) round=0.015
+brace_lo: box (1.16,0.10,0.12) at=(0,1.25,0) round=0.01
+
+// Upper red illuminated brand crown cabinet
+crown: box (1.72,0.76,0.34) at=(0,4.84,0) round=0.02 mat=fascia_red
+crown_top: box (1.78,0.08,0.38) at=(0,5.24,0) round=0.01 mat=trim_al
+crown_bot: box (1.78,0.07,0.38) at=(0,4.45,0) round=0.01 mat=trim_al
+brand_f: text "FUEL 24H" 0.24 0.025 weight=0.20 at=(0,4.84,0.176) rot=(0,180,0) scale=0.62 mat=sign_white
+brand_b: text "FUEL 24H" 0.24 0.025 weight=0.20 at=(0,4.84,-0.176) scale=0.62 mat=sign_white
+
+// Main darkglass LED digital price display box (double-sided)
+board: box (1.64,1.62,0.30) at=(0,3.56,0) round=0.02 mat=cabinet
+board_rim_f: box (1.56,1.52,0.025) at=(0,3.56,0.152) round=0.01 mat=trim_al
+board_glass_f: box (1.46,1.42,0.016) at=(0,3.56,0.165) mat=darkglass
+board_rim_b: box (1.56,1.52,0.025) at=(0,3.56,-0.152) round=0.01 mat=trim_al
+board_glass_b: box (1.46,1.42,0.016) at=(0,3.56,-0.165) mat=darkglass
+
+// Grade divider strips & glowing amber/red/green LED fuel prices (front +Z and back -Z)
+repeat r 2
+  div_f: box (1.40,0.025,0.01) at=(0,3.32+r*0.48,0.175) mat=trim_al
+  div_b: box (1.40,0.025,0.01) at=(0,3.32+r*0.48,-0.175) mat=trim_al
+
+lbl_reg_f: text "REG" 0.14 0.012 weight=0.18 at=(-0.44,4.04,0.176) rot=(0,180,0) scale=0.52 mat=paint color=#d6dce4
+p_reg_f: text "3.49" 0.22 0.015 weight=0.20 at=(0.24,4.04,0.178) rot=(0,180,0) scale=0.68 mat=amber_led
+lbl_mid_f: text "MID" 0.14 0.012 weight=0.18 at=(-0.44,3.56,0.176) rot=(0,180,0) scale=0.52 mat=paint color=#d6dce4
+p_mid_f: text "3.79" 0.22 0.015 weight=0.20 at=(0.24,3.56,0.178) rot=(0,180,0) scale=0.68 mat=red_led
+lbl_dsl_f: text "DSL" 0.14 0.012 weight=0.18 at=(-0.44,3.08,0.176) rot=(0,180,0) scale=0.52 mat=paint color=#d6dce4
+p_dsl_f: text "4.09" 0.22 0.015 weight=0.20 at=(0.24,3.08,0.178) rot=(0,180,0) scale=0.68 mat=green_led
+
+lbl_reg_b: text "REG" 0.14 0.012 weight=0.18 at=(0.44,4.04,-0.176) scale=0.52 mat=paint color=#d6dce4
+p_reg_b: text "3.49" 0.22 0.015 weight=0.20 at=(-0.24,4.04,-0.178) scale=0.68 mat=amber_led
+lbl_mid_b: text "MID" 0.14 0.012 weight=0.18 at=(0.44,3.56,-0.176) scale=0.52 mat=paint color=#d6dce4
+p_mid_b: text "3.79" 0.22 0.015 weight=0.20 at=(-0.24,3.56,-0.178) scale=0.68 mat=red_led
+lbl_dsl_b: text "DSL" 0.14 0.012 weight=0.18 at=(0.44,3.08,-0.176) scale=0.52 mat=paint color=#d6dce4
+p_dsl_b: text "4.09" 0.22 0.015 weight=0.20 at=(-0.24,3.08,-0.178) scale=0.68 mat=green_led
+
+// Lower service placard cabinet
+sub_box: box (1.50,0.44,0.24) at=(0,2.44,0) round=0.015 mat=cabinet
+sub_trim: box (1.54,0.04,0.26) at=(0,2.67,0) round=0.006 mat=fascia_red
+sub_txt_f: text "SELF SERVE" 0.13 0.012 weight=0.16 at=(0,2.44,0.125) rot=(0,180,0) scale=0.50 mat=amber_led
+sub_txt_b: text "SELF SERVE" 0.13 0.012 weight=0.16 at=(0,2.44,-0.125) scale=0.50 mat=amber_led

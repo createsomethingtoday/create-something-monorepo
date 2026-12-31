@@ -1,0 +1,35 @@
+model utility_pole ground=yes
+material timber = bark color=#322a24 rough=0.88 wear=0.5
+material crossarm = planks color=#3a3129 rough=0.84
+material hardware = iron color=#2b3038 rough=0.6
+material trans_grey = paint color=#4c545e rough=0.55 wear=0.4
+material ceramic = ceramic color=#6d7c86 rough=0.28
+style mat=timber
+
+// Weathered creosote utility pole (~9.2m tall)
+pole: cylinder 0.14 9.2 top=0.095 at=(0,4.6,0) sides=14
+
+// Twin horizontal wooden crossarms with diagonal steel angle braces
+arm_top: box (2.4,0.13,0.12) at=(0,8.65,0.12) round=0.01 mat=crossarm
+arm_low: box (2.0,0.12,0.11) at=(0,7.85,0.12) round=0.01 mat=crossarm
+brace_l: box (0.04,0.75,0.025) at=(-0.45,8.32,0.15) rot=(0,0,-40) mat=hardware
+brace_r: box (0.04,0.75,0.025) at=(0.45,8.32,0.15) rot=(0,0,40) mat=hardware
+
+// Ceramic pin insulators along top & lower crossarms
+repeat i 4
+  let ix = -0.96+i*0.64
+  ins_t: cylinder 0.04 0.11 top=0.026 at=(ix,8.78,0.12) sides=12 mat=ceramic
+repeat j 3
+  let jx = -0.72+j*0.72
+  ins_l: cylinder 0.036 0.10 top=0.024 at=(jx,7.96,0.12) sides=12 mat=ceramic
+
+// Cylindrical pole-mounted distribution transformer drum & mounting straps
+strap_1: torus 0.125 0.015 at=(0,6.85,0) sides=16 mat=hardware
+strap_2: torus 0.125 0.015 at=(0,6.25,0) sides=16 mat=hardware
+trans_drum: cylinder 0.28 0.92 at=(0,6.55,-0.38) sides=18 mat=trans_grey
+trans_lid: cylinder 0.30 0.05 at=(0,7.02,-0.38) sides=18 mat=hardware
+bush_l: cylinder 0.028 0.22 top=0.016 at=(-0.10,7.14,-0.38) sides=10 mat=ceramic
+bush_r: cylinder 0.028 0.22 top=0.016 at=(0.10,7.14,-0.38) sides=10 mat=ceramic
+
+// Vertical weatherhead steel conduit riser down the pole side
+riser: cylinder 0.026 6.2 at=(0.14,3.1,0) sides=10 mat=hardware

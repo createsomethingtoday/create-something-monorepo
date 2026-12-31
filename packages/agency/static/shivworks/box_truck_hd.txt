@@ -1,0 +1,217 @@
+# Weathered urban commercial box delivery truck (~2.36 x 3.12 x 6.35 m)
+# Origin on ground (y=0), centered x=0 z=0, front facing -Z, right +X.
+model box_truck_hd ground=yes
+
+material box_white = paint old color=#7a8088 rough=0.64 wear=0.58 uneven=0.34
+material box_grime = paint old color=#4e545c rough=0.82 wear=0.68 uneven=0.42
+material box_seam = iron color=#383e47 rough=0.76 wear=0.45
+material alu_trim = aluminium color=#8c949e rough=0.42 wear=0.38
+material cab_paint = carpaint color=#2a313b rough=0.32 wear=0.35
+material cab_int = rubber color=#0d1015 rough=0.92 wear=0.08
+material cab_seat = rubber color=#171c23 rough=0.88 wear=0.10
+material chassis_steel = iron color=#1b1f26 rough=0.72 wear=0.35
+material tire = rubber color=#131519 rough=0.90 wear=0.14
+material steel_rim = steel color=#909aa6 rough=0.34 wear=0.32
+material chrome = chrome color=#bfc6cf rough=0.16
+material win_glass = darkglass color=#04070c opacity=0.70 rough=0.04 metal=0.06 wear=0.0 uneven=0.0
+material lens_glass = darkglass color=#1d2632 opacity=0.22 rough=0.04 wear=0.0 uneven=0.0
+material amber = glow color=#e89020 glow=0.70
+material headlamp = glow color=#ffe8c2 glow=0.62
+material taillight = glow color=#c82020 glow=0.58
+material plate_bg = paint color=#d8d4c8 rough=0.48 wear=0.28
+
+style mat=box_white soft=0.35 detail=0.6
+
+# --- Heavy commercial front steer wheel (+X side; mirrored cleanly for -X) ---
+shape truck_wheel_f
+  f_tire_tread: tube 0.440 0.268 0.260 at=(0,0,0) rot=(0,0,90) sides=22 round=0.028 mat=tire
+  f_rim_barrel: tube 0.272 0.236 0.220 at=(0,0,0) rot=(0,0,90) sides=20 mat=chassis_steel
+  f_rim_lip: tube 0.278 0.240 0.042 at=(0.106,0,0) rot=(0,0,90) sides=20 bevel=0.006 mat=steel_rim
+  f_dish_ring: tube 0.244 0.135 0.034 at=(0.068,0,0) rot=(0,0,90) sides=20 bevel=0.006 mat=steel_rim
+  repeat vh 6
+    f_vent_slot: cylinder 0.026 0.046 at=(0.072,sin(vh*60)*0.188,cos(vh*60)*0.188) rot=(0,0,90) sides=8 mat=chassis_steel
+  f_hub_cone: cylinder 0.128 0.095 at=(0.072,0,0) rot=(0,0,90) sides=16 bevel=0.010 mat=steel_rim
+  f_hub_cap: cylinder 0.068 0.056 at=(0.112,0,0) rot=(0,0,90) sides=14 bevel=0.008 mat=chassis_steel
+  repeat lg 8
+    f_lug: cylinder 0.011 0.026 at=(0.116,sin(lg*45)*0.096,cos(lg*45)*0.096) rot=(0,0,90) sides=6 mat=chrome
+  f_axle_stub: cylinder 0.076 0.22 at=(-0.145,0,0) rot=(0,0,90) sides=10 mat=chassis_steel
+
+# --- Heavy deep-dish commercial rear dual-width wheel (+X side; mirrored cleanly for -X) ---
+shape truck_wheel_r
+  r_tire_outer: tube 0.440 0.268 0.205 at=(0.095,0,0) rot=(0,0,90) sides=22 round=0.026 mat=tire
+  r_tire_inner: tube 0.440 0.268 0.205 at=(-0.125,0,0) rot=(0,0,90) sides=22 round=0.026 mat=tire
+  r_tire_spacer: cylinder 0.275 0.060 at=(-0.015,0,0) rot=(0,0,90) sides=18 mat=chassis_steel
+  r_rim_barrel: tube 0.274 0.236 0.240 at=(0.065,0,0) rot=(0,0,90) sides=20 mat=chassis_steel
+  r_rim_lip: tube 0.278 0.240 0.044 at=(0.180,0,0) rot=(0,0,90) sides=20 bevel=0.006 mat=steel_rim
+  r_dish_deep: tube 0.242 0.132 0.036 at=(0.055,0,0) rot=(0,0,90) sides=20 bevel=0.006 mat=steel_rim
+  repeat vh 6
+    r_vent_slot: cylinder 0.026 0.046 at=(0.060,sin(vh*60)*0.186,cos(vh*60)*0.186) rot=(0,0,90) sides=8 mat=chassis_steel
+  r_hub_drum: cylinder 0.125 0.150 at=(0.080,0,0) rot=(0,0,90) sides=16 bevel=0.010 mat=steel_rim
+  r_hub_cap: cylinder 0.070 0.064 at=(0.158,0,0) rot=(0,0,90) sides=14 bevel=0.008 mat=chassis_steel
+  repeat lg 8
+    r_lug: cylinder 0.011 0.028 at=(0.162,sin(lg*45)*0.096,cos(lg*45)*0.096) rot=(0,0,90) sides=6 mat=chrome
+  r_axle_stub: cylinder 0.086 0.26 at=(-0.210,0,0) rot=(0,0,90) sides=10 mat=chassis_steel
+
+mirror x
+  wheel_f: truck_wheel_f at=(0.910,0.440,-2.28)
+  wheel_r: truck_wheel_r at=(0.865,0.440,1.52)
+
+# --- Heavy steel ladder-frame chassis, axles, side fuel tank, battery box & rear mudflaps ---
+mirror x
+  frame_rail: box (0.14,0.24,5.96) at=(0.48,0.68,0.02) bevel=0.012 mat=chassis_steel
+cross_f: box (1.10,0.16,0.18) at=(0,0.68,-2.28) mat=chassis_steel
+cross_m: box (1.10,0.16,0.18) at=(0,0.68,-0.45) mat=chassis_steel
+cross_r: box (1.10,0.16,0.18) at=(0,0.68,1.52) mat=chassis_steel
+cross_end: box (1.10,0.20,0.18) at=(0,0.68,2.92) mat=chassis_steel
+
+# Rear differential axle housing & front beam
+rear_axle: cylinder 0.085 1.56 at=(0,0.440,1.52) rot=(0,0,90) sides=12 mat=chassis_steel
+rear_diff: ball (0.21,0.20,0.22) at=(0,0.440,1.52) sides=14 mat=chassis_steel
+front_axle: box (1.62,0.11,0.12) at=(0,0.440,-2.28) mat=chassis_steel
+drive_shaft: cylinder 0.055 2.60 at=(0,0.52,0.18) rot=(87,0,0) sides=10 mat=chassis_steel
+
+# Right-side cylindrical aluminum fuel tank with steel mounting straps
+fuel_tank: cylinder 0.24 1.06 at=(0.79,0.64,-0.32) rot=(90,0,0) sides=18 bevel=0.026 mat=alu_trim
+fuel_cap: cylinder 0.048 0.055 at=(0.94,0.82,-0.62) rot=(0,0,-35) sides=10 mat=chrome
+fuel_mount_f: box (0.48,0.20,0.08) at=(0.64,0.72,-0.62) mat=chassis_steel
+fuel_mount_r: box (0.48,0.20,0.08) at=(0.64,0.72,-0.02) mat=chassis_steel
+fuel_strap_f: tube 0.252 0.236 0.048 at=(0.79,0.64,-0.62) rot=(90,0,0) sides=18 mat=chassis_steel
+fuel_strap_r: tube 0.252 0.236 0.048 at=(0.79,0.64,-0.02) rot=(90,0,0) sides=18 mat=chassis_steel
+
+# Left-side battery box, steel bracket & cylindrical air reservoir tank
+batt_mount: box (0.46,0.18,0.58) at=(-0.64,0.70,-0.40) mat=chassis_steel
+batt_box: box (0.42,0.34,0.66) at=(-0.82,0.64,-0.40) bevel=0.014 mat=chassis_steel
+batt_lid: box (0.44,0.045,0.68) at=(-0.82,0.82,-0.40) bevel=0.008 mat=tire
+air_tank: cylinder 0.12 0.68 at=(-0.78,0.60,0.28) rot=(90,0,0) sides=14 bevel=0.018 mat=chassis_steel
+air_mount: box (0.38,0.12,0.24) at=(-0.62,0.64,0.28) mat=chassis_steel
+
+# Rear mudflaps on steel hanger brackets
+mirror x
+  flap_arm: box (0.56,0.055,0.055) at=(0.82,0.88,2.10) mat=chassis_steel
+  mudflap: box (0.48,0.58,0.024) at=(0.86,0.58,2.10) bevel=0.005 mat=tire
+
+# --- Dark-charcoal commercial cab (semi-cabover short-nose, z = -3.14..-1.10) ---
+cab_lower: box (2.02,0.86,1.98) at=(0,1.10,-2.10) round=0.048 mat=cab_paint
+cut cab_lower: cylinder 0.505 0.58 at=(0.91,0.44,-2.28) rot=(0,0,90) sides=20
+cut cab_lower: cylinder 0.505 0.58 at=(-0.91,0.44,-2.28) rot=(0,0,90) sides=20
+
+cab_backwall: box (1.98,1.56,0.22) at=(0,1.62,-1.22) round=0.036 mat=cab_paint
+cab_roof: box (1.94,0.14,1.66) at=(0,2.34,-1.96) round=0.048 mat=cab_paint
+cab_fairing: wedge (1.92,0.64,0.92) at=(0,2.70,-1.52) rot=(0,180,0) bevel=0.028 mat=cab_paint
+
+# Inner front wheelhouse backing, arch flares & entry step plates
+mirror x
+  cab_well_back: box (0.14,0.48,0.98) at=(0.66,0.74,-2.28) mat=chassis_steel
+  cab_arch_top: box (0.075,0.060,0.72) at=(1.015,0.96,-2.28) bevel=0.014 mat=tire
+  cab_step: box (0.14,0.045,0.42) at=(0.97,0.62,-1.58) bevel=0.007 mat=alu_trim
+  cab_door_handle: box (0.036,0.044,0.16) at=(1.022,1.26,-1.68) bevel=0.007 mat=tire
+  cab_door_seam: box (0.016,0.64,0.016) at=(1.014,1.20,-1.44) mat=chassis_steel
+
+# Dark cab interior silhouette (dash, cowl, headliner, seats & bolsters) visible behind dark smoked glass
+cab_dash: box (1.76,0.34,0.44) at=(0,1.50,-2.72) bevel=0.026 mat=cab_int
+cab_dash_hood: box (0.58,0.14,0.28) at=(-0.46,1.66,-2.74) round=0.020 mat=cab_int
+cab_headliner: box (1.78,0.06,1.54) at=(0,2.24,-2.02) mat=cab_int
+cab_back_liner: box (1.78,1.10,0.08) at=(0,1.72,-1.35) mat=cab_int
+cab_steer_col: cylinder 0.036 0.36 at=(-0.48,1.50,-2.52) rot=(42,0,0) sides=8 mat=cab_int
+cab_steer_wheel: torus 0.195 0.020 at=(-0.48,1.64,-2.38) rot=(42,0,0) sides=16 ring=8 mat=cab_int
+cab_seat_bench: box (1.68,0.68,0.22) at=(0,1.66,-1.52) rot=(-8,0,0) bevel=0.036 mat=cab_seat
+mirror x
+  cab_headrest: box (0.28,0.20,0.12) at=(0.48,2.04,-1.48) bevel=0.024 mat=cab_seat
+  cab_seat_bolster: box (0.14,0.54,0.22) at=(0.74,1.64,-1.54) rot=(-8,0,0) bevel=0.024 mat=cab_int
+
+# Cab pillars & tinted windshield + side door windows
+mirror x
+  cab_pillar_a: box (0.10,0.92,0.12) at=(0.92,1.92,-2.90) rot=(15,0,5) bevel=0.018 mat=cab_paint
+  cab_pillar_b: box (0.10,0.88,0.14) at=(0.95,1.90,-1.36) bevel=0.016 mat=cab_paint
+  cab_side_win: box (0.024,0.72,1.18) at=(0.96,1.90,-2.08) bevel=0.005 mat=win_glass
+cab_windshield: box (1.76,0.88,0.028) at=(0,1.92,-2.90) rot=(15,0,0) bevel=0.005 mat=win_glass
+wiper_l: box (0.44,0.022,0.020) at=(-0.38,1.52,-3.01) rot=(0,0,8) bevel=0.003 mat=tire
+wiper_r: box (0.44,0.022,0.020) at=(0.36,1.52,-3.01) rot=(0,0,8) bevel=0.003 mat=tire
+
+# Heavy commercial front bumper, radiator grille, recessed dual headlights & plate
+front_bumper: box (2.10,0.28,0.24) at=(0,0.60,-3.05) bevel=0.026 mat=chassis_steel
+front_grille_box: box (1.28,0.44,0.08) at=(0,1.16,-3.065) bevel=0.014 mat=tire
+front_grille_core: box (1.18,0.36,0.05) at=(0,1.16,-3.085) mat=chassis_steel
+repeat cg 5
+  cab_slat: box (1.16,0.022,0.036) at=(0,1.03+cg*0.064,-3.105) bevel=0.004 mat=alu_trim
+plate_f_bg: box (0.32,0.16,0.018) at=(0,0.58,-3.175) bevel=0.003 mat=plate_bg
+plate_f_bar: box (0.28,0.020,0.014) at=(0,0.635,-3.185) mat=cab_paint
+plate_f_ink_l: box (0.10,0.044,0.014) at=(-0.065,0.568,-3.185) mat=chassis_steel
+plate_f_ink_r: box (0.10,0.044,0.014) at=(0.065,0.568,-3.185) mat=chassis_steel
+
+mirror x
+  hl_bucket: box (0.30,0.22,0.10) at=(0.80,0.96,-3.055) bevel=0.014 mat=chassis_steel
+  hl_cup_a: cylinder 0.052 0.044 at=(0.85,0.98,-3.088) rot=(90,0,0) sides=14 mat=chrome
+  hl_cup_b: cylinder 0.046 0.044 at=(0.74,0.98,-3.088) rot=(90,0,0) sides=14 mat=chrome
+  hl_glow: box (0.22,0.026,0.022) at=(0.80,0.91,-3.102) bevel=0.004 mat=headlamp
+  hl_lens: box (0.29,0.21,0.020) at=(0.80,0.96,-3.116) bevel=0.006 mat=lens_glass
+  turn_f: box (0.085,0.16,0.042) at=(0.98,0.96,-3.04) bevel=0.007 mat=amber
+
+# Dual West-Coast chrome commercial side mirrors (outer width ~2.36 m)
+mirror x
+  mir_arm_top: cylinder 0.014 from=(0.99,2.14,-2.66) to=(1.15,2.08,-2.72) sides=8 mat=chrome
+  mir_arm_bot: cylinder 0.014 from=(0.99,1.46,-2.66) to=(1.15,1.52,-2.72) sides=8 mat=chrome
+  mir_post: cylinder 0.014 from=(1.15,1.50,-2.72) to=(1.15,2.10,-2.72) sides=8 mat=chrome
+  mir_head: box (0.042,0.36,0.14) at=(1.14,1.86,-2.72) rot=(0,12,0) bevel=0.008 mat=chrome
+  mir_face: box (0.018,0.32,0.12) at=(1.13,1.86,-2.648) rot=(0,12,0) bevel=0.003 mat=chrome
+  mir_spot: box (0.036,0.13,0.12) at=(1.14,1.58,-2.72) rot=(0,16,0) bevel=0.007 mat=tire
+
+# --- Weathered off-white corrugated/ribbed aluminum commercial cargo box ---
+cargo_subframe: box (1.88,0.18,4.06) at=(0,0.86,0.98) mat=chassis_steel
+cargo_box: box (2.30,2.10,4.06) at=(0,1.98,0.98) bevel=0.022 mat=box_white
+
+# Brushed aluminum perimeter extrusions, corner caps & lower rub rails
+cargo_cap_ft: box (2.34,0.14,0.14) at=(0,3.02,-1.02) bevel=0.026 mat=alu_trim
+cargo_cap_rt: box (2.34,0.14,0.14) at=(0,3.02,2.98) bevel=0.026 mat=alu_trim
+cargo_cap_fb: box (2.34,0.12,0.14) at=(0,0.96,-1.02) bevel=0.020 mat=alu_trim
+cargo_cap_rb: box (2.34,0.14,0.14) at=(0,0.96,2.98) bevel=0.020 mat=alu_trim
+mirror x
+  corner_post_f: box (0.12,2.12,0.12) at=(1.12,1.99,-1.02) bevel=0.024 mat=alu_trim
+  corner_post_r: box (0.12,2.12,0.12) at=(1.12,1.99,2.98) bevel=0.024 mat=alu_trim
+  top_rail: box (0.10,0.12,4.08) at=(1.13,3.02,0.98) bevel=0.020 mat=alu_trim
+  bot_rub_rail: box (0.09,0.13,4.08) at=(1.135,0.96,0.98) bevel=0.016 mat=alu_trim
+  mid_rub_strip: box (0.032,0.08,3.90) at=(1.158,1.52,0.98) bevel=0.005 mat=alu_trim
+  # Weathered road-spray lower skirt band, upper roof-drip grime line & recessed panel seams breaking up flat grey siding
+  side_grime_low: box (0.014,0.46,3.92) at=(1.151,1.25,0.98) mat=box_grime
+  side_grime_top: box (0.012,0.14,3.92) at=(1.150,2.88,0.98) mat=box_grime
+  # Vertical exterior structural cargo box ribs & subtle vertical sheet-lap seam creases
+  repeat rb 11
+    side_rib: box (0.026,1.92,0.038) at=(1.156,1.99,-0.80+rb*0.356) bevel=0.005 mat=box_white
+    side_seam: box (0.012,1.90,0.012) at=(1.153,1.99,-0.622+rb*0.356) mat=box_seam
+  # Side lower clearance markers
+  side_marker_f: box (0.020,0.042,0.11) at=(1.175,0.96,-0.78) bevel=0.004 mat=amber
+  side_marker_r: box (0.020,0.042,0.11) at=(1.175,0.96,2.74) bevel=0.004 mat=taillight
+
+# 5 front roof clearance amber marker lights (total truck height ~3.12 m)
+repeat cm 5
+  roof_marker_f: box (0.095,0.048,0.055) at=(-0.86+cm*0.43,3.095,-1.04) bevel=0.008 mat=amber
+
+# Rear roof red clearance marker lights
+repeat rm 3
+  roof_marker_r: box (0.085,0.044,0.040) at=(-0.34+rm*0.34,3.05,3.04) bevel=0.007 mat=taillight
+mirror x
+  roof_corner_r: box (0.095,0.046,0.042) at=(0.98,3.05,3.04) bevel=0.007 mat=taillight
+
+# --- Rear roll-up cargo door, steel tracks, handle & heavy ICC step bumper + dock bumpers ---
+mirror x
+  door_track: box (0.065,1.86,0.045) at=(1.01,1.99,3.02) bevel=0.007 mat=alu_trim
+repeat sl 7
+  door_slat: box (1.96,0.238,0.036) at=(0,1.18+sl*0.262,3.018) bevel=0.005 mat=box_white
+door_latch_bar: box (0.042,0.34,0.046) at=(0.06,1.24,3.052) bevel=0.007 mat=chassis_steel
+door_pull: box (0.28,0.034,0.048) at=(0,1.10,3.055) bevel=0.007 mat=alu_trim
+
+# Heavy steel rear ICC step bumper, rubber dock bumpers, brake/turn lamps & plate
+rear_step_beam: box (2.26,0.16,0.24) at=(0,0.82,3.06) bevel=0.014 mat=chassis_steel
+rear_step_deck: box (2.18,0.036,0.26) at=(0,0.905,3.08) bevel=0.005 mat=alu_trim
+rear_icc_bar: box (2.06,0.12,0.10) at=(0,0.56,3.06) bevel=0.010 mat=chassis_steel
+mirror x
+  icc_strut: box (0.10,0.32,0.12) at=(0.64,0.68,3.02) mat=chassis_steel
+  dock_bumper: box (0.14,0.26,0.11) at=(0.98,0.84,3.15) bevel=0.014 mat=tire
+  rear_lamp_box: box (0.42,0.12,0.05) at=(0.62,0.82,3.165) bevel=0.008 mat=chassis_steel
+  rear_brake_lt: box (0.22,0.075,0.022) at=(0.56,0.82,3.192) bevel=0.005 mat=taillight
+  rear_turn_lt: box (0.12,0.075,0.022) at=(0.74,0.82,3.192) bevel=0.005 mat=amber
+
+plate_r_bg: box (0.32,0.16,0.018) at=(0,0.81,3.184) bevel=0.003 mat=plate_bg
+plate_r_bar: box (0.28,0.020,0.014) at=(0,0.865,3.194) mat=cab_paint
+plate_r_ink_l: box (0.10,0.044,0.014) at=(-0.065,0.798,3.194) mat=chassis_steel
+plate_r_ink_r: box (0.10,0.044,0.014) at=(0.065,0.798,3.194) mat=chassis_steel

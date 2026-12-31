@@ -1,0 +1,33 @@
+model stairwell_door ground=yes
+material frame_dk = gunmetal color=#20252d rough=0.52 wear=0.35
+material door_steel = paint color=#3a434e rough=0.55 wear=0.4
+material kick_al = steel color=#7a838f rough=0.36
+material bar_chrome = chrome
+material warn_y = paint color=#c89b24 rough=0.52 wear=0.3
+style mat=door_steel
+
+// Heavy welded hollow-metal stairwell doorframe (1.32m wide x 2.34m tall, faces +Z)
+jamb_l: box (0.11,2.34,0.22) at=(-0.60,1.17,0.08) round=0.008 mat=frame_dk
+jamb_r: box (0.11,2.34,0.22) at=(0.60,1.17,0.08) round=0.008 mat=frame_dk
+header: box (1.32,0.12,0.24) at=(0,2.28,0.08) round=0.008 mat=frame_dk
+threshold: box (1.06,0.03,0.20) at=(0,0.015,0.075) mat=kick_al
+
+// Recessed fire-rated steel door leaf with brushed steel kickplate & safety band
+leaf: box (1.08,2.20,0.07) at=(0,1.12,0.08) round=0.006
+kickplate: box (1.02,0.34,0.016) at=(0,0.20,0.12) round=0.004 mat=kick_al
+band_y: box (1.04,0.09,0.01) at=(0,1.08,0.118) mat=warn_y
+
+// Narrow vertical wired-glass vision panel in upper right of door
+win_frame: box (0.20,0.68,0.025) at=(0.24,1.62,0.116) round=0.005 mat=frame_dk
+win_glass: box (0.14,0.62,0.016) at=(0.24,1.62,0.124) mat=darkglass
+
+// Horizontal stainless steel panic crash-bar & overhead hydraulic closer
+bar_l: box (0.06,0.12,0.06) at=(-0.38,0.98,0.14) round=0.006 mat=frame_dk
+bar_r: box (0.06,0.12,0.06) at=(0.38,0.98,0.14) round=0.006 mat=frame_dk
+crash_bar: box (0.86,0.065,0.045) at=(0,0.98,0.17) round=0.01 mat=bar_chrome
+closer_box: box (0.24,0.065,0.065) at=(-0.26,2.14,0.145) round=0.008 mat=frame_dk
+closer_arm: box (0.28,0.024,0.024) at=(-0.10,2.20,0.150) rot=(0,0,16) mat=kick_al
+
+// Three heavy steel mortise hinges on the left jamb
+repeat h 3
+  hinge: cylinder 0.018 0.11 at=(-0.535,0.42+h*0.78,0.13) sides=12 mat=kick_al

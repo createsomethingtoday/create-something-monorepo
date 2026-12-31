@@ -1,0 +1,13 @@
+model crate
+param size=1 planks=5
+style mat=pine
+let t = size*0.07
+core: box size*0.9 at=(0,size/2,0) mat=walnut
+repeat side 4
+  group face rot=(0,side*90,0)
+    repeat i planks
+      plank: box (size/planks*0.94, size*0.9, t) at=((i-(planks-1)/2)*size/planks, size/2, -size*0.46) tint=rand(0.85,1.1)
+    mirror x
+      post: box (t*1.6,size-(side%2)*0.006,t*1.6) at=(size/2-t*(0.6+(side%2)*0.05),size/2,-size/2+t*0.4)
+    brace: box (t*1.5,size*1.15,t*0.84) at=(0,size/2,-size*0.5) rot=(0,0,45)
+lid: box (size*1.02,t,size*1.02) on=core.top

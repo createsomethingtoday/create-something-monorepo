@@ -1,0 +1,20 @@
+about The print of a boot, pressed into soft ground or left by a wet sole
+size = 0.14
+depth = 0.012
+tall = 2.4
+stain = 0.9
+level = 0.6
+uu = (u - 0.5 - smooth(v, 0.1, 0.6)*0.05 + 0.03)*2.35
+front = pow(uu*uu + (v-0.29)*(v-0.29)*11, 0.5)
+arch = max(abs(uu + 0.08)*1.55, abs(v-0.58)*4.6)
+heel = pow(uu*uu*1.35 + (v-0.82)*(v-0.82)*34, 0.5)
+sole = 1 - min(min(front, arch), heel)
+in_ = smooth(sole, 0.06, 0.14)
+bar = smooth(wave(v*13 + abs(uu)*0.9), 0.35, 0.6)
+rim = smooth(sole, -0.1, 0.05)*(1-in_)
+grit = fbm(40)
+tread = in_*(0.68 + bar*0.32)
+color = mix(#8d7f70, #33291f, tread)*(0.85+grit*0.3)
+height = 0.7 + rim*0.2 - tread*0.55 + grit*0.05
+rough = 0.95
+opacity = clamp(tread*(0.8+grit*0.3) + rim*0.25)

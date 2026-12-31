@@ -1,0 +1,38 @@
+model ice_chest ground=yes
+material body_white = enamel color=#bcc4ce rough=0.42 wear=0.3
+material ice_blue = enamel color=#245c96 rough=0.38 wear=0.2
+material dark_trim = rubber color=#1a1e24
+material steel_door = steel color=#7d8794 rough=0.35
+material louver_dk = gunmetal color=#242932 rough=0.52
+material status_amber = glow color=#ffaa40 glow=1.6
+style mat=body_white
+
+// Grounded rubber skid rails & lower plinth
+skid_l: box (0.12,0.08,0.78) at=(-0.68,0.04,0) round=0.01 mat=dark_trim
+skid_r: box (0.12,0.08,0.78) at=(0.68,0.04,0) round=0.01 mat=dark_trim
+plinth: box (1.58,0.12,0.78) at=(0,0.14,0) round=0.01 mat=louver_dk
+
+// Insulated freezer chest cabinet & slightly sloped top hood
+cabinet: box (1.64,1.14,0.82) at=(0,0.76,0) round=0.025
+top_cap: box (1.68,0.12,0.86) at=(0,1.34,0.01) round=0.02 mat=ice_blue
+side_stripe_l: box (0.02,0.18,0.78) at=(-0.825,1.12,0) mat=ice_blue
+side_stripe_r: box (0.02,0.18,0.78) at=(0.825,1.12,0) mat=ice_blue
+
+// Front upper blue ICE graphic fascia header
+header_f: box (1.56,0.24,0.03) at=(0,1.15,0.415) round=0.008 mat=ice_blue
+ice_word: text "ICE" 0.16 0.016 weight=0.22 at=(0,1.15,0.435) rot=(0,180,0) scale=0.72 mat=paint color=#eef4fa
+led_ind: box (0.03,0.03,0.015) at=(0.66,1.15,0.432) mat=status_amber
+
+// Double recessed stainless freezer doors with gaskets & chrome pull handles
+gasket_l: box (0.58,0.74,0.025) at=(-0.40,0.62,0.412) round=0.008 mat=dark_trim
+door_l: box (0.52,0.68,0.035) at=(-0.40,0.62,0.425) round=0.01 mat=steel_door
+handle_l: box (0.035,0.22,0.045) at=(-0.20,0.64,0.455) round=0.008 mat=chrome
+
+gasket_r: box (0.58,0.74,0.025) at=(0.24,0.62,0.412) round=0.008 mat=dark_trim
+door_r: box (0.52,0.68,0.035) at=(0.24,0.62,0.425) round=0.01 mat=steel_door
+handle_r: box (0.035,0.22,0.045) at=(0.04,0.64,0.455) round=0.008 mat=chrome
+
+// Right-side compressor intake louvered vent panel
+vent_frame: box (0.24,0.68,0.03) at=(0.68,0.62,0.415) round=0.006 mat=louver_dk
+repeat v 7
+  slat: box (0.18,0.025,0.02) at=(0.68,0.36+v*0.085,0.43) rot=(25,0,0) mat=steel_door

@@ -14,7 +14,9 @@ const config = {
 				routes: {
 					include: ['/*'],
 					// Avoid _routes.json exclude overflow on Pages sites with many prerendered paths.
-					exclude: []
+					// Serve the standalone WebAssembly/WebGPU ShivWorks bundle directly from Pages static assets
+					// so COOP/COEP _headers apply with zero Worker overhead.
+					exclude: ['/shivworks/*']
 				}
 			}),
 			alias: {

@@ -1,0 +1,21 @@
+about Broken plaster or concrete, cracks running out from one place
+size = 1.4
+depth = 0.03
+field spread = 0.5 0..1 how far the cracks reach
+wide = fbm(5, octaves=5)
+uu = u - 0.5 + (wide-0.5)*0.22
+vv = v - 0.5 + (fbm(5, octaves=5)-0.5)*0.22
+r = pow(uu*uu + vv*vv, 0.5)*2
+a = worley(5, jitter=1)
+b = worley(11, jitter=1)
+long = 1 - smooth(warp(a.edge, fbm(14), amount=0.02)/max(1.15-r, 0.1), 0.0, 0.055)
+fine = 1 - smooth(warp(b.edge, fbm(20), amount=0.015), 0.0, 0.05)
+near = 1 - smooth(r, 0.2, 0.55+spread*0.4)
+heart = 1 - smooth(r, 0.05, 0.5)
+line = clamp(long*near + fine*heart*0.85)
+grain = fbm(40)
+chip = smooth(b.id + heart*0.55 - r*0.5, 0.92, 0.96)*heart
+height = 0.8 - line*0.6 - chip*0.3 + grain*0.05
+color = mix(#1c2026*(0.8+grain*0.3), #08090c, line)
+rough = 0.95
+opacity = clamp(line*0.65 + chip*0.35 + smooth(line, 0.08, 0.4)*0.12)

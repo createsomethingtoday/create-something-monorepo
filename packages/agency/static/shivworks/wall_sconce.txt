@@ -1,0 +1,10 @@
+model wall_sconce ground=no
+material housing = gunmetal color=#252a32 rough=0.45
+material lens = glow color=#ffd89a glow=2.6
+material cage = steel color=#58606c rough=0.38
+style mat=housing
+backplate: box (0.32,0.26,0.04) at=(0,0,0.02) bevel=0.006
+hood: box (0.30,0.20,0.16) at=(0,0.02,0.11) bevel=0.01
+lamp: box (0.24,0.13,0.04) at=(0,-0.02,0.18) mat=lens
+repeat i 3
+  bar: box (0.26,0.012,0.012) at=(0,-0.06+i*0.04,0.205) mat=cage
