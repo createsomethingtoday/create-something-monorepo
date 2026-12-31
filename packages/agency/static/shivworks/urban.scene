@@ -422,11 +422,11 @@ entity z1_open24h_soffit_bounce at=0.40,3.92,-3.38 tags=ghost,floats
 entity z1_canopy_open24h_spill at=0.40,3.74,-3.38 tags=ghost,floats
   light kind=rect size=2.2,0.44 power=1.75 range=5.2 color=#e6201c aim=0,-0.32,0.95 shadow=no
 // Flanking recessed square canopy LED housings visible alongside OPEN 24H under the dark canopy soffit (R01 architectural rhythm, H08 trimmed ~22%)
-entity z1_led_rear_l at=-1.55,4.45,-4.15 tags=ghost,floats,soft
+entity z1_led_rear_l at=-2.05,4.45,-5.46 tags=ghost,floats,soft
   mesh box size=0.58,0.06,0.58 color=#181c22 rough=0.44 metal=0.66
   mesh box size=0.42,0.016,0.42 offset=0,-0.028,0 color=#fff3dc glow=3.2
   light kind=rect size=0.40,0.40 power=1.25 range=6.8 kelvin=3700 offset=0,-0.08,0 aim=0,-1,0 shadow=no
-entity z1_led_rear_r at=2.35,4.45,-4.15 tags=ghost,floats,soft
+entity z1_led_rear_r at=2.85,4.45,-5.46 tags=ghost,floats,soft
   mesh box size=0.58,0.06,0.58 color=#181c22 rough=0.44 metal=0.66
   mesh box size=0.42,0.016,0.42 offset=0,-0.028,0 color=#fff3dc glow=3.2
   light kind=rect size=0.40,0.40 power=1.25 range=6.8 kelvin=3700 offset=0,-0.08,0 aim=0,-1,0 shadow=no
@@ -467,6 +467,15 @@ entity z1_canopy_trim at=0.4,4.65,3.72 tags=ghost
 entity z1_store at=0.5,0,-11.55
   model file=storefront.txt
 // Clean weathered dark-crimson architectural fascia band replacing redundant rear storefront "OPEN 24H" text (only hero canopy OPEN 24H neon remains)
+// Recessed entrance lights with a metal drip edge. A shared area lamp
+// washes the threshold without adding three separate shadow passes.
+entity z1_entry_hood at=0.50,3.24,-9.74 tags=ghost,floats,soft
+  mesh box size=9.15,0.14,0.88 color=#222126 rough=0.47 metal=0.55
+  mesh box size=9.18,0.055,0.055 offset=0,-0.06,0.44 color=#87745b rough=0.38 metal=0.68
+  mesh box size=2.64,0.045,0.18 offset=-3.0,-0.089,0.25 color=#ffe1b5 glow=3.6
+  mesh box size=2.64,0.045,0.18 offset=0,-0.089,0.25 color=#ffe1b5 glow=3.6
+  mesh box size=2.64,0.045,0.18 offset=3.0,-0.089,0.25 color=#ffe1b5 glow=3.6
+  light kind=rect size=8.6,0.45 power=17 range=5.8 kelvin=3200 offset=0,-0.15,0.25 aim=0,-1,-0.36 shadow=no
 entity z1_store_fascia_band at=0.5,3.645,-9.98 tags=ghost,floats,soft
   mesh box size=14.24,0.47,0.34 color=#5c1816 rough=0.68 metal=0.14
 entity z1_store_fascia_lip at=0.5,3.55,-9.96 tags=ghost,floats,soft
