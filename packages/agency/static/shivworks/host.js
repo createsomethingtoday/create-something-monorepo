@@ -223,9 +223,9 @@ const face = canvas => {
   return { on, events, home, params, own, room, early, start, sound, peer, keyboard, isolate, base: document.baseURI, origin: performance.timeOrigin, hidden: () => document.hidden, limit: n => { widest = n }, cap: n => { cap = n }, title: t => { document.title = t },
     capture: on => { wanted = on; if (on) grab(); else document.exitPointerLock?.() }, pads,
     typing_at: (x, y, w, h) => { const r = canvas.getBoundingClientRect(); spot = [x * r.width / W, y * r.height / H, w * r.width / W, h * r.height / H]; if (typing && !finger) place() },
-    // Twenty beats a second for a game that nobody sees, whose own clocks are slow then. The page starts that worker too, for the reason told at `clerk`.
+    // Twenty beats a second for a game that nobody sees, whose own clocks are slow then. The page starts that worker too, for the reason told at `createStorageWorker`.
     beat: go => { if (go === !!pulse) return; if (!go) { pulse.terminate(); pulse = null; return } const u = URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),50)'], { type: 'text/javascript' })); pulse = new Worker(u); pulse.onmessage = () => { URL.revokeObjectURL(u); on.beat?.() } },
-    stow: clerk(), clip, save: (name, bytes) => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([bytes])); a.download = name; a.click() },
+    stow: createStorageWorker(), clip, save: (name, bytes) => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([bytes])); a.download = name; a.click() },
     kept: k => localStorage.getItem(own(k)), keep: (k, t) => localStorage.setItem(own(k), t), fetch: (url, how) => fetch(url, how), compile }
 }
 // `stopped` is told, in a sentence for the player, when the game cannot go on: it trapped, or the GPU was reset.
@@ -346,7 +346,7 @@ const larder = (page, step) => { const none = { ready: Promise.resolve(), take: 
     put: (k, b) => { if (!b.length) { have.delete(k); known.delete(k); return } if (known.has(k)) return; known.add(k); used.add(k); wait.push([k, b.buffer]); soon() },
     rest: () => { going = true; soon(); setTimeout(() => have.clear(), 120000) } } }
 // Starts that worker and ends it when all is written. Always on the page, also for a game in a worker: there Firefox now and then never comes back from `new Worker`.
-const clerk = () => { let w, owed = 0, broken = false; return job => { if (broken) return; try { if (!w) { const u = URL.createObjectURL(new Blob([`(${stow})()`], { type: 'text/javascript' })); w = new Worker(u); w.onmessage = () => { URL.revokeObjectURL(u); if (!--owed) { w.terminate(); w = null } }; w.onerror = e => { e.preventDefault(); broken = true } }
+const createStorageWorker = () => { let w, owed = 0, broken = false; return job => { if (broken) return; try { if (!w) { const u = URL.createObjectURL(new Blob([`(${stow})()`], { type: 'text/javascript' })); w = new Worker(u); w.onmessage = () => { URL.revokeObjectURL(u); if (!--owed) { w.terminate(); w = null } }; w.onerror = e => { e.preventDefault(); broken = true } }
   owed++; w.postMessage(job, job.put.map(p => p[1])) } catch { broken = true } } }
 // In a worker of its own, one page after the other: puts results into the cache, and throws out what lies there for nothing: other builds of this page, what three visits did not ask
 // for, and beyond 64 MB for a page or 256 for all, or a tenth and a fifth of what the browser has, first what was used longest ago.

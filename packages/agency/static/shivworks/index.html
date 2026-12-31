@@ -6,7 +6,7 @@
 <title>SHIVWORKS // ZERO-TO-FIVE</title>
 <link rel="preload" as="image" href="./loader-bg-desktop.jpg" media="(min-width:761px)" fetchpriority="high">
 <link rel="preload" as="image" href="./loader-bg-mobile.jpg" media="(max-width:760px)" fetchpriority="high">
-<link rel="modulepreload" href="./host.js?v=8e1653260f59">
+<link rel="modulepreload" href="./host.js?v=b3681474862a">
 <script>
 window.__swPreview = new URLSearchParams(location.search).get('preview');
 window.__swLoad = {
@@ -21,6 +21,8 @@ window.__swLoad = {
 };
 if (!window.__swPreview) {
   const S = window.__swLoad;
+  const versions = {"atm_kiosk.txt":"97b3f70b7094","atm_kiosk_hd.glb":"e229b249e677","atm_recessed_hd.glb":"0e17594a0d6f","barrel.txt":"1f0428957f50","bollard.txt":"c1a89fe0f5bf","box_truck_hd.txt":"9a32668f1309","brick_underpass.glb":"9b3d052448c7","brushed_steel_dark.mat":"c0ab7264fb06","bullet_hole.mat":"94fc7391a697","cardboard_box.txt":"46e03e908a1c","characters/civ_blade.glb":"f5b32299abbc","characters/civ_flanker.glb":"fb9e2c4b4395","characters/civ_heavy.glb":"0e6c3863faa7","characters/civ_hoodie.glb":"a43b2c3ac88c","characters/civ_james.glb":"518b91318680","characters/civ_leather.glb":"84b4e1931e3b","characters/civ_panhandler.glb":"4a80690b618c","characters/player_defender.glb":"163831533f18","characters/player_fp_arms.glb":"d0a9bdc71674","characters/player_fp_arms_hd.glb":"437ec1d77c8a","characters/rock_sparring.glb":"52fe1f6b05a3","convenience_store.txt":"552020bced81","crack.mat":"ec45b1ebd046","crate.txt":"1cb9ab97e2b9","dirt.mat":"e346265acff3","dock_door.txt":"ed1069df7918","dumpster.txt":"b0dac125b6c6","exit_sign.txt":"8972bb069445","fonts/OFL-faces.txt":"8253f2af2b1b","footprint.mat":"6a082c3db584","gas_pump.txt":"bb54a9be9d87","gas_pump_b.txt":"cd5f848bde25","glock19_gen6.glb":"49b82e96a17d","hazard_stripes.mat":"89ffd5f0f0ce","hvac_unit.txt":"d722bf80307a","ice_chest.txt":"410f75a41e46","jersey_barrier.txt":"d28d21a99bcd","knife.txt":"144b60c97ccd","knife_pbr.glb":"714f1eab0281","meter_box.txt":"88ef590adb6d","moves/fight_idle.glb":"31f1549e8184","moves/muay_thai_combo.glb":"ffe798fe48d0","moves/street_interview_mocap.glb":"4d2655504471","oc_can.txt":"349c26041567","oil_stain.mat":"e50251684e43","price_pylon.txt":"8292eeda8106","puddle.mat":"624d72058803","riveted_iron.mat":"8c1ce68ebb28","rust_run.mat":"7018a9467e57","safety_bollard.txt":"cb9959c24a9f","safety_rail.txt":"08d5e46bf168","security_cam.txt":"4d48404073f3","sedan_hd.txt":"b5b7bd1d82fb","stairwell_door.txt":"a47798e2a4e1","steel_drum.txt":"43951013010b","steel_grating.mat":"baf195861a44","storefront.txt":"25718be96647","street_lamp.txt":"67611c5f5041","suv_hd.glb":"13d164140d69","suv_hd.txt":"9dab9a978547","suv_modern_hd.glb":"a074b8244b66","tool_r2.txt":"2c27baba40ce","traffic_cone.txt":"288bff633985","trash_bag.txt":"6f3c3e179842","trash_can.txt":"5bcbc0989fe7","tyre_track.mat":"d873f4a1e36e","underpass_arch.txt":"e5136bdb0860","urban.bgi":"c220b4aeaba4","urban.scene":"a11179fa8cc7","urban_asphalt.mat":"a6087aef9bb3","urban_brick.mat":"55c6987a989e","urban_concrete.mat":"86c27d0bb042","utility_pole.txt":"1e2556fd1331","vending_machine.txt":"aa11a37b714a","wall_sconce.txt":"2f9c0754eebc","water_stain.mat":"d55b58a05c8a","wheel_stop.txt":"4c2ba4da8307"};
+  const base = new URL('./', location.href).href;
   const origFetch = window.fetch.bind(window);
   window.fetch = function(input, init) {
     const raw = typeof input === 'string' ? input : (input && input.url ? input.url : '');
@@ -37,6 +39,15 @@ if (!window.__swPreview) {
     }
     const isAsset = /\.(scene|bgi|glb|mat|txt|ttf|bvh|wasm)$/i.test(clean);
     if (!isAsset) return origFetch(input, init);
+    // Keep cached models and scene data in sync across releases.
+    if (typeof input === 'string' && !input.includes('?')) {
+      const url = new URL(input, base);
+      const key = url.href.slice(base.length);
+      if (url.href.startsWith(base) && Object.hasOwn(versions, key)) {
+        url.searchParams.set('v', versions[key]);
+        input = url.href;
+      }
+    }
     S.filesActive++;
     return origFetch(input, init).then(res => {
       const cl = +(res.headers.get('content-length') || 0);
@@ -70,7 +81,7 @@ if (!window.__swPreview) {
     const THREADS = false,
       n = +(new URLSearchParams(location.search).get('BONES_THREADS') || NaN),
       many = THREADS && globalThis.crossOriginIsolated && typeof Worker != 'undefined' && (Number.isInteger(n) ? n > 1 : navigator.hardwareConcurrency > 2),
-      url = many ? './game.wasm?v=8e1653260f59'.replace('.wasm', '.threads.wasm') : './game.wasm?v=8e1653260f59',
+      url = many ? './game.wasm?v=b3681474862a'.replace('.wasm', '.threads.wasm') : './game.wasm?v=b3681474862a',
       stop = new AbortController(),
       got = fetch(url, { signal: stop.signal });
     got.catch(() => {});
@@ -78,7 +89,7 @@ if (!window.__swPreview) {
   }
   if (navigator.gpu && navigator.vendor != 'Apple Computer, Inc.' && 'transferControlToOffscreen' in HTMLCanvasElement.prototype && !/[?&](BONES_WORKER|BONES_GPU|gpu)=/.test(location.search)) {
     try {
-      const src = URL.createObjectURL(new Blob([`const q=[];onmessage=e=>q.push(e);self.bonesCard=navigator.gpu?.requestAdapter({powerPreference:'high-performance'}).catch(()=>null);import(${JSON.stringify(new URL('./host.js?v=8e1653260f59', document.baseURI).href)}).then(m=>{m.serve();q.forEach(e=>onmessage(e))}).catch(e=>postMessage(['cannot',String(e)]))`], { type: 'text/javascript' })),
+      const src = URL.createObjectURL(new Blob([`const q=[];onmessage=e=>q.push(e);self.bonesCard=navigator.gpu?.requestAdapter({powerPreference:'high-performance'}).catch(()=>null);import(${JSON.stringify(new URL('./host.js?v=b3681474862a', document.baseURI).href)}).then(m=>{m.serve();q.forEach(e=>onmessage(e))}).catch(e=>postMessage(['cannot',String(e)]))`], { type: 'text/javascript' })),
         w = new Worker(src, { type: 'module' }),
         q = [];
       w.onmessage = w.onerror = e => { e.preventDefault(); q.push(e); };
@@ -265,7 +276,7 @@ if (!window.__swPreview) {
         <div class="sw-status">
           <div class="sw-pct" id="sw-pct"><span id="sw-pct-num">4</span><span class="sw-pct-unit">%</span></div>
           <div class="sw-phase" id="sw-phase">Loading core runtime</div>
-          <div class="sw-detail" id="sw-detail">0.0 / 18.5 MB · 0.0s</div>
+          <div class="sw-detail" id="sw-detail">Starting · 0.0s</div>
         </div>
       </div>
 
@@ -448,15 +459,13 @@ if (window.__swPreview !== null) {
     }
 
     shownPct = Math.max(shownPct, shownPct + (targetPct - shownPct) * 0.22);
-    const mb = (S.bytesLoaded / 1048576).toFixed(1);
-    const totalMb = Math.max(18.5, S.bytesLoaded / 1048576).toFixed(1);
-    const detail = `${mb} / ${totalMb} MB · ${elapsed.toFixed(1)}s`;
+    const detail = `${S.filesDone} files loaded · ${elapsed.toFixed(1)}s`;
     setProgress(shownPct, label, detail);
     requestAnimationFrame(tickUi);
   }
   requestAnimationFrame(tickUi);
 
-  const host = import('./host.js?v=8e1653260f59');
+  const host = import('./host.js?v=b3681474862a');
   host.catch(() => {});
   let t8;
   const say = t => {
@@ -483,7 +492,7 @@ if (window.__swPreview !== null) {
 
   try {
     const { boot } = await host;
-    window.bones = await boot('./game.wasm?v=8e1653260f59', document.getElementById('c'), say);
+    window.bones = await boot('./game.wasm?v=b3681474862a', document.getElementById('c'), say);
     gone();
   } catch (e) {
     console.error(e);

@@ -6,9 +6,9 @@
 # drives damp lower courses, soot-darkened crown staves, and macro masonry variation!
 model underpass_arch ground=yes
 
-material pier_brick = brick old rough=0.94 wear=0.72 uneven=0.58 scale_tex=1.25
-material vault_brick = brick old rough=0.95 wear=0.76 uneven=0.62 scale_tex=1.15
-material soot_brick = brick old rough=0.97 wear=0.84 uneven=0.68 scale_tex=1.05
+material pier_brick = brick old rough=0.90 wear=0.72 uneven=0.58 scale_tex=0.90
+material vault_brick = brick old rough=0.90 wear=0.76 uneven=0.62 scale_tex=0.90
+material soot_brick = brick old rough=0.92 wear=0.84 uneven=0.68 scale_tex=0.90
 material conc_trim = concrete old color=#474c54 rough=0.90 wear=0.48
 material granite_curb = concrete old color=#525860 rough=0.88 wear=0.42
 material drain_conc = concrete old color=#383d44 rough=0.92 wear=0.56
@@ -17,8 +17,8 @@ material bridge_steel = iron old color=#252a30 rough=0.76 wear=0.48
 material soot_iron = iron old color=#1c2026 rough=0.88 wear=0.60
 material pipe_iron = iron old color=#2c3138 rough=0.74 wear=0.52
 material rail_steel = steel old color=#383f48 rough=0.58 wear=0.42
-material sconce_lens = glow color=#ffd296 glow=1.35
-material ceiling_lens = glow color=#ffd088 glow=2.4
+material sconce_lens = glow color=#ffc474 glow=6.0
+material ceiling_lens = glow color=#ffc474 glow=6.0
 
 style mat=pier_brick soft=0.18 detail=0.65
 
@@ -59,36 +59,41 @@ mirror x
     wing_plinth: box (0.34,0.92,1.18) at=(6.34,0.46,sz*4.72) bevel=0.020 mat=conc_trim
     wing_wall: box (0.28,3.96,1.08) at=(6.34,2.88,sz*4.72) bevel=0.016 mat=pier_brick grain=z tint=0.34
 
-# --- 2. Segmented circular barrel-vault ceiling (springline y=2.95, crown y=4.85, R=5.7033) ---
-# Alternating Z-depth by 0.022 m eliminates coplanar Z-cap flicker; graduated soot tint from haunches to crown.
-repeat s 6
-  let th = -45.34 + s * 5.6675
+# --- 2. H17 Arc-length barrel-vault ceiling (springline y=2.95, crown y=4.85, R=5.7033) ---
+# 16 staves at 6.022 deg step -> inner chord = 0.600 m = EXACTLY 8 brick courses (4 full running-bond pairs at scale_tex=0.90 -> 225x75 mm)!
+# Local X = arc tangent (v courses), Local Y = world Z (u long brick axis via child rot=(-90,0,0)), Local Z = radial outward (l.up=2 across all 16 staves)
+# -> 1:1 brick course alignment with lower vertical urban_brick.mat walls (size=2.70 -> 225x75 mm) and ZERO springline seam or compression!
+repeat s 5
+  let th = -45.165 + s * 6.022
   let rm = 5.915
   let vx = rm * sin(th)
   let vy = -0.8533 + rm * cos(th)
   let vz_len = 10.12 + 0.022 * cos(s * 180)
-  let vtint = 0.29 - s * 0.016
-  vault_stave_l: box (0.66,0.42,vz_len) at=(vx,vy,0) rot=(0,0,-th) bevel=0.010 mat=vault_brick grain=z tint=vtint
+  let vtint = 0.29 - s * 0.018
+  group vault_l_g at=(vx,vy,0) rot=(0,0,-th)
+    vault_stave_l: box (0.70,vz_len,0.42) rot=(-90,0,0) bevel=0.010 mat=vault_brick tint=vtint
 
-repeat sc 5
-  let s = 6 + sc
-  let th = -45.34 + s * 5.6675
+repeat sc 6
+  let s = 5 + sc
+  let th = -45.165 + s * 6.022
   let rm = 5.915
   let vx = rm * sin(th)
   let vy = -0.8533 + rm * cos(th)
   let vz_len = 10.12 + 0.022 * cos(s * 180)
-  let ctint = 0.16 + abs(sc - 2) * 0.018
-  vault_stave_crown: box (0.66,0.42,vz_len) at=(vx,vy,0) rot=(0,0,-th) bevel=0.010 mat=soot_brick grain=z tint=ctint
+  let ctint = 0.16 + abs(sc - 2.5) * 0.016
+  group vault_c_g at=(vx,vy,0) rot=(0,0,-th)
+    vault_stave_crown: box (0.70,vz_len,0.42) rot=(-90,0,0) bevel=0.010 mat=soot_brick tint=ctint
 
-repeat sr 6
+repeat sr 5
   let s = 11 + sr
-  let th = -45.34 + s * 5.6675
+  let th = -45.165 + s * 6.022
   let rm = 5.915
   let vx = rm * sin(th)
   let vy = -0.8533 + rm * cos(th)
   let vz_len = 10.12 + 0.022 * cos(s * 180)
-  let rtint = 0.21 + sr * 0.016
-  vault_stave_r: box (0.66,0.42,vz_len) at=(vx,vy,0) rot=(0,0,-th) bevel=0.010 mat=vault_brick grain=z tint=rtint
+  let rtint = 0.21 + sr * 0.018
+  group vault_r_g at=(vx,vy,0) rot=(0,0,-th)
+    vault_stave_r: box (0.70,vz_len,0.42) rot=(-90,0,0) bevel=0.010 mat=vault_brick tint=rtint
 
 # Subtle longitudinal dark-grime iron soffit weather bands & overhead conduit spine along vault crown
 mirror x
@@ -173,27 +178,30 @@ mirror x
     # Lower cast-iron drain shoe kicking out cleanly onto concrete footing
     drain_shoe: box (0.22,0.22,0.26) at=(4.42,0.18,sz*5.42) bevel=0.016 mat=pipe_iron
 
-# --- 5. Lit weathered steel caged tunnel ceiling sodium light fixtures mounted at arch crown (z = +-2.30) ---
+# --- 5. H15 Warm amber glowing incandescent ceiling bulbs inside wide sparse dark-iron wire cages (z = +-2.30, matching R03_underpass_ref.jpg) ---
 mirror z
-  ceil_mount_base: box (0.44,0.07,0.84) at=(0,4.835,2.30) bevel=0.012 mat=soot_iron
-  ceil_housing: box (0.38,0.09,0.76) at=(0,4.765,2.30) bevel=0.014 mat=bridge_steel
-  ceil_lens: box (0.30,0.09,0.64) at=(0,4.695,2.30) bevel=0.012 mat=ceiling_lens
-  # Open protective steel wire cage anchored into ceil_housing (bottom y=4.628, clear of z4_arch_lamp at 4.52)
-  mirror x
-    ceil_cage_post_f: box (0.024,0.136,0.024) at=(0.17,4.696,2.63) mat=soot_iron
-    ceil_cage_post_r: box (0.024,0.136,0.024) at=(0.17,4.696,1.97) mat=soot_iron
-    ceil_cage_side: box (0.024,0.024,0.684) at=(0.17,4.640,2.30) mat=soot_iron
-  repeat cb 4
-    ceil_cage_bar: box (0.364,0.024,0.024) at=(0,4.640,2.04+cb*0.1733) mat=soot_iron
+  ceil_mount_base: cylinder 0.13 0.06 at=(0,4.825,2.30) sides=16 mat=soot_iron
+  ceil_shade_rim: cylinder 0.23 0.036 at=(0,4.715,2.30) sides=20 mat=bridge_steel
+  ceil_shade_cap: cone 0.23 0.085 at=(0,4.768,2.30) top=0.085 sides=20 mat=bridge_steel
+  # Smooth rounded warm-amber incandescent frosted glass globe (#ffc474, glow=6.0)
+  ceil_lens: sphere 0.118 at=(0,4.635,2.30) sides=20 mat=ceiling_lens
+  # Wide sparse open dark-iron wire guard (3 thin curved ribs + 1 equatorial ring standing ~3.5 cm proud of glowing bulb, clear above z4_arch_lamp at 4.45)
+  ceil_cage_ring: torus 0.154 0.011 at=(0,4.620,2.30) sides=20 ring=6 mat=soot_iron
+  ceil_cage_rib_0: torus 0.154 0.011 at=(0,4.645,2.30) rot=(90,0,0) sides=20 ring=6 mat=soot_iron
+  ceil_cage_rib_1: torus 0.154 0.011 at=(0,4.645,2.30) rot=(90,60,0) sides=20 ring=6 mat=soot_iron
+  ceil_cage_rib_2: torus 0.154 0.011 at=(0,4.645,2.30) rot=(90,120,0) sides=20 ring=6 mat=soot_iron
 
-# --- 6. Subtle caged industrial wall bulkhead sconces on inner brick piers ---
+# --- 6. H15 Warm amber glowing incandescent wall bulkhead bulbs inside wide sparse open dark-iron wire guards (ZERO flat LED dot grids!) ---
 mirror x
   repeat sc 2
     let scz = -2.2 + sc * 4.4
-    sconce_plate: box (0.06,0.36,0.26) at=(4.24,2.68,scz) bevel=0.010 mat=bridge_steel
-    sconce_hood: box (0.18,0.055,0.26) at=(4.17,2.85,scz) bevel=0.008 mat=bridge_steel
-    sconce_base: box (0.16,0.050,0.24) at=(4.17,2.51,scz) bevel=0.008 mat=bridge_steel
-    sconce_glass: box (0.11,0.24,0.17) at=(4.18,2.68,scz) bevel=0.010 mat=sconce_lens
-    sconce_bar_1: box (0.15,0.026,0.22) at=(4.16,2.74,scz) mat=bridge_steel
-    sconce_bar_2: box (0.15,0.026,0.22) at=(4.16,2.62,scz) mat=bridge_steel
-    sconce_bar_v: box (0.15,0.28,0.026) at=(4.16,2.68,scz) mat=bridge_steel
+    sconce_plate: cylinder 0.135 0.048 at=(4.235,2.68,scz) rot=(0,0,90) sides=16 mat=bridge_steel
+    sconce_collar: cylinder 0.095 0.064 at=(4.195,2.68,scz) rot=(0,0,90) sides=16 mat=soot_iron
+    sconce_hood: box (0.17,0.030,0.24) at=(4.155,2.805,scz) bevel=0.008 mat=bridge_steel
+    # Smooth rounded glowing amber incandescent frosted glass bulb (#ffc474, glow=6.0)
+    sconce_glass: sphere 0.092 at=(4.125,2.68,scz) sides=18 mat=sconce_lens
+    # Wide sparse open dark-iron industrial wire guard standing ~3.5 cm proud of the bulb (3 curved ribs + 1 center guard ring)
+    sconce_guard_ring: torus 0.130 0.010 at=(4.120,2.68,scz) rot=(0,0,90) sides=20 ring=6 mat=soot_iron
+    sconce_guard_rib_0: torus 0.130 0.010 at=(4.142,2.68,scz) rot=(0,0,0) sides=20 ring=6 mat=soot_iron
+    sconce_guard_rib_1: torus 0.130 0.010 at=(4.142,2.68,scz) rot=(60,0,0) sides=20 ring=6 mat=soot_iron
+    sconce_guard_rib_2: torus 0.130 0.010 at=(4.142,2.68,scz) rot=(120,0,0) sides=20 ring=6 mat=soot_iron

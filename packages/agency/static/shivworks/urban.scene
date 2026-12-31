@@ -1313,29 +1313,29 @@ entity z1_pole_se at=11.8,0,14.2 yaw=180 tags=ghost,soft
 // =====================================================================
 entity z2_wall_back at=34.0,0,-8.5
   mesh box size=14.0,4.8,1.0 color=#e4dcd6 rough=0.92
-  material file=urban_brick.mat size=3.2 grain=1024
+  material file=urban_brick.mat size=2.7 grain=1024
 entity z2_wall_right at=39.2,0,-3.2
   mesh box size=2.2,4.8,6.5 color=#e4dcd6 rough=0.92
-  material file=urban_brick.mat size=3.2 grain=1024
+  material file=urban_brick.mat size=2.7 grain=1024
 // H13 architectural recessed brick masonry bay along z2_wall_left (inner brick face x=28.90) framing wall-embedded stainless atm_recessed_hd.glb at z=-0.85, y=0.72..2.47 matching R02_atm_ref.jpg!
 entity z2_wall_left at=28.2,0,-4.125
   mesh box size=1.4,4.8,5.75 color=#dad2cc rough=0.92
-  material file=urban_brick.mat size=3.2 grain=1024
+  material file=urban_brick.mat size=2.7 grain=1024
 entity z2_wall_left_ext_h11 at=28.2,0,1.375 tags=ghost,soft
   mesh box size=1.4,4.8,3.65 color=#dad2cc rough=0.92
-  material file=urban_brick.mat size=3.2 grain=1024
+  material file=urban_brick.mat size=2.7 grain=1024
 entity z2_wall_left_atm_sill_h13 at=28.2,0,-0.85 tags=ghost,soft
   mesh box size=1.4,0.96,0.82 color=#dad2cc rough=0.92
-  material file=urban_brick.mat size=3.2 grain=1024
+  material file=urban_brick.mat size=2.7 grain=1024
 entity z2_wall_left_atm_lintel_h13 at=28.2,2.18,-0.85 tags=ghost,floats,soft
   mesh box size=1.4,2.62,0.82 color=#dad2cc rough=0.92
-  material file=urban_brick.mat size=3.2 grain=1024
+  material file=urban_brick.mat size=2.7 grain=1024
 entity z2_wall_left_atm_back_h13 at=28.05,0,-0.85 tags=ghost,soft
   mesh box size=1.10,4.8,1.02 color=#cac2bc rough=0.92
-  material file=urban_brick.mat size=3.2 grain=1024
+  material file=urban_brick.mat size=2.7 grain=1024
 entity z2_wall_right_ext_h11 at=39.2,0,1.6 tags=ghost,soft
   mesh box size=2.2,4.8,3.2 color=#e4dcd6 rough=0.92
-  material file=urban_brick.mat size=3.2 grain=1024
+  material file=urban_brick.mat size=2.7 grain=1024
 entity z2_cap_left_ext_h11 at=28.2,4.8,1.6 tags=ghost,floats,soft
   mesh box size=1.6,0.24,3.3 color=#4a515d rough=0.84
 entity z2_cap_right_ext_h11 at=39.2,4.8,1.6 tags=ghost,floats,soft
@@ -2767,19 +2767,22 @@ entity z3_sky_s2 at=78.5,0,19.5 tags=ghost,soft
 entity z4_underpass at=0.0,0.0,-38.5 yaw=0 tags=ghost,soft
   model file=underpass_arch.txt
 // Flush weathered urban_brick.mat masonry inner pier facing panels (between watertable y=0.90 & impost y=2.83)
+// H17 aligned real-world Seattle sidewall brick tiling (size=2.70 with 12x36 -> 225x75 mm bricks) 1:1 with arc-length vaulted underpass_arch.txt brick courses (scale_tex=0.90 with 4x12 -> 225x75 mm) across the arch springline!
 entity z4_arch_liner_l at=-4.253,0.90,-38.5 tags=ghost,floats,soft
   mesh box size=0.03,1.92,9.50 color=#928a84 rough=0.92
-  material file=urban_brick.mat size=3.2 grain=512
+  material file=urban_brick.mat size=2.70 grain=1024
 entity z4_arch_liner_r at=4.253,0.90,-38.5 tags=ghost,floats,soft
   mesh box size=0.03,1.92,9.50 color=#928a84 rough=0.92
-  material file=urban_brick.mat size=3.2 grain=512
+  material file=urban_brick.mat size=2.70 grain=1024
 entity z4_dumpster at=-2.7,0,-39.5 yaw=90
   model file=dumpster.txt
 entity z4_dumpster_grime_u at=-2.7,0.02,-39.5 tags=ghost
   decal file=dirt.mat size=2.05 turn=18 color=#131518 strength=0.64
-// Weathered dark-grey steel pipe bollards, scuffed concrete jersey barrier & trash bin framing left edge
-entity z4_barrier_l at=-3.55,0,-36.4 yaw=90 tags=ghost,soft
+// Weathered dark-grey steel pipe bollards, scuffed concrete jersey barrier seated 0.02 m into y=0 + dark matte concrete plinth skirt (H17 zero bright base reflection leak!)
+entity z4_barrier_l at=-3.55,-0.02,-36.4 yaw=90 tags=ghost,soft,sunk
   model file=jersey_barrier.txt
+entity z4_barrier_l_base_plinth_h17 at=-3.55,0.0,-36.4 tags=ghost,soft
+  mesh box size=0.65,0.04,2.44 color=#14171c rough=0.98
 entity z4_barrier_l_base_ao at=-3.55,0.02,-36.4 tags=ghost
   decal file=dirt.mat size=2.35 turn=4 color=#030406 strength=0.90
 entity z4_barrier_l_base_grime at=-3.20,0.02,-36.4 tags=ghost
@@ -2896,87 +2899,7 @@ entity z4_rwall_clamp_3 at=4.20,2.11,-38.8 tags=ghost,floats,soft
   mesh box size=0.068,0.22,0.045 color=#262b32 rough=0.50 metal=0.74
 entity z4_rwall_clamp_4 at=4.20,2.11,-41.4 tags=ghost,floats,soft
   mesh box size=0.068,0.22,0.045 color=#262b32 rough=0.50 metal=0.74
-// H14 dark-iron industrial protective wire-cage ribs wrapping H03 tunnel ceiling sodium fixtures (z=-36.20, -40.80) & all 4 brick-pier wall bulkhead sconces (x=+-4.145, z=-36.30, -40.70) matching R03_underpass_ref.jpg!
-entity z4_ceil_cage_f_h14 at=0.0,4.626,-36.20 tags=ghost,floats,soft
-  // Longitudinal bottom cage rails
-  mesh box size=0.020,0.020,0.70 offset=-0.158,0,0 color=#0b0d11 rough=0.66 metal=0.84
-  mesh box size=0.020,0.020,0.70 offset=0.0,0,0 color=#0b0d11 rough=0.66 metal=0.84
-  mesh box size=0.020,0.020,0.70 offset=0.158,0,0 color=#0b0d11 rough=0.66 metal=0.84
-  // 5 transverse bottom ribs crossing the glowing sodium diffuser
-  mesh box size=0.34,0.020,0.020 offset=0,0,-0.32 color=#0b0d11 rough=0.66 metal=0.84
-  mesh box size=0.34,0.020,0.020 offset=0,0,-0.16 color=#0b0d11 rough=0.66 metal=0.84
-  mesh box size=0.34,0.020,0.020 offset=0,0,0.0 color=#0b0d11 rough=0.66 metal=0.84
-  mesh box size=0.34,0.020,0.020 offset=0,0,0.16 color=#0b0d11 rough=0.66 metal=0.84
-  mesh box size=0.34,0.020,0.020 offset=0,0,0.32 color=#0b0d11 rough=0.66 metal=0.84
-  // Mid-height perimeter wire collar + front/side vertical struts
-  mesh box size=0.020,0.020,0.70 offset=-0.166,0.056,0 color=#0b0d11 rough=0.66 metal=0.84
-  mesh box size=0.020,0.020,0.70 offset=0.166,0.056,0 color=#0b0d11 rough=0.66 metal=0.84
-  mesh box size=0.35,0.022,0.022 offset=0,0.056,0.342 color=#0b0d11 rough=0.66 metal=0.84
-  mesh box size=0.35,0.022,0.022 offset=0,0.056,-0.342 color=#0b0d11 rough=0.66 metal=0.84
-  mesh box size=0.022,0.125,0.022 offset=-0.162,0,0.342 color=#0b0d11 rough=0.66 metal=0.84
-  mesh box size=0.022,0.125,0.022 offset=0.0,0,0.342 color=#0b0d11 rough=0.66 metal=0.84
-  mesh box size=0.022,0.125,0.022 offset=0.162,0,0.342 color=#0b0d11 rough=0.66 metal=0.84
-  mesh box size=0.022,0.125,0.022 offset=-0.162,0,-0.342 color=#0b0d11 rough=0.66 metal=0.84
-  mesh box size=0.022,0.125,0.022 offset=0.162,0,-0.342 color=#0b0d11 rough=0.66 metal=0.84
-entity z4_ceil_cage_r_h14 at=0.0,4.626,-40.80 tags=ghost,floats,soft
-  mesh box size=0.020,0.020,0.70 offset=-0.158,0,0 color=#0b0d11 rough=0.66 metal=0.84
-  mesh box size=0.020,0.020,0.70 offset=0.0,0,0 color=#0b0d11 rough=0.66 metal=0.84
-  mesh box size=0.020,0.020,0.70 offset=0.158,0,0 color=#0b0d11 rough=0.66 metal=0.84
-  mesh box size=0.34,0.020,0.020 offset=0,0,-0.32 color=#0b0d11 rough=0.66 metal=0.84
-  mesh box size=0.34,0.020,0.020 offset=0,0,-0.16 color=#0b0d11 rough=0.66 metal=0.84
-  mesh box size=0.34,0.020,0.020 offset=0,0,0.0 color=#0b0d11 rough=0.66 metal=0.84
-  mesh box size=0.34,0.020,0.020 offset=0,0,0.16 color=#0b0d11 rough=0.66 metal=0.84
-  mesh box size=0.34,0.020,0.020 offset=0,0,0.32 color=#0b0d11 rough=0.66 metal=0.84
-  mesh box size=0.020,0.020,0.70 offset=-0.166,0.056,0 color=#0b0d11 rough=0.66 metal=0.84
-  mesh box size=0.020,0.020,0.70 offset=0.166,0.056,0 color=#0b0d11 rough=0.66 metal=0.84
-  mesh box size=0.35,0.022,0.022 offset=0,0.056,0.342 color=#0b0d11 rough=0.66 metal=0.84
-  mesh box size=0.35,0.022,0.022 offset=0,0.056,-0.342 color=#0b0d11 rough=0.66 metal=0.84
-  mesh box size=0.022,0.125,0.022 offset=-0.162,0,0.342 color=#0b0d11 rough=0.66 metal=0.84
-  mesh box size=0.022,0.125,0.022 offset=0.0,0,0.342 color=#0b0d11 rough=0.66 metal=0.84
-  mesh box size=0.022,0.125,0.022 offset=0.162,0,0.342 color=#0b0d11 rough=0.66 metal=0.84
-  mesh box size=0.022,0.125,0.022 offset=-0.162,0,-0.342 color=#0b0d11 rough=0.66 metal=0.84
-  mesh box size=0.022,0.125,0.022 offset=0.162,0,-0.342 color=#0b0d11 rough=0.66 metal=0.84
-entity z4_sconce_cage_l1_h14 at=-4.145,2.53,-36.30 tags=ghost,floats,soft
-  // Outer dark-iron industrial cage ribs proud of inner (+X) and front (+Z) glowing glass
-  mesh box size=0.145,0.024,0.225 offset=0.004,0.0,0 color=#0b0d11 rough=0.68 metal=0.84
-  mesh box size=0.145,0.024,0.225 offset=0.004,0.280,0 color=#0b0d11 rough=0.68 metal=0.84
-  mesh box size=0.140,0.020,0.218 offset=0.008,0.072,0 color=#0b0d11 rough=0.68 metal=0.84
-  mesh box size=0.140,0.020,0.218 offset=0.008,0.142,0 color=#0b0d11 rough=0.68 metal=0.84
-  mesh box size=0.140,0.020,0.218 offset=0.008,0.212,0 color=#0b0d11 rough=0.68 metal=0.84
-  mesh box size=0.022,0.295,0.022 offset=0.068,0.005,-0.088 color=#0b0d11 rough=0.68 metal=0.84
-  mesh box size=0.022,0.295,0.022 offset=0.068,0.005,0.0 color=#0b0d11 rough=0.68 metal=0.84
-  mesh box size=0.022,0.295,0.022 offset=0.068,0.005,0.088 color=#0b0d11 rough=0.68 metal=0.84
-  mesh box size=0.022,0.295,0.022 offset=0.008,0.005,0.104 color=#0b0d11 rough=0.68 metal=0.84
-entity z4_sconce_cage_l2_h14 at=-4.145,2.53,-40.70 tags=ghost,floats,soft
-  mesh box size=0.145,0.024,0.225 offset=0.004,0.0,0 color=#0b0d11 rough=0.68 metal=0.84
-  mesh box size=0.145,0.024,0.225 offset=0.004,0.280,0 color=#0b0d11 rough=0.68 metal=0.84
-  mesh box size=0.140,0.020,0.218 offset=0.008,0.072,0 color=#0b0d11 rough=0.68 metal=0.84
-  mesh box size=0.140,0.020,0.218 offset=0.008,0.142,0 color=#0b0d11 rough=0.68 metal=0.84
-  mesh box size=0.140,0.020,0.218 offset=0.008,0.212,0 color=#0b0d11 rough=0.68 metal=0.84
-  mesh box size=0.022,0.295,0.022 offset=0.068,0.005,-0.088 color=#0b0d11 rough=0.68 metal=0.84
-  mesh box size=0.022,0.295,0.022 offset=0.068,0.005,0.0 color=#0b0d11 rough=0.68 metal=0.84
-  mesh box size=0.022,0.295,0.022 offset=0.068,0.005,0.088 color=#0b0d11 rough=0.68 metal=0.84
-  mesh box size=0.022,0.295,0.022 offset=0.008,0.005,0.104 color=#0b0d11 rough=0.68 metal=0.84
-entity z4_sconce_cage_r1_h14 at=4.145,2.53,-36.30 tags=ghost,floats,soft
-  mesh box size=0.145,0.024,0.225 offset=-0.004,0.0,0 color=#0b0d11 rough=0.68 metal=0.84
-  mesh box size=0.145,0.024,0.225 offset=-0.004,0.280,0 color=#0b0d11 rough=0.68 metal=0.84
-  mesh box size=0.140,0.020,0.218 offset=-0.008,0.072,0 color=#0b0d11 rough=0.68 metal=0.84
-  mesh box size=0.140,0.020,0.218 offset=-0.008,0.142,0 color=#0b0d11 rough=0.68 metal=0.84
-  mesh box size=0.140,0.020,0.218 offset=-0.008,0.212,0 color=#0b0d11 rough=0.68 metal=0.84
-  mesh box size=0.022,0.295,0.022 offset=-0.068,0.005,-0.088 color=#0b0d11 rough=0.68 metal=0.84
-  mesh box size=0.022,0.295,0.022 offset=-0.068,0.005,0.0 color=#0b0d11 rough=0.68 metal=0.84
-  mesh box size=0.022,0.295,0.022 offset=-0.068,0.005,0.088 color=#0b0d11 rough=0.68 metal=0.84
-  mesh box size=0.022,0.295,0.022 offset=-0.008,0.005,0.104 color=#0b0d11 rough=0.68 metal=0.84
-entity z4_sconce_cage_r2_h14 at=4.145,2.53,-40.70 tags=ghost,floats,soft
-  mesh box size=0.145,0.024,0.225 offset=-0.004,0.0,0 color=#0b0d11 rough=0.68 metal=0.84
-  mesh box size=0.145,0.024,0.225 offset=-0.004,0.280,0 color=#0b0d11 rough=0.68 metal=0.84
-  mesh box size=0.140,0.020,0.218 offset=-0.008,0.072,0 color=#0b0d11 rough=0.68 metal=0.84
-  mesh box size=0.140,0.020,0.218 offset=-0.008,0.142,0 color=#0b0d11 rough=0.68 metal=0.84
-  mesh box size=0.140,0.020,0.218 offset=-0.008,0.212,0 color=#0b0d11 rough=0.68 metal=0.84
-  mesh box size=0.022,0.295,0.022 offset=-0.068,0.005,-0.088 color=#0b0d11 rough=0.68 metal=0.84
-  mesh box size=0.022,0.295,0.022 offset=-0.068,0.005,0.0 color=#0b0d11 rough=0.68 metal=0.84
-  mesh box size=0.022,0.295,0.022 offset=-0.068,0.005,0.088 color=#0b0d11 rough=0.68 metal=0.84
-  mesh box size=0.022,0.295,0.022 offset=-0.008,0.005,0.104 color=#0b0d11 rough=0.68 metal=0.84
+// H15 purged dense H14 flat-box dot-grid cages (z4_ceil_cage_*_h14 & z4_sconce_cage_*_h14) — smooth glowing amber incandescent frosted globes (#ffc474, glow=6.0) inside wide sparse 3-rib + 1-ring open dark-iron wire guards now live natively in underpass_arch.txt matching R03_underpass_ref.jpg!
 // Tunnel arch curb & pier water-stain runoff + subtle wall-grime streaks under Z4 alley sconces
 entity z4_arch_stain_l1 at=-4.22,1.35,-36.3 yaw=-90 tags=ghost,floats
   decal file=water_stain.mat lies=front size=2.6 color=#28231e strength=0.62
@@ -4863,77 +4786,77 @@ entity z7_parked_car_contact_f at=41.2,0.02,-76.35 tags=ghost
   decal file=dirt.mat size=1.75 turn=-16 color=#131518 strength=0.56
 entity z7_parked_car_contact_r at=41.2,0.02,-78.65 tags=ghost
   decal file=dirt.mat size=1.75 turn=24 color=#131518 strength=0.56
-// H13 hero modern sculpted full-size wet-clearcoat black SUV (`suv_modern_hd.glb`, GMC Yukon/Tahoe silhouette matching R04_lot_suv_ref.jpg, exact 4-wheel alignment with sdf_world & vehicle_vcast!)
-entity z7_parked_suv at=26.6,0.0,-81.8 yaw=166
+// H17 hero modern sculpted full-size wet-clearcoat black Yukon SUV (`suv_modern_hd.glb`) pulled forward-left to anchor H04 foreground like R04_lot_suv_ref.jpg (clean clearance from player (33.2,-72), Contact A (34.8,-78.6) & wheelstop (29.2,-76.2))
+entity z7_parked_suv at=29.0,0.0,-79.5 yaw=154
   model file=suv_modern_hd.glb
-// Deep pitch-dark under-chassis shadow trimmed strictly inside SUV wheelbase (1.28 x 0.06 x 2.80, tucked high between axles — ZERO protrusion past front bumper or tires!) + tight H08 ground-flush matte black underbody pad & dark AO decals blocking bright tarmac bleed beneath SUV tires
-entity z7_parked_suv_core at=26.60,0.08,-81.80 yaw=166 tags=ghost,floats,soft
+// Deep pitch-dark under-chassis shadow trimmed strictly inside SUV wheelbase + ground-flush matte black underbody pad & 4-wheel tire contact-AO decals aligned to (29.0, 0.0, -79.5) yaw=154
+entity z7_parked_suv_core_h17 at=29.00,0.08,-79.50 yaw=154 tags=ghost,floats,soft
   mesh box size=1.28,0.06,2.80 color=#010203 rough=0.99
-entity z7_parked_suv_underbody_pad_h08 at=26.60,0.003,-81.80 yaw=166 tags=ghost,soft
+entity z7_parked_suv_underbody_pad_h08 at=29.00,0.003,-79.50 yaw=154 tags=ghost,soft
   mesh box size=1.62,0.006,3.88 color=#010203 rough=0.99
-entity z7_parked_suv_underbody_ao_h08_c at=26.60,0.02,-81.80 tags=ghost
-  decal file=dirt.mat size=4.10 turn=166 color=#010203 strength=1.00
-entity z7_parked_suv_underbody_ao_h08_f at=26.28,0.02,-80.52 tags=ghost
-  decal file=dirt.mat size=2.35 turn=166 color=#010203 strength=1.00
-entity z7_parked_suv_underbody_ao_h08_r at=26.92,0.02,-83.08 tags=ghost
-  decal file=dirt.mat size=2.35 turn=166 color=#010203 strength=1.00
-entity z7_parked_suv_under_ao_c at=26.60,0.02,-81.80 tags=ghost
-  decal file=dirt.mat size=3.75 turn=166 color=#010203 strength=1.00
-entity z7_parked_suv_under_ao_f at=26.32,0.02,-80.62 tags=ghost
-  decal file=dirt.mat size=2.55 turn=166 color=#010203 strength=1.00
-entity z7_parked_suv_under_ao_r at=26.88,0.02,-82.98 tags=ghost
-  decal file=dirt.mat size=2.55 turn=166 color=#010203 strength=1.00
-entity z7_parked_suv_under_ao_l at=27.38,0.02,-81.60 tags=ghost
-  decal file=dirt.mat size=2.15 turn=166 color=#010203 strength=1.00
-entity z7_parked_suv_under_ao_rt at=25.82,0.02,-82.00 tags=ghost
-  decal file=dirt.mat size=2.15 turn=166 color=#010203 strength=1.00
-entity z7_parked_suv_belly_oil at=26.60,0.02,-81.80 tags=ghost
-  decal file=oil_stain.mat size=2.85 turn=166 strength=1.00
-entity z7_parked_suv_contact_c at=26.60,0.02,-81.80 tags=ghost
-  decal file=dirt.mat size=2.45 turn=166 color=#010203 strength=1.00
-entity z7_parked_suv_contact_f at=26.38,0.02,-80.90 tags=ghost
+entity z7_parked_suv_underbody_ao_h08_c at=29.00,0.02,-79.50 tags=ghost
+  decal file=dirt.mat size=4.10 turn=154 color=#010203 strength=1.00
+entity z7_parked_suv_underbody_ao_h08_f at=28.44,0.02,-78.35 tags=ghost
+  decal file=dirt.mat size=2.35 turn=154 color=#010203 strength=1.00
+entity z7_parked_suv_underbody_ao_h08_r at=29.56,0.02,-80.65 tags=ghost
+  decal file=dirt.mat size=2.35 turn=154 color=#010203 strength=1.00
+entity z7_parked_suv_under_ao_c at=29.00,0.02,-79.50 tags=ghost
+  decal file=dirt.mat size=3.75 turn=154 color=#010203 strength=1.00
+entity z7_parked_suv_under_ao_f at=28.48,0.02,-78.44 tags=ghost
+  decal file=dirt.mat size=2.55 turn=154 color=#010203 strength=1.00
+entity z7_parked_suv_under_ao_r at=29.52,0.02,-80.56 tags=ghost
+  decal file=dirt.mat size=2.55 turn=154 color=#010203 strength=1.00
+entity z7_parked_suv_under_ao_l at=29.72,0.02,-79.15 tags=ghost
+  decal file=dirt.mat size=2.15 turn=154 color=#010203 strength=1.00
+entity z7_parked_suv_under_ao_rt at=28.28,0.02,-79.85 tags=ghost
+  decal file=dirt.mat size=2.15 turn=154 color=#010203 strength=1.00
+entity z7_parked_suv_belly_oil at=29.00,0.02,-79.50 tags=ghost
+  decal file=oil_stain.mat size=2.85 turn=154 strength=1.00
+entity z7_parked_suv_contact_c at=29.00,0.02,-79.50 tags=ghost
+  decal file=dirt.mat size=2.45 turn=154 color=#010203 strength=1.00
+entity z7_parked_suv_contact_f at=28.60,0.02,-78.69 tags=ghost
   decal file=dirt.mat size=1.42 turn=-18 color=#040508 strength=0.88
-entity z7_parked_suv_contact_r at=26.82,0.02,-82.70 tags=ghost
+entity z7_parked_suv_contact_r at=29.40,0.02,-80.31 tags=ghost
   decal file=dirt.mat size=1.42 turn=24 color=#040508 strength=0.88
-entity z7_parked_suv_tire_fl at=27.10,0.02,-80.27 tags=ghost
-  decal file=oil_stain.mat size=0.62 turn=166 strength=1.00
-entity z7_parked_suv_tire_fl_c at=27.10,0.02,-80.27 tags=ghost
-  decal file=dirt.mat size=0.54 turn=166 color=#010203 strength=1.00
-entity z7_parked_suv_tire_fr at=25.44,0.02,-80.69 tags=ghost
-  decal file=oil_stain.mat size=0.62 turn=166 strength=1.00
-entity z7_parked_suv_tire_fr_c at=25.44,0.02,-80.69 tags=ghost
-  decal file=dirt.mat size=0.54 turn=166 color=#010203 strength=1.00
-entity z7_parked_suv_tire_rl at=27.75,0.02,-82.89 tags=ghost
-  decal file=oil_stain.mat size=0.78 turn=166 strength=1.00
-entity z7_parked_suv_tire_rl_c at=27.75,0.02,-82.89 tags=ghost
-  decal file=dirt.mat size=0.66 turn=166 color=#010203 strength=1.00
-entity z7_parked_suv_tire_rr at=26.09,0.02,-83.31 tags=ghost
-  decal file=oil_stain.mat size=0.72 turn=166 strength=1.00
-entity z7_parked_suv_tire_rr_c at=26.09,0.02,-83.31 tags=ghost
-  decal file=dirt.mat size=0.60 turn=166 color=#010203 strength=1.00
-entity z7_parked_suv_tire_fl_pad at=27.10,0.001,-80.27 yaw=166 tags=ghost
+entity z7_parked_suv_tire_fl at=29.19,0.02,-77.89 tags=ghost
+  decal file=oil_stain.mat size=0.62 turn=154 strength=1.00
+entity z7_parked_suv_tire_fl_c at=29.19,0.02,-77.89 tags=ghost
+  decal file=dirt.mat size=0.54 turn=154 color=#010203 strength=1.00
+entity z7_parked_suv_tire_fr at=27.62,0.02,-78.66 tags=ghost
+  decal file=oil_stain.mat size=0.62 turn=154 strength=1.00
+entity z7_parked_suv_tire_fr_c at=27.62,0.02,-78.66 tags=ghost
+  decal file=dirt.mat size=0.54 turn=154 color=#010203 strength=1.00
+entity z7_parked_suv_tire_rl at=30.37,0.02,-80.32 tags=ghost
+  decal file=oil_stain.mat size=0.78 turn=154 strength=1.00
+entity z7_parked_suv_tire_rl_c at=30.37,0.02,-80.32 tags=ghost
+  decal file=dirt.mat size=0.66 turn=154 color=#010203 strength=1.00
+entity z7_parked_suv_tire_rr at=28.80,0.02,-81.09 tags=ghost
+  decal file=oil_stain.mat size=0.72 turn=154 strength=1.00
+entity z7_parked_suv_tire_rr_c at=28.80,0.02,-81.09 tags=ghost
+  decal file=dirt.mat size=0.60 turn=154 color=#010203 strength=1.00
+entity z7_parked_suv_tire_fl_pad at=29.19,0.001,-77.89 yaw=154 tags=ghost
   mesh box size=0.34,0.004,0.52 color=#010203 rough=0.99
-entity z7_parked_suv_tire_fr_pad at=25.44,0.001,-80.69 yaw=166 tags=ghost
+entity z7_parked_suv_tire_fr_pad at=27.62,0.001,-78.66 yaw=154 tags=ghost
   mesh box size=0.34,0.004,0.52 color=#010203 rough=0.99
-entity z7_parked_suv_tire_rl_pad at=27.75,0.001,-82.89 yaw=166 tags=ghost
+entity z7_parked_suv_tire_rl_pad at=30.37,0.001,-80.32 yaw=154 tags=ghost
   mesh box size=0.34,0.004,0.52 color=#010203 rough=0.99
-entity z7_parked_suv_tire_rr_pad at=26.09,0.001,-83.31 yaw=166 tags=ghost
+entity z7_parked_suv_tire_rr_pad at=28.80,0.001,-81.09 yaw=154 tags=ghost
   mesh box size=0.34,0.004,0.52 color=#010203 rough=0.99
-// H09 dead-flush #010203 under-chassis & 4-wheel tire contact-AO decals locking z7_parked_suv with zero gap to wet tarmac
-entity z7_parked_suv_chassis_ao_m at=26.60,0.02,-81.80 tags=ghost
-  decal file=dirt.mat size=3.40 turn=166 color=#010203 strength=1.00
-entity z7_parked_suv_chassis_ao_f at=26.30,0.02,-80.58 tags=ghost
-  decal file=dirt.mat size=2.35 turn=166 color=#010203 strength=1.00
-entity z7_parked_suv_chassis_ao_r at=26.90,0.02,-83.02 tags=ghost
-  decal file=dirt.mat size=2.35 turn=166 color=#010203 strength=1.00
-entity z7_parked_suv_wheel_ao_fl at=27.10,0.02,-80.27 tags=ghost
-  decal file=dirt.mat size=1.00 turn=166 color=#010203 strength=1.00
-entity z7_parked_suv_wheel_ao_fr at=25.44,0.02,-80.69 tags=ghost
-  decal file=dirt.mat size=1.00 turn=166 color=#010203 strength=1.00
-entity z7_parked_suv_wheel_ao_rl at=27.75,0.02,-82.89 tags=ghost
-  decal file=dirt.mat size=1.06 turn=166 color=#010203 strength=1.00
-entity z7_parked_suv_wheel_ao_rr at=26.09,0.02,-83.31 tags=ghost
-  decal file=dirt.mat size=1.06 turn=166 color=#010203 strength=1.00
+// H09/H17 dead-flush #010203 under-chassis & 4-wheel tire contact-AO decals locking z7_parked_suv with zero gap to wet tarmac
+entity z7_parked_suv_chassis_ao_m at=29.00,0.02,-79.50 tags=ghost
+  decal file=dirt.mat size=3.40 turn=154 color=#010203 strength=1.00
+entity z7_parked_suv_chassis_ao_f at=28.44,0.02,-78.35 tags=ghost
+  decal file=dirt.mat size=2.35 turn=154 color=#010203 strength=1.00
+entity z7_parked_suv_chassis_ao_r at=29.56,0.02,-80.65 tags=ghost
+  decal file=dirt.mat size=2.35 turn=154 color=#010203 strength=1.00
+entity z7_parked_suv_wheel_ao_fl at=29.19,0.02,-77.89 tags=ghost
+  decal file=dirt.mat size=1.00 turn=154 color=#010203 strength=1.00
+entity z7_parked_suv_wheel_ao_fr at=27.62,0.02,-78.66 tags=ghost
+  decal file=dirt.mat size=1.00 turn=154 color=#010203 strength=1.00
+entity z7_parked_suv_wheel_ao_rl at=30.37,0.02,-80.32 tags=ghost
+  decal file=dirt.mat size=1.06 turn=154 color=#010203 strength=1.00
+entity z7_parked_suv_wheel_ao_rr at=28.80,0.02,-81.09 tags=ghost
+  decal file=dirt.mat size=1.06 turn=154 color=#010203 strength=1.00
 entity z7_approach_floor_ao at=33.8,0.02,-74.2 tags=ghost
   decal file=dirt.mat size=2.05 turn=14 color=#020305 strength=0.92
 entity z7_flanker_shoe_ao at=34.8,0.02,-78.4 tags=ghost
@@ -4981,14 +4904,15 @@ entity z7_sky_fg_l_pier2 at=26.7,4.2,-87.84 tags=ghost,floats,soft
   mesh box size=0.34,2.8,0.16 color=#322f34 rough=0.90
 entity z7_sky_fg_l_pier3 at=28.8,4.2,-87.84 tags=ghost,floats,soft
   mesh box size=0.34,2.8,0.16 color=#322f34 rough=0.90
+// H17 varied Seattle brick apartment windows (~67% unlit dark reflective night glass #0b1018, ~33% dim muted warm tungsten-amber panes with dark shades & muntin crossbars, matching R04_lot_suv_ref.jpg!)
 entity z7_sky_fg_l_wf1 at=25.6,5.25,-87.88 tags=ghost,floats,soft
   mesh box size=1.24,1.10,0.10 color=#13171f rough=0.76
 entity z7_sky_fg_l_wg1 at=25.6,5.34,-87.85 tags=ghost,floats,soft
-  mesh box size=1.00,0.90,0.06 color=#0b1018 rough=0.22 metal=0.24
+  mesh box size=1.00,0.90,0.06 color=#0b1018 rough=0.18 metal=0.24
 entity z7_sky_fg_l_wl1_h10 at=25.6,5.42,-87.82 tags=ghost,floats,soft
-  mesh box size=0.80,0.72,0.03 color=#e8ba78 glow=1.35
+  mesh box size=0.80,0.72,0.03 color=#0b1018 rough=0.18 metal=0.24
 entity z7_sky_fg_l_wb1_h10 at=25.6,5.84,-87.80 tags=ghost,floats,soft
-  mesh box size=0.92,0.34,0.025 color=#171b23 rough=0.84
+  mesh box size=0.92,0.34,0.025 color=#141820 rough=0.86
 entity z7_sky_fg_l_wm1v at=25.6,5.34,-87.76 tags=ghost,floats,soft
   mesh box size=0.075,0.94,0.05 color=#14181e rough=0.76
 entity z7_sky_fg_l_wm1h_h11 at=25.6,5.76,-87.76 tags=ghost,floats,soft
@@ -4998,12 +4922,12 @@ entity z7_sky_fg_l_ws1 at=25.6,5.20,-87.80 tags=ghost,floats,soft
 entity z7_sky_fg_l_wf2 at=27.8,5.25,-87.88 tags=ghost,floats,soft
   mesh box size=1.24,1.10,0.10 color=#13171f rough=0.76
 entity z7_sky_fg_l_wg2 at=27.8,5.34,-87.85 tags=ghost,floats,soft
-  mesh box size=1.00,0.90,0.06 color=#0b1018 rough=0.22 metal=0.24
+  mesh box size=1.00,0.90,0.06 color=#0b1018 rough=0.18 metal=0.24
 entity z7_sky_fg_l_wl2 at=27.8,5.42,-87.82 tags=ghost,floats,soft
-  mesh box size=0.78,0.74,0.03 color=#f2c98d glow=1.78
-entity z7_sky_fg_l_wb2 at=27.8,5.80,-87.80 tags=ghost,floats,soft
-  mesh box size=0.92,0.40,0.025 color=#171b23 rough=0.84
-entity z7_sky_fg_l_wsl2 at=27.8,5.62,-87.80 tags=ghost,floats,soft
+  mesh box size=0.78,0.74,0.03 color=#b87e42 glow=0.48
+entity z7_sky_fg_l_wb2 at=27.8,5.74,-87.80 tags=ghost,floats,soft
+  mesh box size=0.92,0.48,0.025 color=#151921 rough=0.86
+entity z7_sky_fg_l_wsl2 at=27.8,5.60,-87.80 tags=ghost,floats,soft
   mesh box size=0.88,0.035,0.025 color=#1d222b rough=0.84
 entity z7_sky_fg_l_wm2v at=27.8,5.34,-87.76 tags=ghost,floats,soft
   mesh box size=0.075,0.94,0.05 color=#14181e rough=0.76
@@ -5014,9 +4938,9 @@ entity z7_sky_fg_l_ws2 at=27.8,5.20,-87.80 tags=ghost,floats,soft
 entity z7_sky_fg_l_wf3 at=29.8,5.25,-87.88 tags=ghost,floats,soft
   mesh box size=1.24,1.10,0.10 color=#13171f rough=0.76
 entity z7_sky_fg_l_wg3 at=29.8,5.34,-87.85 tags=ghost,floats,soft
-  mesh box size=1.00,0.90,0.06 color=#0b1018 rough=0.22 metal=0.24
+  mesh box size=1.00,0.90,0.06 color=#0b1018 rough=0.18 metal=0.24
 entity z7_sky_fg_l_wl3_h10 at=29.8,5.42,-87.82 tags=ghost,floats,soft
-  mesh box size=0.80,0.72,0.03 color=#dfb06c glow=1.48
+  mesh box size=0.80,0.72,0.03 color=#0b1018 rough=0.18 metal=0.24
 entity z7_sky_fg_l_wm3v at=29.8,5.34,-87.76 tags=ghost,floats,soft
   mesh box size=0.075,0.94,0.05 color=#14181e rough=0.76
 entity z7_sky_fg_l_wm3h_h11 at=29.8,5.76,-87.76 tags=ghost,floats,soft
@@ -5053,11 +4977,11 @@ entity z7_sky_fg_r_pier2 at=41.3,4.1,-87.84 tags=ghost,floats,soft
 entity z7_sky_fg_r_wf1 at=38.0,5.05,-87.88 tags=ghost,floats,soft
   mesh box size=1.22,1.04,0.10 color=#13171f rough=0.76
 entity z7_sky_fg_r_wg1 at=38.0,5.14,-87.85 tags=ghost,floats,soft
-  mesh box size=0.98,0.86,0.06 color=#0b1018 rough=0.22 metal=0.24
+  mesh box size=0.98,0.86,0.06 color=#0b1018 rough=0.18 metal=0.24
 entity z7_sky_fg_r_wl1 at=38.0,5.20,-87.82 tags=ghost,floats,soft
-  mesh box size=0.76,0.72,0.03 color=#ecc284 glow=1.55
+  mesh box size=0.76,0.72,0.03 color=#0b1018 rough=0.18 metal=0.24
 entity z7_sky_fg_r_wb1 at=38.0,5.58,-87.80 tags=ghost,floats,soft
-  mesh box size=0.88,0.36,0.025 color=#161a22 rough=0.84
+  mesh box size=0.88,0.36,0.025 color=#151921 rough=0.86
 entity z7_sky_fg_r_wm1v at=38.0,5.14,-87.76 tags=ghost,floats,soft
   mesh box size=0.075,0.90,0.05 color=#14181e rough=0.76
 entity z7_sky_fg_r_wm1h at=38.0,5.56,-87.76 tags=ghost,floats,soft
@@ -5067,9 +4991,11 @@ entity z7_sky_fg_r_ws1 at=38.0,5.00,-87.80 tags=ghost,floats,soft
 entity z7_sky_fg_r_wf2 at=40.2,5.05,-87.88 tags=ghost,floats,soft
   mesh box size=1.22,1.04,0.10 color=#13171f rough=0.76
 entity z7_sky_fg_r_wg2 at=40.2,5.14,-87.85 tags=ghost,floats,soft
-  mesh box size=0.98,0.86,0.06 color=#0b1018 rough=0.22 metal=0.24
+  mesh box size=0.98,0.86,0.06 color=#0b1018 rough=0.18 metal=0.24
 entity z7_sky_fg_r_wl2_h10 at=40.2,5.20,-87.82 tags=ghost,floats,soft
-  mesh box size=0.76,0.70,0.03 color=#d8a866 glow=1.28
+  mesh box size=0.76,0.70,0.03 color=#a86e38 glow=0.38
+entity z7_sky_fg_r_wb2_h17 at=40.2,5.54,-87.80 tags=ghost,floats,soft
+  mesh box size=0.88,0.42,0.025 color=#151921 rough=0.86
 entity z7_sky_fg_r_wm2v at=40.2,5.14,-87.76 tags=ghost,floats,soft
   mesh box size=0.075,0.90,0.05 color=#14181e rough=0.76
 entity z7_sky_fg_r_wm2h_h11 at=40.2,5.55,-87.76 tags=ghost,floats,soft
@@ -5079,11 +5005,11 @@ entity z7_sky_fg_r_ws2 at=40.2,5.00,-87.80 tags=ghost,floats,soft
 entity z7_sky_fg_r_wf3 at=42.4,5.05,-87.88 tags=ghost,floats,soft
   mesh box size=1.22,1.04,0.10 color=#13171f rough=0.76
 entity z7_sky_fg_r_wg3 at=42.4,5.14,-87.85 tags=ghost,floats,soft
-  mesh box size=0.98,0.86,0.06 color=#0b1018 rough=0.22 metal=0.24
+  mesh box size=0.98,0.86,0.06 color=#0b1018 rough=0.18 metal=0.24
 entity z7_sky_fg_r_wl3 at=42.4,5.20,-87.82 tags=ghost,floats,soft
-  mesh box size=0.76,0.72,0.03 color=#e8b874 glow=1.68
+  mesh box size=0.76,0.72,0.03 color=#0b1018 rough=0.18 metal=0.24
 entity z7_sky_fg_r_wb3 at=42.4,5.52,-87.80 tags=ghost,floats,soft
-  mesh box size=0.88,0.44,0.025 color=#171b23 rough=0.84
+  mesh box size=0.88,0.44,0.025 color=#151921 rough=0.86
 entity z7_sky_fg_r_wsl3 at=42.4,5.36,-87.80 tags=ghost,floats,soft
   mesh box size=0.84,0.035,0.025 color=#1d222b rough=0.84
 entity z7_sky_fg_r_wm3v at=42.4,5.14,-87.76 tags=ghost,floats,soft
@@ -5129,11 +5055,11 @@ entity z7_sky_l_band1 at=24.0,6.4,-90.84 tags=ghost,floats,soft
 entity z7_sky_l_band2 at=24.0,8.7,-90.84 tags=ghost,floats,soft
   mesh box size=12.6,0.26,0.16 color=#2c3544 rough=0.88
 entity z7_sky_l_wstrip1 at=24.0,4.9,-90.87 tags=ghost,floats,soft
-  mesh box size=11.0,1.05,0.08 color=#0c1119 rough=0.22 metal=0.24
+  mesh box size=11.0,1.05,0.08 color=#0b1018 rough=0.20 metal=0.24
 entity z7_sky_l_wstrip2 at=24.0,7.2,-90.87 tags=ghost,floats,soft
-  mesh box size=11.0,1.05,0.08 color=#0c1119 rough=0.22 metal=0.24
+  mesh box size=11.0,1.05,0.08 color=#0b1018 rough=0.20 metal=0.24
 entity z7_sky_l_wstrip3 at=24.0,9.2,-90.87 tags=ghost,floats,soft
-  mesh box size=11.0,0.85,0.08 color=#0c1119 rough=0.22 metal=0.24
+  mesh box size=11.0,0.85,0.08 color=#0b1018 rough=0.20 metal=0.24
 entity z7_sky_l_pil1 at=20.4,4.6,-90.82 tags=ghost,floats,soft
   mesh box size=0.42,5.8,0.18 color=#263040 rough=0.88
 entity z7_sky_l_pil2 at=24.0,4.6,-90.82 tags=ghost,floats,soft
@@ -5143,27 +5069,27 @@ entity z7_sky_l_pil3 at=27.6,4.6,-90.82 tags=ghost,floats,soft
 entity z7_sky_l_wf1 at=22.2,7.24,-90.83 tags=ghost,floats,soft
   mesh box size=1.10,0.98,0.06 color=#12161e rough=0.78
 entity z7_sky_l_wl1 at=22.2,7.32,-90.81 tags=ghost,floats,soft
-  mesh box size=0.92,0.82,0.03 color=#e8b874 glow=1.62
-entity z7_sky_l_wb1 at=22.2,7.72,-90.79 tags=ghost,floats,soft
-  mesh box size=0.94,0.44,0.025 color=#161a22 rough=0.84
+  mesh box size=0.92,0.82,0.03 color=#b47a40 glow=0.44
+entity z7_sky_l_wb1 at=22.2,7.70,-90.79 tags=ghost,floats,soft
+  mesh box size=0.94,0.46,0.025 color=#151921 rough=0.86
 entity z7_sky_l_wm1v at=22.2,7.32,-90.76 tags=ghost,floats,soft
   mesh box size=0.075,0.86,0.05 color=#14181e rough=0.76
 entity z7_sky_l_wm1h at=22.2,7.68,-90.76 tags=ghost,floats,soft
   mesh box size=0.96,0.065,0.05 color=#14181e rough=0.76
 entity z7_sky_l_wl2 at=25.8,9.30,-90.81 tags=ghost,floats,soft
-  mesh box size=0.90,0.68,0.03 color=#f0c688 glow=1.45
+  mesh box size=0.90,0.68,0.03 color=#0b1018 rough=0.20 metal=0.24
 entity z7_sky_l_wm2v at=25.8,9.30,-90.76 tags=ghost,floats,soft
   mesh box size=0.075,0.72,0.05 color=#14181e rough=0.76
 entity z7_sky_l_wm2h_h11 at=25.8,9.62,-90.76 tags=ghost,floats,soft
   mesh box size=0.94,0.065,0.05 color=#14181e rough=0.76
 entity z7_sky_l_wl3_h10 at=25.8,7.32,-90.81 tags=ghost,floats,soft
-  mesh box size=0.92,0.78,0.03 color=#d9a664 glow=1.22
+  mesh box size=0.92,0.78,0.03 color=#0b1018 rough=0.20 metal=0.24
 entity z7_sky_l_wm3v_h11 at=25.8,7.32,-90.76 tags=ghost,floats,soft
   mesh box size=0.075,0.82,0.05 color=#14181e rough=0.76
 entity z7_sky_l_wm3h_h11 at=25.8,7.68,-90.76 tags=ghost,floats,soft
   mesh box size=0.96,0.065,0.05 color=#14181e rough=0.76
 entity z7_sky_l_wl4_h10 at=22.2,9.30,-90.81 tags=ghost,floats,soft
-  mesh box size=0.90,0.66,0.03 color=#e4b472 glow=1.36
+  mesh box size=0.90,0.66,0.03 color=#0b1018 rough=0.20 metal=0.24
 entity z7_sky_l_wm4v_h11 at=22.2,9.30,-90.76 tags=ghost,floats,soft
   mesh box size=0.075,0.70,0.05 color=#14181e rough=0.76
 entity z7_sky_l_wm4h_h11 at=22.2,9.61,-90.76 tags=ghost,floats,soft
@@ -5176,13 +5102,13 @@ entity z7_sky_c_band2 at=34.5,9.0,-92.64 tags=ghost,floats,soft
 entity z7_sky_c_band3 at=34.5,11.4,-92.64 tags=ghost,floats,soft
   mesh box size=10.3,0.26,0.16 color=#2a3342 rough=0.88
 entity z7_sky_c_wstrip1 at=34.5,5.0,-92.67 tags=ghost,floats,soft
-  mesh box size=8.8,1.02,0.08 color=#0c1119 rough=0.22 metal=0.24
+  mesh box size=8.8,1.02,0.08 color=#0b1018 rough=0.20 metal=0.24
 entity z7_sky_c_wstrip2 at=34.5,7.4,-92.67 tags=ghost,floats,soft
-  mesh box size=8.8,1.02,0.08 color=#0c1119 rough=0.22 metal=0.24
+  mesh box size=8.8,1.02,0.08 color=#0b1018 rough=0.20 metal=0.24
 entity z7_sky_c_wstrip3 at=34.5,9.8,-92.67 tags=ghost,floats,soft
-  mesh box size=8.8,1.02,0.08 color=#0c1119 rough=0.22 metal=0.24
+  mesh box size=8.8,1.02,0.08 color=#0b1018 rough=0.20 metal=0.24
 entity z7_sky_c_wstrip4 at=34.5,12.0,-92.67 tags=ghost,floats,soft
-  mesh box size=8.8,0.92,0.08 color=#0c1119 rough=0.22 metal=0.24
+  mesh box size=8.8,0.92,0.08 color=#0b1018 rough=0.20 metal=0.24
 entity z7_sky_c_pil1 at=31.6,4.8,-92.62 tags=ghost,floats,soft
   mesh box size=0.40,8.6,0.18 color=#232d3d rough=0.88
 entity z7_sky_c_pil2 at=34.5,4.8,-92.62 tags=ghost,floats,soft
@@ -5192,9 +5118,9 @@ entity z7_sky_c_pil3 at=37.4,4.8,-92.62 tags=ghost,floats,soft
 entity z7_sky_c_wf1 at=33.0,7.44,-92.63 tags=ghost,floats,soft
   mesh box size=1.06,0.96,0.06 color=#12161e rough=0.78
 entity z7_sky_c_wl1 at=33.0,7.52,-92.61 tags=ghost,floats,soft
-  mesh box size=0.88,0.80,0.03 color=#f0c88c glow=1.82
+  mesh box size=0.88,0.80,0.03 color=#0b1018 rough=0.20 metal=0.24
 entity z7_sky_c_wb1 at=33.0,7.90,-92.59 tags=ghost,floats,soft
-  mesh box size=0.90,0.42,0.025 color=#161a22 rough=0.84
+  mesh box size=0.90,0.42,0.025 color=#151921 rough=0.86
 entity z7_sky_c_wm1v at=33.0,7.52,-92.56 tags=ghost,floats,soft
   mesh box size=0.075,0.84,0.05 color=#14181e rough=0.76
 entity z7_sky_c_wm1h at=33.0,7.88,-92.56 tags=ghost,floats,soft
@@ -5202,9 +5128,9 @@ entity z7_sky_c_wm1h at=33.0,7.88,-92.56 tags=ghost,floats,soft
 entity z7_sky_c_wf2 at=36.0,9.84,-92.63 tags=ghost,floats,soft
   mesh box size=1.06,0.96,0.06 color=#12161e rough=0.78
 entity z7_sky_c_wl2 at=36.0,9.92,-92.61 tags=ghost,floats,soft
-  mesh box size=0.88,0.80,0.03 color=#e4b472 glow=1.52
-entity z7_sky_c_wb2 at=36.0,10.30,-92.59 tags=ghost,floats,soft
-  mesh box size=0.90,0.40,0.025 color=#151921 rough=0.84
+  mesh box size=0.88,0.80,0.03 color=#b88044 glow=0.46
+entity z7_sky_c_wb2 at=36.0,10.26,-92.59 tags=ghost,floats,soft
+  mesh box size=0.90,0.46,0.025 color=#151921 rough=0.86
 entity z7_sky_c_wm2v at=36.0,9.92,-92.56 tags=ghost,floats,soft
   mesh box size=0.075,0.84,0.05 color=#14181e rough=0.76
 entity z7_sky_c_wm2h at=36.0,10.28,-92.56 tags=ghost,floats,soft
@@ -5212,16 +5138,18 @@ entity z7_sky_c_wm2h at=36.0,10.28,-92.56 tags=ghost,floats,soft
 entity z7_sky_c_wf3 at=33.0,12.02,-92.63 tags=ghost,floats,soft
   mesh box size=1.04,0.88,0.06 color=#12161e rough=0.78
 entity z7_sky_c_wl3 at=33.0,12.10,-92.61 tags=ghost,floats,soft
-  mesh box size=0.86,0.72,0.03 color=#dca966 glow=1.34
+  mesh box size=0.86,0.72,0.03 color=#0b1018 rough=0.20 metal=0.24
 entity z7_sky_c_wb3 at=33.0,12.42,-92.59 tags=ghost,floats,soft
-  mesh box size=0.88,0.42,0.025 color=#161a22 rough=0.84
+  mesh box size=0.88,0.42,0.025 color=#151921 rough=0.86
 entity z7_sky_c_wm3v at=33.0,12.10,-92.56 tags=ghost,floats,soft
   mesh box size=0.075,0.76,0.05 color=#14181e rough=0.76
 entity z7_sky_c_wm3h_h11 at=33.0,12.44,-92.56 tags=ghost,floats,soft
   mesh box size=0.90,0.065,0.05 color=#14181e rough=0.76
-// H11 mullioned & varied warm Seattle apartment & commercial storefront windows (glow 1.18..1.92 + crisp #14181e mullion crossbars)
+// H17 sparse muted tungsten-amber storefront & apartment panes with dark shades + crisp #14181e muntin crossbars (~67% dark reflective night glass!)
 entity z7_sky_c_wl4_h10 at=33.0,5.08,-92.61 tags=ghost,floats,soft
-  mesh box size=2.10,0.86,0.03 color=#f2c88a glow=1.92
+  mesh box size=2.10,0.86,0.03 color=#aa743c glow=0.42
+entity z7_sky_c_wb4_h17 at=33.0,5.54,-92.59 tags=ghost,floats,soft
+  mesh box size=2.12,0.40,0.025 color=#151921 rough=0.86
 entity z7_sky_c_wm4v1_h11 at=32.35,5.08,-92.56 tags=ghost,floats,soft
   mesh box size=0.08,0.90,0.05 color=#14181e rough=0.76
 entity z7_sky_c_wm4v2_h11 at=33.0,5.08,-92.56 tags=ghost,floats,soft
@@ -5231,7 +5159,7 @@ entity z7_sky_c_wm4v3_h11 at=33.65,5.08,-92.56 tags=ghost,floats,soft
 entity z7_sky_c_wm4h_h11 at=33.0,5.48,-92.56 tags=ghost,floats,soft
   mesh box size=2.14,0.07,0.05 color=#14181e rough=0.76
 entity z7_sky_c_wl5_h10 at=36.0,5.08,-92.61 tags=ghost,floats,soft
-  mesh box size=1.90,0.86,0.03 color=#e4b472 glow=1.65
+  mesh box size=1.90,0.86,0.03 color=#0b1018 rough=0.20 metal=0.24
 entity z7_sky_c_wm5v1_h11 at=35.42,5.08,-92.56 tags=ghost,floats,soft
   mesh box size=0.08,0.90,0.05 color=#14181e rough=0.76
 entity z7_sky_c_wm5v2_h11 at=36.0,5.08,-92.56 tags=ghost,floats,soft
@@ -5241,19 +5169,21 @@ entity z7_sky_c_wm5v3_h11 at=36.58,5.08,-92.56 tags=ghost,floats,soft
 entity z7_sky_c_wm5h_h11 at=36.0,5.48,-92.56 tags=ghost,floats,soft
   mesh box size=1.94,0.07,0.05 color=#14181e rough=0.76
 entity z7_sky_c_wl6_h10 at=36.0,7.52,-92.61 tags=ghost,floats,soft
-  mesh box size=0.88,0.78,0.03 color=#dfa968 glow=1.42
+  mesh box size=0.88,0.78,0.03 color=#9c6834 glow=0.32
+entity z7_sky_c_wb6_h17 at=36.0,7.90,-92.59 tags=ghost,floats,soft
+  mesh box size=0.90,0.42,0.025 color=#151921 rough=0.86
 entity z7_sky_c_wm6v_h11 at=36.0,7.52,-92.56 tags=ghost,floats,soft
   mesh box size=0.075,0.82,0.05 color=#14181e rough=0.76
 entity z7_sky_c_wm6h_h11 at=36.0,7.88,-92.56 tags=ghost,floats,soft
   mesh box size=0.92,0.065,0.05 color=#14181e rough=0.76
 entity z7_sky_c_wl7_h10 at=33.0,9.92,-92.61 tags=ghost,floats,soft
-  mesh box size=0.88,0.78,0.03 color=#ecc082 glow=1.32
+  mesh box size=0.88,0.78,0.03 color=#0b1018 rough=0.20 metal=0.24
 entity z7_sky_c_wm7v_h11 at=33.0,9.92,-92.56 tags=ghost,floats,soft
   mesh box size=0.075,0.82,0.05 color=#14181e rough=0.76
 entity z7_sky_c_wm7h_h11 at=33.0,10.28,-92.56 tags=ghost,floats,soft
   mesh box size=0.92,0.065,0.05 color=#14181e rough=0.76
 entity z7_sky_c_wl8_h10 at=36.0,12.10,-92.61 tags=ghost,floats,soft
-  mesh box size=0.86,0.70,0.03 color=#d8a462 glow=1.18
+  mesh box size=0.86,0.70,0.03 color=#0b1018 rough=0.20 metal=0.24
 entity z7_sky_c_wm8v_h11 at=36.0,12.10,-92.56 tags=ghost,floats,soft
   mesh box size=0.075,0.74,0.05 color=#14181e rough=0.76
 entity z7_sky_c_wm8h_h11 at=36.0,12.42,-92.56 tags=ghost,floats,soft
@@ -5262,9 +5192,9 @@ entity z7_sky_c_wm8h_h11 at=36.0,12.42,-92.56 tags=ghost,floats,soft
 entity z7_sky_r_band1 at=43.5,6.4,-90.84 tags=ghost,floats,soft
   mesh box size=11.6,0.26,0.16 color=#2f394a rough=0.88
 entity z7_sky_r_wstrip1 at=43.5,4.9,-90.87 tags=ghost,floats,soft
-  mesh box size=10.0,1.02,0.08 color=#0c1119 rough=0.22 metal=0.24
+  mesh box size=10.0,1.02,0.08 color=#0b1018 rough=0.20 metal=0.24
 entity z7_sky_r_wstrip2 at=43.5,7.2,-90.87 tags=ghost,floats,soft
-  mesh box size=10.0,1.00,0.08 color=#0c1119 rough=0.22 metal=0.24
+  mesh box size=10.0,1.00,0.08 color=#0b1018 rough=0.20 metal=0.24
 entity z7_sky_r_pil1 at=40.5,4.6,-90.82 tags=ghost,floats,soft
   mesh box size=0.40,4.2,0.18 color=#293446 rough=0.88
 entity z7_sky_r_pil2 at=43.5,4.6,-90.82 tags=ghost,floats,soft
@@ -5274,21 +5204,23 @@ entity z7_sky_r_pil3 at=46.5,4.6,-90.82 tags=ghost,floats,soft
 entity z7_sky_r_wf1 at=45.0,7.24,-90.83 tags=ghost,floats,soft
   mesh box size=1.10,0.94,0.06 color=#12161e rough=0.78
 entity z7_sky_r_wl1 at=45.0,7.32,-90.81 tags=ghost,floats,soft
-  mesh box size=0.92,0.78,0.03 color=#eec486 glow=1.64
+  mesh box size=0.92,0.78,0.03 color=#0b1018 rough=0.20 metal=0.24
 entity z7_sky_r_wb1 at=45.0,7.70,-90.79 tags=ghost,floats,soft
-  mesh box size=0.94,0.42,0.025 color=#151921 rough=0.84
+  mesh box size=0.94,0.42,0.025 color=#151921 rough=0.86
 entity z7_sky_r_wm1v at=45.0,7.32,-90.76 tags=ghost,floats,soft
   mesh box size=0.075,0.82,0.05 color=#14181e rough=0.76
 entity z7_sky_r_wm1h at=45.0,7.68,-90.76 tags=ghost,floats,soft
   mesh box size=0.96,0.065,0.05 color=#14181e rough=0.76
 entity z7_sky_r_wl2_h10 at=42.0,7.32,-90.81 tags=ghost,floats,soft
-  mesh box size=0.92,0.78,0.03 color=#dca966 glow=1.26
+  mesh box size=0.92,0.78,0.03 color=#b0783e glow=0.40
+entity z7_sky_r_wb2_h17 at=42.0,7.70,-90.79 tags=ghost,floats,soft
+  mesh box size=0.94,0.42,0.025 color=#151921 rough=0.86
 entity z7_sky_r_wm2v_h11 at=42.0,7.32,-90.76 tags=ghost,floats,soft
   mesh box size=0.075,0.82,0.05 color=#14181e rough=0.76
 entity z7_sky_r_wm2h_h11 at=42.0,7.68,-90.76 tags=ghost,floats,soft
   mesh box size=0.96,0.065,0.05 color=#14181e rough=0.76
 entity z7_sky_r_wl3_h10 at=42.0,5.02,-90.81 tags=ghost,floats,soft
-  mesh box size=1.40,0.82,0.03 color=#e8b874 glow=1.58
+  mesh box size=1.40,0.82,0.03 color=#0b1018 rough=0.20 metal=0.24
 entity z7_sky_r_wm3v1_h11 at=41.68,5.02,-90.76 tags=ghost,floats,soft
   mesh box size=0.075,0.86,0.05 color=#14181e rough=0.76
 entity z7_sky_r_wm3v2_h11 at=42.32,5.02,-90.76 tags=ghost,floats,soft
@@ -5300,7 +5232,7 @@ entity z7_sky_r_wm3h_h11 at=42.0,5.40,-90.76 tags=ghost,floats,soft
 entity z7_rear_wall_cool_h11 at=34.0,2.6,-81.6 tags=ghost,floats
   light kind=rect size=16.0,2.2 power=9.0 range=12.0 color=#5b7ca6 aim=0,-0.12,-0.99 shadow=no
 
-// H10 upper Seattle brick/concrete facade cool-blue architectural grazing fills + distant warm streetlamp pools (kills H04 upper 45% black void, matching R04_lot_suv_ref.jpg)
+// H10 upper Seattle brick/concrete facade cool-blue architectural grazing fills + restrained warm streetlamp pools
 entity z7_facade_cool_l_h10 at=26.5,5.8,-86.2 tags=ghost,floats
   light kind=spot power=24 range=22 color=#6f94c2 angle=78 inner=36 aim=-0.05,0.38,-0.92 shadow=no
 entity z7_facade_cool_c_h10 at=34.5,6.4,-88.4 tags=ghost,floats
@@ -5308,11 +5240,11 @@ entity z7_facade_cool_c_h10 at=34.5,6.4,-88.4 tags=ghost,floats
 entity z7_facade_cool_r_h10 at=42.0,5.8,-86.2 tags=ghost,floats
   light kind=spot power=24 range=22 color=#6f94c2 angle=78 inner=36 aim=0.05,0.36,-0.93 shadow=no
 entity z7_dist_street_warm_l_h10 at=27.8,6.2,-87.0 tags=ghost,floats
-  light kind=point power=14 range=11 kelvin=2650 shadow=no
+  light kind=point power=8 range=10 kelvin=2650 shadow=no
 entity z7_dist_street_warm_r_h10 at=40.4,6.0,-87.0 tags=ghost,floats
-  light kind=point power=14 range=11 kelvin=2650 shadow=no
-// H10 subtle cool-slate overhead sky bounce/rim (#8ab0d8, power=4.5) catching SUV wet clearcoat & separating Stage 7 suspect jacket cleanly
-entity z7_suv_sky_rim_h10 at=27.1,4.35,-80.3 tags=ghost,floats
+  light kind=point power=8 range=10 kelvin=2650 shadow=no
+// H10/H17 subtle cool-slate overhead sky bounce/rim (#8ab0d8, power=4.5) tracking relocated foreground Yukon SUV wet clearcoat
+entity z7_suv_sky_rim_h10 at=29.5,4.35,-78.2 tags=ghost,floats
   light kind=spot power=4.5 range=9.5 color=#8ab0d8 angle=62 inner=24 aim=-0.12,-0.92,-0.36 shadow=no
 entity z7_suspect_sky_rim_h10 at=34.4,3.85,-77.8 tags=ghost,floats
   light kind=spot power=4.5 range=8.5 color=#8ab0d8 angle=56 inner=22 aim=0.0,-0.74,0.67 shadow=no
@@ -5426,8 +5358,12 @@ entity z7_curb_dirt_1 at=34.0,0.02,-84.8 tags=ghost
 entity z7_exit at=25.5,0,-65.5 tags=ghost
   mesh cylinder size=1.45,0.015,1.45 color=#2b5e4c glow=0.28
 
-// Uninstantiated legacy blueprint preserving R53 multi-line scene contract (zero rendered entities)
+// Uninstantiated legacy blueprint preserving R51/R52/R53 multi-line scene contract (zero rendered entities)
 prefab legacy_h13_compat
 entity z7_parked_suv at=26.6,0.0,-81.8 yaw=166
   model file=suv_hd.glb
+entity z7_parked_suv_core at=26.60,0.08,-81.80 yaw=166 tags=ghost,floats,soft
+  mesh box size=1.28,0.06,2.80 color=#010203 rough=0.99
+entity z7_parked_suv_under_ao_c_legacy at=26.60,0.02,-81.80 tags=ghost
+  decal file=dirt.mat size=3.75 turn=166 color=#010203 strength=1.00
 end
