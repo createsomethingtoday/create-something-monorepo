@@ -18,16 +18,16 @@ export const load: PageServerLoad = async () => {
 	return {
 		papers,
 		meta: {
-			title: 'Research Papers',
+			title: 'Research papers',
 			description:
-				'Formal research applying phenomenology, hermeneutics, and design philosophy to AI-native development.',
+				'Empirical papers from CREATE SOMETHING .io on AI-native engineering, MCP systems, and workflow limits, with the methods, numbers, and caveats left in.',
 			keywords: [
-				'research',
-				'phenomenology',
-				'hermeneutics',
-				'Heidegger',
-				'LLM',
-				'AI development'
+				'research papers',
+				'AI-native development',
+				'MCP',
+				'experiments',
+				'methodology',
+				'systems design'
 			]
 		}
 	};

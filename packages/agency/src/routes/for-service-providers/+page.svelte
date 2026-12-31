@@ -15,7 +15,7 @@
       icon: 'document',
       title: 'Map the client workflow',
       detail:
-        'List the task, the person responsible, the tools involved, and the approvals needed before proposing a build.',
+        'Write down the task, the named owner, the tools involved, and the required sign-offs before anyone pitches a build.',
       points: ['One workflow', 'Named owner', 'Visible current state']
     },
     {
@@ -23,7 +23,7 @@
       icon: 'settings',
       title: 'Confirm ownership and authority',
       detail:
-        'Agree which accounts stay client-owned, what the system may read or change, and where a person must approve.',
+        'Spell out which accounts stay with the client, what software may read or edit, and where a human must approve.',
       points: ['Client-owned accounts', 'Run / wait / stop', 'No implied write access']
     },
     {
@@ -31,7 +31,7 @@
       icon: 'check',
       title: 'Build and verify the approved path',
       detail:
-        'Connect only the approved tools, test normal and blocked cases, and keep release and recovery evidence with the work.',
+        'Connect only the agreed tools, test both normal runs and blocked edge cases, and keep the recovery notes attached to the work.',
       points: ['Scoped integration', 'Acceptance checks', 'Recovery path']
     },
     {
@@ -39,7 +39,7 @@
       icon: 'arrow-right',
       title: 'Hand over proof or operate with Control',
       detail:
-        'Give the client the workflow plan and work history. Add Control when the live system needs ongoing support.',
+        'Leave the client with the workflow plan and build history. Add Control only if the live workflow needs ongoing monitoring.',
       points: ['Client-safe receipt', 'Owned documentation', 'Optional managed operation']
     }
   ];
@@ -47,21 +47,21 @@
   const boundaries: PerformanceCardItem[] = [
     {
       eyebrow: 'Reusable',
-      title: 'Reuse the structure, not the client data.',
+      title: 'Carry the method, never the client data.',
       detail:
-        'Reuse workflow structures and checks. Keep each client’s logins, data, approvals, and access separate.'
+        'Reuse workflow structures and test patterns across engagements. Keep each client’s credentials, data, approvals, and system access completely separate.'
     },
     {
       eyebrow: 'Relationship',
-      title: 'Name who owns delivery and support.',
+      title: 'Name who leads and who answers after launch.',
       detail:
-        'The engagement must state who leads the client relationship, who implements, who approves, and who responds after launch.'
+        'The written scope names who leads the client relationship, who builds, who approves changes, and who responds when a live workflow needs attention.'
     },
     {
       eyebrow: 'Commercial boundary',
       title: 'No automatic white-label, reseller, or certification rights.',
       detail:
-        'Current use is scoped delivery with explicit ownership. Any broader commercial program requires a separate written agreement.'
+        'Current engagements cover scoped delivery with explicit ownership. Reseller, white-label, certification, or commercial program terms require a separate written agreement.'
     }
   ];
 
@@ -69,24 +69,24 @@
     {
       question: 'Can I include CREATE SOMETHING in my client services?',
       answer:
-        'Yes. Start with one client workflow and an explicit delivery boundary. Reusable structure is allowed; client data, credentials, and authority stay isolated.'
+        'Yes. Start with one client workflow and a written delivery boundary. You may reuse the workflow method, while client data, credentials, and approval authority remain isolated.'
     },
     {
       question: 'Who owns the client accounts and approval decisions?',
       answer:
-        'The client keeps its accounts, data, and approval rights. The written delivery scope names who implements, supports, and operates each workflow.'
+        'The client retains its accounts, data, and approval authority. The written delivery scope names who builds, supports, and operates each workflow.'
     },
     {
       question: 'Is this a reseller or white-label program?',
       answer:
-        'No. The current path supports scoped client delivery. Reseller, white-label, certification, and commercial partner rights require a separate agreement.'
+        'No. The current path supports scoped client delivery. Reseller, white-label, certification, and commercial partner rights require a separate written agreement.'
     }
   ];
 </script>
 
 <SEO
   title="Use CREATE SOMETHING With Clients | Service Providers"
-  description="Bring AI-native technical support to your clients’ workflows. Diagnose problems, build improvements and help teams use the result. Agree on responsibilities and keep each client’s data and access separate."
+  description="Bring steady AI workflow engineering to your client engagements without tangling accounts or blurring ownership. Map the task, build the agreed path, and keep every client isolated."
   keywords="AI workflow service provider, client workflow mapping, governed client delivery, workflow implementation service"
   propertyName="agency"
   {faqItems}
@@ -101,7 +101,7 @@
     expression="editorial"
     eyebrow="For service providers"
     title="Use CREATE SOMETHING with your clients."
-    description="Bring one client task for diagnosis, engineering improvements or learning support. We agree on who owns the work, what to build, and who approves it. The client keeps the plan and results."
+    description="Clients keep asking for AI workflows, and someone still has to wire them to real tools. Bring one client task for diagnosis, engineering, or team coaching. We spell out who leads, who builds, and who approves before work starts. The client keeps the map and the working result."
   >
     {#snippet actions()}
       <Button href="/map?source=service-provider&intent=client-workflow">Start a client map</Button>
@@ -117,8 +117,8 @@
   id="provider-lifecycle"
     variant="white"
     eyebrow="Client delivery lifecycle"
-    title="From planning to client handover."
-    description="Use Map to plan, Build to implement, and Control for support. Agree on each party’s responsibilities at every step."
+    title="Four steps. Clear lines on who holds the wrench."
+    description="Use Map to plan the job, Build to implement it, and Control when the live system needs steady oversight. Every step names who owns what."
   >
     {#snippet after()}
       <PerformanceCardGrid
@@ -132,9 +132,9 @@
   <PerformancePageSection
   id="provider-boundaries"
     variant="soft"
-    eyebrow="What can travel"
-    title="Reuse the approach. Keep client access separate."
-    description="Reusable delivery should make the next engagement clearer. It must not blur account ownership, consent, or responsibility."
+    eyebrow="What travels, and what stays put"
+    title="Reuse the craft. Keep every client behind their own door."
+    description="Repeatable delivery should make your second client project calmer than your first. It never blurs logins, data, consent, or who answers after launch."
   >
     {#snippet after()}
       <PerformanceCardGrid items={boundaries} columns={3} ariaLabel="Service-provider boundaries" />
@@ -144,8 +144,8 @@
   <PerformanceConversionHandoff
     expression="editorial"
     eyebrow="Start with one client"
-    title="Name the workflow and the accountable client owner."
-    description="Draft the task in the public Map. Bring the plan and the person responsible to a conversation about the project."
+    title="Bring one client workflow and the owner behind it."
+    description="Draft the task in the public Map first. Then bring that map and the accountable client lead to a scope call."
     handoff={{
       owner: 'Client workflow owner',
       authority: 'Named delivery boundary',

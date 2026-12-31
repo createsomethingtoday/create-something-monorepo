@@ -19,23 +19,23 @@
     {
       eyebrow: 'Before',
       icon: 'warning',
-      title: 'Review logic lived across people and tools.',
+      title: "Review rules lived in people's heads and five open tabs.",
       detail:
-        'Submission, validation, review, approval, publishing, and monitoring each had different evidence and authority requirements.'
+        'Submission, validation, review, approval, publishing, and monitoring each carried their own evidence rules and permission habits.'
     },
     {
       eyebrow: 'Failure mode',
       icon: 'user',
-      title: 'Operators had to reconstruct context.',
+      title: 'Reviewers spent half the job rebuilding the story.',
       detail:
-        'A missing approval, unsupported claim, or unknown action could not safely inherit authority from the surrounding process.'
+        'When an approval went missing or an action looked unfamiliar, nobody could tell whether it was safe to keep moving.'
     },
     {
       eyebrow: 'After',
       icon: 'check',
-      title: 'One versioned workflow becomes a testable bundle.',
+      title: 'One versioned workflow compiles into a bundle you can test.',
       detail:
-        'The compiler turns a workflow definition into files and tests. It checks permissions and stops when a rule is missing.'
+        'The compiler turns one workflow definition into hashed files and replayable checks. When a rule is missing, it stops instead of guessing.'
     }
   ];
 
@@ -43,28 +43,30 @@
     {
       eyebrow: '01 · Describe',
       icon: 'document',
-      title: 'Version the workflow',
-      detail: 'Name objects, events, states, owners, evidence requirements, and runtime targets.'
+      title: 'Write down the workflow',
+      detail:
+        'Name the records, events, states, owners, required evidence, and runtime targets in one versioned file.'
     },
     {
       eyebrow: '02 · Map',
       icon: 'search',
-      title: 'Make authority visible',
-      detail: 'Map-shaped contracts show which work can pass, wait for approval, or stop.'
+      title: 'Draw the permission lines',
+      detail:
+        'Explicit contracts show which actions can run on their own, which wait for a human, and which stop cold.'
     },
     {
       eyebrow: '03 · Compile',
       icon: 'settings',
-      title: 'Generate the control package',
+      title: 'Build the control bundle',
       detail:
-        'Produce schemas, tool and agent contracts, approval surfaces, evals, receipts, and a read-only console.'
+        'Generate the schemas, tool and agent contracts, approval checks, evals, receipts, and a read-only operator view.'
     },
     {
       eyebrow: '04 · Simulate',
       icon: 'check',
-      title: 'Replay the pressure cases',
+      title: 'Replay the awkward cases',
       detail:
-        'Exercise passing, approval-required, blocked, insufficient-evidence, and unknown-action outcomes.'
+        'Run passing, approval-required, blocked, missing-evidence, and unknown-action cases before anything goes near live tools.'
     },
     {
       eyebrow: '05 · Pilot',
@@ -86,23 +88,23 @@
     {
       eyebrow: 'Database',
       icon: 'folder',
-      title: 'State and evidence contracts',
+      title: 'Records and evidence contracts',
       detail:
-        'Shows the records the workflow reads, the states it can enter, and the evidence saved after each change.'
+        'Spells out which records the workflow can read, which states it can enter, and what proof gets saved after each step.'
     },
     {
       eyebrow: 'Automation',
       icon: 'settings',
       title: 'Runtime and replay contracts',
       detail:
-        'Shows which tools the agent may call, how a case is replayed, and what the operator sees while work runs.'
+        'Names which tools the agent can call, how a test case replays, and what the operator sees while work runs.'
     },
     {
       eyebrow: 'Judgment',
       icon: 'user',
-      title: 'Authority and stop conditions',
+      title: 'Authority and stop rules',
       detail:
-        'Shows who may act, when approval is required, what happens when evidence is missing, and which unknown actions must stop.'
+        'Defines who can act, when a human must sign off, what happens when evidence is missing, and which unknown actions stop immediately.'
     }
   ];
 
@@ -110,10 +112,10 @@
     {
       id: 'change',
       label: 'Change',
-      summary: 'Stop rebuilding context',
+      summary: 'Stop playing detective',
       title: 'Spend less time rebuilding context.',
       detail:
-        'The prototype turns a known operating path into explicit contracts and replayable decisions. These are prototype measurements, not customer ROI claims.',
+        'The prototype turns unwritten review habits into explicit contracts and replayable decisions. These are prototype measurements, not customer ROI claims.',
       tone: 'review'
     },
     {
@@ -122,7 +124,7 @@
       summary: 'Describe → pilot',
       title: 'Describe. Map. Compile. Simulate. Pilot.',
       detail:
-        'Each stage narrows uncertainty without silently expanding authority. Operate begins only after a separate live-runtime, approval, rollback, and retention decision.',
+        'Each step trims guesswork without silently widening what the software can touch. Live operation requires a separate runtime, approval, rollback, and retention decision.',
       tone: 'allow',
       receipts: [
         'versioned workflow',
@@ -135,19 +137,19 @@
     {
       id: 'package',
       label: 'Package',
-      summary: 'Artifacts across three tiers',
+      summary: 'Files across three tiers',
       title: 'The map produces artifacts for all three tiers.',
       detail:
-        'The package points to the existing systems that own live state and execution. It does not replace submission, validation, review, Control, or the shared system foundation.',
+        'The generated bundle points to the systems that already own live state and execution. It does not replace submission, validation, review, Control, or the shared foundation.',
       tone: 'neutral'
     },
     {
       id: 'receipt',
       label: 'Receipt',
-      summary: 'Deterministic proof',
+      summary: 'Byte-for-byte check',
       title: 'The same input produced the same governed bundle twice.',
       detail:
-        'The verifier compiles from clean directories, compares every generated file byte for byte, checks content hashes, and requires explicit outcome coverage.',
+        'The verifier compiles from two clean directories, compares every file byte for byte, checks content hashes, and requires explicit outcome coverage.',
       tone: 'allow',
       evidence: [
         '15 content-hashed artifacts',
@@ -161,7 +163,7 @@
 
 <SEO
   title="Marketplace Workflow Compiler Proof | CREATE SOMETHING .agency"
-  description="A local test of a Marketplace workflow, with generated files and repeatable cases. It cannot publish, approve, or change production records."
+  description="A local shadow-mode test of a Marketplace review workflow, compiled into hashed files and repeatable cases, with no production writes."
   keywords="workflow compiler, Marketplace workflow, CREATE SOMETHING Map, governed AI workflow, workflow proof, approval routing, deterministic replay"
   canonical="https://createsomething.agency/proof/marketplace-workflow"
   ogType="article"
@@ -182,8 +184,8 @@
   <PerformanceCampaignOpening
     eyebrow="Complete workflow · Active development"
     expression="editorial"
-    title="Test how a review queue should work."
-    lede="This example maps a template from submission through monitoring and tests the steps with local sample cases. It runs in shadow mode: nothing is written, published, or approved in production."
+    title="Rehearse a review queue before anyone touches production."
+    lede="This prototype traces a template from submission to monitoring across five representative local fixtures. It runs in shadow mode only: nothing is written, published, or approved in production."
     media={paperAttachedReceiptMedia}
     proof={[
       { label: 'Status', value: 'Prototype' },
@@ -201,8 +203,8 @@
   <PerformanceNarrativeStage
     id="marketplace-proof-story"
     eyebrow="One proof argument"
-    title="Every claim here traces back to an artifact."
-    description="See what the prototype generates, how it is tested, and the limits of the result."
+    title="Every claim here points to a file you can inspect."
+    description="Look at what the prototype compiles, how we try to break it, and where its evidence stops."
     scenes={proofScenes}
     ariaLabel="Marketplace workflow proof argument"
   >
@@ -248,8 +250,8 @@
   <PerformanceConversionHandoff
     expression="editorial"
     eyebrow="Apply the method"
-    title="Bring the handoff your team still watches by hand."
-    description="Map the tools, people, and likely failures first. Start building when the task and checks are clear."
+    title="Bring the handoff nobody trusts to run unattended."
+    description="Map the tools, the owners, and the awkward edge cases first. Start building only when the job and its checks are clear."
     handoff={{
       owner: 'Workflow owner',
       authority: 'Separate pilot approval',
@@ -266,16 +268,16 @@
   </PerformanceConversionHandoff>
 
   <aside class="workflow-library-link" aria-labelledby="workflow-library-link-title">
-    <span>Continue with the operating method</span>
+    <span>Continue with the method</span>
     <div>
-      <h2 id="workflow-library-link-title">Use the proof as a starting point, not a claim.</h2>
+      <h2 id="workflow-library-link-title">Take the proof as a working baseline, not a finished brochure.</h2>
       <p>
-        The workflow library turns this example into practical guidance for mapping, evaluation,
-        human review, governance, security, and operating evidence.
+        The workflow library unpacks this prototype into plain-spoken guides on mapping, evals,
+        human review, permissions, security, and operating receipts.
       </p>
       <nav class="proof-continuation" aria-label="Continue from the Marketplace proof">
         <AgencyWayfindingSign kind="map" label="Return to Practice" detail="Rehearse a workflow before connecting live tools." href="/practice#practice-workbench" direction="back" />
-        <AgencyWayfindingSign kind="proof" label="Browse workflow guides" detail="Apply the method to your task." href="/workflows" />
+        <AgencyWayfindingSign kind="proof" label="Browse workflow guides" detail="Pick the guide that matches your task." href="/workflows" />
       </nav>
     </div>
   </aside>

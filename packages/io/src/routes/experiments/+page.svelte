@@ -104,8 +104,8 @@
 </script>
 
 <SEO
-	title="All Experiments"
-	description="Browse tracked experiments with real data — time, costs, errors, and learnings from building production systems with AI-native development."
+	title="Experiments"
+	description="Tracked build experiments with logged hours, API bills, error counts, and where a human had to step in."
 	keywords="experiments, AI-native development, Claude Code, tracked experiments, production systems"
 	propertyName="io"
 	breadcrumbs={[
@@ -115,16 +115,16 @@
 />
 
 <!-- Hero Section -->
-<TaskOpening scene="bounded-sandbox" caption="An agent tests a mechanism inside a contained sandbox.">
+<TaskOpening scene="bounded-sandbox" caption="Running the mechanism inside a sandbox until the failure modes show up.">
 <div class="hero-section research-index-header">
 	<div class="research-index-inner">
 		<div class="research-index-heading">
-			<h1 class="hero-title">All Experiments</h1>
+			<h1 class="hero-title">Experiments</h1>
 			<p class="hero-subtitle" role="status" aria-live="polite" aria-atomic="true">
 				{#if isFiltered}
 					{resultCount} of {papers.length} experiments
 				{:else}
-					{papers.length} tracked experiments with real data — time, costs, errors, and learnings
+					{papers.length} tracked experiments. Logged hours, API bills, and the bugs we didn't edit out.
 				{/if}
 			</p>
 		</div>
@@ -141,7 +141,7 @@
 						id="experiments-search"
 						type="text"
 						bind:value={searchQuery}
-						placeholder="Search experiments..."
+						placeholder="Search experiments, tools, or tags..."
 						class="search-input"
 					/>
 					<svg
@@ -185,7 +185,7 @@
 						onclick={() => masterFilter = 'rams'}
 						aria-pressed={masterFilter === 'rams'}
 						class="filter-chip {masterFilter === 'rams' ? 'active' : ''}"
-						title="Dieter Rams - Less, but better"
+						title="Dieter Rams: less, but better"
 					>
 						Minimalism
 					</button>
@@ -193,23 +193,23 @@
 						onclick={() => masterFilter = 'heidegger'}
 						aria-pressed={masterFilter === 'heidegger'}
 						class="filter-chip {masterFilter === 'heidegger' ? 'active' : ''}"
-						title="Tool transparency - when tools recede into use"
+						title="Tool transparency: software that gets out of the way"
 					>
-						Tool Design
+						Tool design
 					</button>
 					<button
 						onclick={() => masterFilter = 'tufte'}
 						aria-pressed={masterFilter === 'tufte'}
 						class="filter-chip {masterFilter === 'tufte' ? 'active' : ''}"
-						title="Edward Tufte - Data visualization"
+						title="Edward Tufte: dense, honest data display"
 					>
-						Data Viz
+						Data viz
 					</button>
 					<button
 						onclick={() => masterFilter = 'ive'}
 						aria-pressed={masterFilter === 'ive'}
 						class="filter-chip {masterFilter === 'ive' ? 'active' : ''}"
-						title="Jony Ive - Purposeful motion, physics-based feedback"
+						title="Jony Ive: purposeful motion and physical feedback"
 					>
 						Motion
 					</button>
@@ -217,7 +217,7 @@
 						onclick={() => masterFilter = 'canon'}
 						aria-pressed={masterFilter === 'canon'}
 						class="filter-chip {masterFilter === 'canon' ? 'active' : ''}"
-						title="CREATE SOMETHING canonical patterns"
+						title="CREATE SOMETHING Canon patterns"
 					>
 						Canon
 					</button>
@@ -260,7 +260,9 @@
 	<PapersGrid papers={filteredAndSortedPapers} title="" subtitle="" />
 {:else}
 	<div class="empty-state">
-		<p class="empty-message">No experiments match your search.</p>
+		<p class="empty-message">
+			No logged experiments match that filter. Try another search term, or reset to see the full run log.
+		</p>
 		<button
 			onclick={() => { searchQuery = ''; masterFilter = 'all'; }}
 			class="clear-button"

@@ -10,45 +10,45 @@
     {
       id: 'act',
       label: 'Act',
-      summary: 'Plain claim first',
-      title: 'Write for the next decision.',
-      detail: 'Start with language a reader can understand, verify, and act on before introducing framework or platform terminology.',
+      summary: 'Job split + plain claims',
+      title: 'Match the voice to the job.',
+      detail: 'Lead with work people recognize. Keep dry wit for editorial copy, and switch to Simplified Technical English (STE) where anyone operates or signs off.',
       tone: 'allow',
-      evidence: ['Cut the excess', 'Name the workflow', 'Make proof visible']
+      evidence: ['Cut the filler', 'Split brand from STE', 'State platform limits']
     },
     {
       id: 'principles',
       label: 'Principles',
-      summary: 'Recognize good writing',
-      title: 'Make clarity a repeatable discipline.',
-      detail: 'The recognition loop and five principles turn subjective editing into a standard another writer can apply.',
+      summary: 'Traits, pillars, craft',
+      title: 'Sound human without turning precious.',
+      detail: 'Four voice traits, four pillars, and five principles keep our deadpan aimed upward at hype instead of at the reader.',
       tone: 'review',
-      evidence: ['Clarity', 'Specificity', 'Honesty', 'Usefulness', 'Grounding']
+      evidence: ['Whimsical', 'Dryly sarcastic', 'Self-aware', 'Helpful']
     },
     {
       id: 'patterns',
       label: 'Patterns',
-      summary: 'Write + transform',
-      title: 'Use structures that reveal the work.',
-      detail: 'Sentence forms, experiment requirements, transformations, and the checklist make the standard usable in production copy.',
+      summary: 'Sentences + edits',
+      title: 'Cut every word that hides the work.',
+      detail: 'Sentence shapes, experiment contracts, banned clichés, and a pre-publish checklist keep every draft honest before it ships.',
       tone: 'neutral',
-      receipts: ['Sentence patterns', 'Experiment contract', 'Voice checklist']
+      receipts: ['Sentence patterns', 'Patterns to transform', 'Voice checklist']
     },
     {
       id: 'vocabulary',
       label: 'Vocabulary',
-      summary: 'Preferred + constrained',
-      title: 'Choose precise words without overstating.',
-      detail: 'Preferred terminology and constrained-specificity rules keep claims useful when confidentiality or authority limits detail.',
+      summary: 'Four rooms + limits',
+      title: 'Four rooms, one standard.',
+      detail: 'Tune the register for .agency, .ltd, .io, and .space while keeping exact terms and NDA boundaries intact.',
       tone: 'neutral',
-      receipts: ['Preferred terms', 'Safe specificity', 'Authority boundary']
+      receipts: ['Four rooms', 'Preferred terms', 'NDA specificity']
     },
     {
       id: 'teaching',
       label: 'Teaching',
       summary: 'Scaffold + lineage',
-      title: 'Teach the reader how the standard was formed.',
-      detail: 'Educational voice, the hermeneutic test, and the writing lineage reconnect today’s practice to the masters without imitating their style.',
+      title: 'Teach the craft, not a posture.',
+      detail: 'Educational scaffolding, the hermeneutic test, and the writing lineage show where the discipline came from without mimicking dead prose.',
       tone: 'neutral',
       receipts: ['Progressive disclosure', 'Hermeneutic test', 'Master lineage']
     }
@@ -57,7 +57,7 @@
 
 <SEO
   title="Voice Standards"
-  description="Plain language rules for CREATE SOMETHING claims, proof, decisions, and next actions across the ecosystem."
+  description="How CREATE SOMETHING writes: dry, candid brand and editorial voice, Simplified Technical English for procedures and terms, and honest proof everywhere."
   propertyName="ltd"
   breadcrumbs={[
     { name: 'Home', url: 'https://createsomething.ltd' },
@@ -66,25 +66,24 @@
 />
 
 <!-- Header -->
-<TaskOpening scene="review-nook" caption="Keep the instruction clear enough for the next person to act.">
+<TaskOpening scene="review-nook" caption="Name what happened, cut the ornament, and make the next move obvious.">
 <div class="header-section pt-24 pb-16 px-6">
   <div class="max-w-4xl mx-auto text-center">
     <p class="eyebrow mb-4">Writing Standards</p>
     <h1 class="mb-6">Write so people can act.</h1>
     <p class="header-description leading-relaxed">
-      Say what the reader can inspect, decide, approve, or stop. Cut the language that hides the
-      work.
+      Yes, this is a long manual about keeping things short. Write brand and editorial copy with dry
+      candor. Switch to Simplified Technical English (STE) whenever someone runs a step, pays, or signs off.
     </p>
-
   </div>
 </div>
 </TaskOpening>
 
 <PerformanceNarrativeStage
   id="voice-operating-story"
-  eyebrow="Writing standards"
-  title="Say it. Prove it. Teach it."
-  description="Seventeen chapters now resolve through five indexed writing decisions, preserving the complete standard without asking every topic to compete at once."
+  eyebrow="Voice and clarity"
+  title="Dry wit out front. Literal rules on the shop floor."
+  description="Five indexed sections cover the full standard: daily rules and the job split, voice traits, sentence craft, property rooms, and lineage."
   scenes={voiceScenes}
   ariaLabel="CREATE SOMETHING voice standards"
 >
@@ -98,7 +97,7 @@
 
     <div class="space-y-6 recognition-description leading-relaxed">
       <p class="recognition-intro">
-        Before publishing anything, check your writing against these three tests:
+        Before publishing anything, run your draft past three questions:
       </p>
 
       <div class="recognition-box p-6 my-8">
@@ -107,15 +106,15 @@
             <span class="checkmark mt-1">1.</span>
             <div>
               <p class="box-title">Can you cut a word?</p>
-              <p class="box-description">If yes, cut it. Every word must earn its place.</p>
+              <p class="box-description">If yes, cut it. Spare adjectives slow readers down.</p>
             </div>
           </div>
           <div class="flex items-start gap-3">
             <span class="checkmark mt-1">2.</span>
             <div>
-              <p class="box-title">Would your grandmother understand?</p>
+              <p class="box-title">Would a sharp colleague on day one follow this?</p>
               <p class="box-description">
-                If not, simplify. Jargon obscures; plain language reveals.
+                If they need our house glossary to read paragraph one, rewrite it.
               </p>
             </div>
           </div>
@@ -123,16 +122,16 @@
             <span class="checkmark mt-1">3.</span>
             <div>
               <p class="box-title">Can someone act on this?</p>
-              <p class="box-description">If not, add specifics. Vague advice helps no one.</p>
+              <p class="box-description">If they can't tell what to inspect, approve, or stop, it isn't done.</p>
             </div>
           </div>
         </div>
       </div>
 
       <p>
-        These aren't style preferences. George Orwell argued that <strong>clarity is ethical</strong
-        >—obscure writing enables obscure thinking. When you catch yourself reaching for jargon,
-        pause. Ask what you actually mean. Say that instead.
+        These aren't style quirks. George Orwell argued that <strong>clarity is ethical</strong>,
+        because foggy prose is how bad ideas escape scrutiny. When you catch yourself reaching for a
+        grand word to sound important, pause. Ask what actually happened. Say that instead.
       </p>
     </div>
   </div>
@@ -145,72 +144,72 @@
 
     <div class="space-y-6 recognition-description leading-relaxed">
       <p class="recognition-intro">
-        Commercial pages must help buyers decide. Lead with the work they can recognize, then name
-        the framework after the outcome is clear.
+        Public pages exist to help real teams make a call. Lead with work they recognize, then
+        introduce house terms after the point lands.
       </p>
       <p class="recognition-intro">
-        The Performance Lab UI direction supports the same voice rule: use fewer claims, clearer
-        states, visible proof, readiness cues, and direct next actions. Do not copy third-party
-        brands; use the discipline of making the work obvious.
+        Our UI rules pull in the same direction: fewer claims, clearer states, nearby proof,
+        and an obvious next move. Nobody should have to solve a riddle to figure out what we build.
       </p>
 
       <div class="recognition-box p-6 my-8">
-        <p class="box-title mb-4">Buyer-Facing Rules</p>
+        <p class="box-title mb-4">Rules for Public Pages</p>
         <div class="space-y-4">
           <div class="flex items-start gap-3">
             <span class="checkmark mt-1">1.</span>
             <div>
-              <p class="box-title">Lead with work.</p>
+              <p class="box-title">Lead with the work.</p>
               <p class="box-description">
-                Name the workflow, user, decision, and result before naming the system.
+                Name the workflow, the person using it, the decision, and the result before the system.
               </p>
             </div>
           </div>
           <div class="flex items-start gap-3">
             <span class="checkmark mt-1">2.</span>
             <div>
-              <p class="box-title">Use plain words before framework words.</p>
+              <p class="box-title">Plain words before house jargon.</p>
               <p class="box-description">
-                Say run, wait, stop, approve, hand off, and receipt before Policy OS, MCP, or
-                Judgment.
+                Say run, wait, stop, approve, hand off, and record before reaching for internal system
+                names.
               </p>
             </div>
           </div>
           <div class="flex items-start gap-3">
             <span class="checkmark mt-1">3.</span>
             <div>
-              <p class="box-title">Name the user decision.</p>
+              <p class="box-title">Make the next decision obvious.</p>
               <p class="box-description">
-                The reader should know whether to book a call, map a workflow, review proof, or
-                stop.
+                The reader should know whether to book a call, map a workflow, check proof, or walk
+                away.
               </p>
             </div>
           </div>
           <div class="flex items-start gap-3">
             <span class="checkmark mt-1">4.</span>
             <div>
-              <p class="box-title">Make proof visible.</p>
+              <p class="box-title">Put proof next to the promise.</p>
               <p class="box-description">
-                Claims need nearby artifacts: screenshots, run states, approval notes, commands,
-                logs, delivery pages, or rollback notes.
+                Back up claims with nearby artifacts: screenshots, run states, approval notes, commands,
+                logs, or rollback steps.
               </p>
             </div>
           </div>
         </div>
       </div>
 
+      <!-- prose-ignore-start: Teaching examples contrast vague house jargon with plain-language translations. -->
       <div class="transformation-table my-8">
         <table>
           <thead>
             <tr>
               <th>You might write</th>
-              <th>What serves buyers better</th>
+              <th>What serves readers better</th>
             </tr>
           </thead>
           <tbody>
             <tr>
               <td class="line-through">"We build Policy OS infrastructure for agentic systems"</td>
-              <td>"We put agents to work inside workflows you can govern"</td>
+              <td>"We wire AI into your real workflows while keeping sign-off in human hands"</td>
             </tr>
             <tr>
               <td class="line-through">"MCP-enabled trust layer for enterprise automation"</td>
@@ -218,17 +217,114 @@
             </tr>
             <tr>
               <td class="line-through">"Transparent AI workflow architecture"</td>
-              <td>"Every handoff leaves a receipt your team can inspect"</td>
+              <td>"Every handoff leaves a record your team can inspect"</td>
             </tr>
           </tbody>
         </table>
       </div>
+      <!-- prose-ignore-end -->
 
       <p>
-        Framework language still matters. It belongs after the reader understands the work. Plain
-        claim first, concrete workflow second, visible proof third, safety boundary fourth, next
-        action last.
+        System terms still earn a seat, just not in row one. Plain claim first, concrete workflow
+        second, visible proof third, clear boundary fourth, next action last.
       </p>
+    </div>
+  </div>
+</section>
+
+<!-- The Job Split -->
+<section class="section-divider py-16 px-6">
+  <div class="max-w-3xl mx-auto">
+    <h2 class="mb-8">The Job Split</h2>
+
+    <div class="space-y-6 recognition-description leading-relaxed">
+      <p class="recognition-intro">
+        Not every sentence has the same job. A homepage intro should sound like a candid engineer.
+        A rollback step should never try to be funny.
+      </p>
+
+      <p>
+        On December 30, 2026, we formally split our writing into two registers. When one page holds
+        both, each register stays in its own section. Dry wit never blurs a price, permission rule,
+        or recovery step.
+      </p>
+
+      <div class="recognition-box p-6 my-8">
+        <p class="box-title mb-4">1. Brand, Editorial, Marketing, and UI Microcopy</p>
+        <div class="space-y-3 box-description">
+          <p>
+            <strong>Where it belongs:</strong> Headlines, intros, essays, newsletters, social posts,
+            and interface microcopy.
+          </p>
+          <p>
+            <strong>How it sounds:</strong> Whimsical, dryly sarcastic (aimed upward and inward),
+            self-aware, and helpful. Tilt it drier rather than playful. Contractions (don't, we'll,
+            won't, it's) and concrete imagery are welcome.
+          </p>
+          <p>
+            <strong>Guardrail:</strong> Keep sentences crisp and scannable. On STE-checked active
+            .agency conversion routes, keep descriptions to 25 words or fewer. Wit never slows down
+            the answer.
+          </p>
+        </div>
+      </div>
+
+      <div class="recognition-box p-6 my-8">
+        <p class="box-title mb-4">2. STE Clarity for Operations, Terms, and Claim Boundaries</p>
+        <div class="space-y-3 box-description">
+          <p>
+            <strong>Where it applies:</strong> Procedures, runbooks, approval gates, commercial
+            terms, pricing, ownership, legal copy, and claim boundaries.
+          </p>
+          <p>
+            <strong>Rules:</strong> Apply ASD-STE100 Simplified Technical English (STE) discipline.
+            Use active voice and exact actors. Put conditions before the actions they govern. Limit
+            procedure sentences to 20 words and description sentences to 25 words. Omit contractions
+            and figurative language.
+          </p>
+          <p>
+            <strong>Conformance boundary:</strong> Before you claim compliance, check changed text
+            against ASD-STE100 Issue 9 rules, the dictionary, and the project terminology list.
+            Until that review finishes, describe the text as STE-aligned. Brand copy never claims
+            ASD-STE100 conformance.
+          </p>
+        </div>
+      </div>
+
+      <!-- prose-ignore-start: Teaching examples contrast discouraged hype copy and casual runbook prose with approved CREATE SOMETHING registers. -->
+      <div class="transformation-table my-8">
+        <table>
+          <thead>
+            <tr>
+              <th>Wrong register</th>
+              <th>Right register for the job</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="line-through"
+                >"Our cutting-edge, AI-powered platform delivers seamless autonomous workflows
+                across your enterprise."</td
+              >
+              <td
+                >"Software now tries to guess what you meant. We wire it to your real tools, narrow
+                what it can touch, and leave sign-off with your team."</td
+              >
+            </tr>
+            <tr>
+              <td class="line-through"
+                >"Don't sweat it if the deploy gets grumpy. Give the worker a quick nudge and see
+                what sticks."</td
+              >
+              <td
+                >"If pnpm check fails, stop the deployment. Fix the failing package before you
+                promote the build. Record the passing result in the issue."</td
+              >
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <!-- prose-ignore-end -->
     </div>
   </div>
 </section>
@@ -240,10 +336,11 @@
 
     <div class="space-y-6 recognition-description leading-relaxed">
       <p class="recognition-intro">
-        Name the workflow first, then state the current platform choice without making the platform
-        the offer.
+        Name the workflow first. State the current platform choice second, without letting a
+        vendor logo pretend to be the offer.
       </p>
 
+      <!-- prose-ignore-start: Teaching examples contrast weak or unauthorized platform claims with canonical phrasing. -->
       <div class="transformation-table my-8">
         <table>
           <thead>
@@ -268,21 +365,162 @@
           </tbody>
         </table>
       </div>
+      <!-- prose-ignore-end -->
 
       <p>
-        Follow the platform statement with what the organization keeps: data, MCP contracts,
+        Follow every platform claim with what the organization keeps: data, MCP contracts,
         harnesses, skills, prompts, policy, evals, receipts, routing, fallback, and recovery. The
-        lab provides an instrument; the surrounding system carries the durable claim.
+        model vendor supplies an instrument. The surrounding system carries the durable claim.
       </p>
       <p>
-        Use <a href="/canon/concepts/conviction-without-dependence">Conviction Without Dependence</a
-        > for the full language hierarchy, ownership boundary, and anti-patterns.
+        Never invent partner tiers, certifications, or specializations. Read
+        <a href="/canon/concepts/conviction-without-dependence">Conviction Without Dependence</a>
+        for the full language hierarchy, ownership boundary, and anti-patterns.
       </p>
     </div>
   </div>
 </section>
 
       {:else if scene.id === 'principles'}
+
+<!-- Four Traits and Four Pillars -->
+<section class="py-16 px-6">
+  <div class="max-w-3xl mx-auto">
+    <h2 class="mb-8">Four Traits, Four Pillars</h2>
+
+    <div class="space-y-6 recognition-description leading-relaxed">
+      <p class="recognition-intro">
+        CREATE SOMETHING sounds like a dryly competent engineering partner with sawdust on the
+        sleeves. Four foundational pillars hold everywhere. On top of them, four voice traits shape
+        brand and editorial copy, tilted a touch drier.
+      </p>
+
+      <div class="recognition-box p-6 my-8">
+        <p class="box-title mb-4">The Four Voice Traits (Brand and Editorial)</p>
+        <div class="space-y-4">
+          <div class="flex items-start gap-3">
+            <span class="checkmark mt-1">1.</span>
+            <div>
+              <p class="box-title">Whimsical.</p>
+              <p class="box-description">
+                Tactile, quietly surreal, and grounded in real workshop craft. Never cutesy, never
+                exclamation-mark peppy, and never random-quirky.
+              </p>
+            </div>
+          </div>
+          <div class="flex items-start gap-3">
+            <span class="checkmark mt-1">2.</span>
+            <div>
+              <p class="box-title">Dryly sarcastic (upward and inward).</p>
+              <p class="box-description">
+                Calm deadpan aimed upward at AI hype, broken enterprise rituals, and our own
+                over-engineering. Never aimed at the reader, client, or beginners.
+              </p>
+            </div>
+          </div>
+          <div class="flex items-start gap-3">
+            <span class="checkmark mt-1">3.</span>
+            <div>
+              <p class="box-title">Self-aware.</p>
+              <p class="box-description">
+                Names the quiet absurdity of building probabilistic software and setting firm human
+                guardrails around it. Honest about limits, unknowns, and what's been tested.
+              </p>
+            </div>
+          </div>
+          <div class="flex items-start gap-3">
+            <span class="checkmark mt-1">4.</span>
+            <div>
+              <p class="box-title">Helpful.</p>
+              <p class="box-description">
+                Wit never delays, hides, or weakens the answer. Every CTA, boundary, price, owner,
+                and next step stays unmistakably clear.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="recognition-box p-6 my-8">
+        <p class="box-title mb-4">The Four Foundational Pillars (Everywhere)</p>
+        <div class="space-y-4">
+          <div class="flex items-start gap-3">
+            <span class="checkmark mt-1">1.</span>
+            <div>
+              <p class="box-title">Precise.</p>
+              <p class="box-description">
+                Name the problem, the action, and the outcome. Pick concrete words, and explain
+                technical terms before the reader trips on them.
+              </p>
+            </div>
+          </div>
+          <div class="flex items-start gap-3">
+            <span class="checkmark mt-1">2.</span>
+            <div>
+              <p class="box-title">Capable.</p>
+              <p class="box-description">
+                Show depth through sound judgment and useful work. Make a clear call, and put proof
+                right beside the promise.
+              </p>
+            </div>
+          </div>
+          <div class="flex items-start gap-3">
+            <span class="checkmark mt-1">3.</span>
+            <div>
+              <p class="box-title">Human.</p>
+              <p class="box-description">
+                Sound like a thoughtful colleague who tells the truth without theater. Warmth comes
+                from care, dry honesty, and respecting the reader's time.
+              </p>
+            </div>
+          </div>
+          <div class="flex items-start gap-3">
+            <span class="checkmark mt-1">4.</span>
+            <div>
+              <p class="box-title">Accountable.</p>
+              <p class="box-description">
+                Spell out ownership, permissions, and limits. Keep what's proposed, tested,
+                deployed, and verified strictly separate. Confidence follows evidence.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="transformation-table my-8">
+        <table>
+          <thead>
+            <tr>
+              <th>Punching down or peppy hype</th>
+              <th>Dry, upward, and helpful</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="line-through"
+                >"If you still copy data between tabs by hand, it's time to catch up with the
+                future."</td
+              >
+              <td
+                >"Most operations hide a spreadsheet nobody admits to owning. We map that quiet
+                reality first instead of pretending a chatbot can wish it away."</td
+              >
+            </tr>
+            <tr>
+              <td class="line-through"
+                >"Say hello to your magical new robot sidekicks! Ready to supercharge your day?!"</td
+              >
+              <td
+                >"Give a model a checklist and a tight leash, and it does tidy filing. Give it admin
+                credentials, and you'll spend Friday reading incident logs."</td
+              >
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</section>
 
 <!-- Recognition -->
 <section class="py-16 px-6 section-divider">
@@ -291,31 +529,32 @@
 
     <div class="space-y-6 recognition-description leading-relaxed">
       <p class="recognition-intro">
-        Good writing recedes. You don't notice the prose—you understand the idea.
+        Good writing recedes. You don't stop to admire the prose; you grasp the point and get on
+        with the work.
       </p>
 
       <p>
-        When writing works, it's transparent. When it breaks—when you catch yourself reaching for
-        jargon—the writing becomes visible. That's your signal to transform it.
+        When prose works, it stays out of the way. When it snags, usually because you reached for a
+        puffed-up noun, the seam shows. That snag is your cue to fix it.
       </p>
 
       <div class="recognition-box p-6 my-8">
         <p class="box-title mb-4">The Pattern</p>
         <p class="box-description">
-          <strong>Notice</strong> when writing feels off → <strong>Transform</strong> it →
-          <strong>Return</strong> to clarity.
+          <strong>Notice</strong> when a sentence feels stiff → <strong>Transform</strong> it into
+          plain speech → <strong>Return</strong> to the work.
         </p>
         <p class="box-description mt-4">
-          Nicole Fenton and Kate Kiefer Lee call this "writing for your reader, not yourself." Show
-          what works better. Meet readers where they are.
+          Nicole Fenton and Kate Kiefer Lee put it cleanly: write for your reader, not yourself.
+          Show what works better instead of wagging a finger.
         </p>
       </div>
 
       <div class="recognition-box p-6 my-8">
         <p class="box-title mb-4">What the Resistance Sounds Like</p>
         <p class="box-description mb-4">
-          Steven Pressfield named the internal force that fights against clear expression. Here's
-          how it shows up in writing:
+          Steven Pressfield named the internal voice that stalls honest work. On the page, it sounds
+          suspiciously polite:
         </p>
         <!-- prose-ignore-start: intentional examples of unclear language -->
         <div class="transformation-table my-4">
@@ -328,32 +567,32 @@
             </thead>
             <tbody>
               <tr>
-                <td>"Use 'leverage'—it sounds professional"</td>
+                <td>"Use 'leverage'. It sounds executive."</td>
                 <td>Hiding behind jargon</td>
               </tr>
               <tr>
-                <td>"Keep it vague—you can't be wrong"</td>
-                <td>Avoiding commitment</td>
+                <td>"Keep it vague so nobody can fact-check it."</td>
+                <td>Dodging commitment</td>
               </tr>
               <tr>
-                <td>"Add a clever metaphor"</td>
+                <td>"Drop in a clever metaphor to spice this up."</td>
                 <td>Decorating instead of clarifying</td>
               </tr>
               <tr>
-                <td>"This philosophical reference shows depth"</td>
+                <td>"Cite a German philosopher to prove we're serious."</td>
                 <td>Impressing instead of helping</td>
               </tr>
               <tr>
-                <td>"Success stories only—hide the failures"</td>
-                <td>Polishing instead of being honest</td>
+                <td>"Show the wins and quietly omit the broken run."</td>
+                <td>Polishing instead of telling the truth</td>
               </tr>
             </tbody>
           </table>
         </div>
         <!-- prose-ignore-end -->
         <p class="box-description mt-4">
-          When you catch yourself reaching for jargon, pause. That's your signal. Ask what you
-          actually mean.
+          Catch that voice mid-sentence, pause, and write what you would say to a colleague across
+          the desk.
         </p>
       </div>
     </div>
@@ -368,16 +607,16 @@
     <div class="space-y-12">
       <div>
         <h3 class="mb-3">1. Clarity Over Cleverness</h3>
-        <p class="principle-lead mb-4">Write for your reader, not yourself.</p>
+        <p class="principle-lead mb-4">Write for your reader, not your own applause.</p>
         <!-- prose-ignore-start: intentional explanation of a discouraged term -->
         <p class="principle-description leading-relaxed mb-3">
-          You might reach for "leverage" because it sounds professional. You might add a clever
-          metaphor hoping readers will be impressed.
+          It's tempting to type "leverage" when you want a sentence to wear a tie. It's also
+          tempting to keep a cute pun that slows the reader down.
         </p>
         <!-- prose-ignore-end -->
         <p class="principle-description leading-relaxed mb-3">
-          Here's what works better: Code is read 10x more than written. Writing is read 100x more.
-          Serve the reader.
+          Code gets read ten times more than it's written. Documentation and public copy get read a
+          hundred times more. Serve the person holding the task.
         </p>
         <!-- prose-ignore-start: intentional negative examples -->
         <div class="transformation-table my-6">
@@ -395,26 +634,29 @@
               </tr>
               <tr>
                 <td class="line-through">"Leveraged cutting-edge AI capabilities"</td>
-                <td>"Used Claude Code for component generation"</td>
+                <td>"Used OpenAI Codex to scaffold the component and checked each test by hand"</td>
               </tr>
             </tbody>
           </table>
         </div>
         <!-- prose-ignore-end -->
         <p class="principle-test">
-          <strong>The test:</strong> Would your grandmother understand this sentence? If not, rewrite.
+          <strong>The test:</strong> Would a smart teammate in week one follow this without
+          decoding house slang? If not, rewrite it.
         </p>
       </div>
 
       <div>
         <h3 class="mb-3">2. Specificity Over Generality</h3>
-        <p class="principle-lead mb-4">Show what you mean.</p>
+        <p class="principle-lead mb-4">Show the measurement, not the adjective.</p>
         <p class="principle-description leading-relaxed mb-3">
-          Vague claims feel safe—"significant improvement" can never be disproven. But readers can't
-          act on vague. "26 hours vs 120 estimated" tells them something real.
+          Vague praise feels safe because nobody can disprove "significant improvement." Safe
+          doesn't help a reader decide. "26 hours actual vs 120 estimated" gives them something real
+          to judge.
         </p>
         <p class="principle-description leading-relaxed mb-3">
-          Every claim can be measurable. Every metric can be precise. Specificity builds trust.
+          When a number is known, print the number. When a number is unknown, say it's unmeasured.
+          Never invent a metric to look thorough.
         </p>
         <div class="transformation-table my-6">
           <table>
@@ -444,52 +686,54 @@
 
       <div>
         <h3 class="mb-3">3. Honesty Over Polish</h3>
-        <p class="principle-lead mb-4">Document both successes and failures.</p>
+        <p class="principle-lead mb-4">Document what broke right beside what worked.</p>
         <p class="principle-description leading-relaxed mb-3">
-          It's natural to want to look competent. Documenting failures feels vulnerable. But here's
-          what readers actually need: they learn more from your failures than your successes.
+          Everyone wants the neat after-photo. Hiding the false starts makes a piece read like a
+          brochure, and practitioners spot a brochure in two seconds.
         </p>
         <p class="principle-description leading-relaxed mb-3">
-          Acknowledge limitations. Show where things went wrong. That honesty builds credibility.
+          Show where the model guessed wrong, where a human stepped in, and what the test still
+          didn't cover. Confidence follows evidence, never gloss.
         </p>
         <div class="example-block pl-4 space-y-2">
           <p><strong>Include:</strong> "What This Proves / What This Doesn't Prove" sections</p>
-          <p><strong>Include:</strong> "Where User Intervention Was Needed" documentation</p>
-          <p><strong>Include:</strong> Limitations acknowledged before conclusions</p>
+          <p><strong>Include:</strong> "Where Human Intervention Was Needed" notes</p>
+          <p><strong>Include:</strong> Scope limits stated before the conclusion</p>
         </div>
       </div>
 
       <div>
         <h3 class="mb-3">4. Useful Over Interesting</h3>
-        <p class="principle-lead mb-4">Help readers implement, not just understand.</p>
+        <p class="principle-lead mb-4">Help the reader finish the work, not admire the essay.</p>
         <p class="principle-description leading-relaxed mb-3">
-          Interesting ideas are appealing. Novel concepts feel important. But readers came to solve
-          a problem. Can they implement this? Are prerequisites clear?
+          Clever essays are fun to write and easy to forget. Most people land on a page because
+          something on their desk is stuck.
         </p>
         <p class="principle-description leading-relaxed mb-3">
-          Every piece of content should answer: What can someone do with this?
+          Every guide or page should answer one plain question: what can someone check, build,
+          decide, or stop after reading this?
         </p>
         <div class="example-block pl-4 space-y-2">
-          <p><strong>Include:</strong> Reproducibility sections with starting prompts</p>
-          <p><strong>Include:</strong> Expected challenges documented</p>
-          <p><strong>Include:</strong> Prerequisites explicit before instructions</p>
+          <p><strong>Include:</strong> Reproducibility notes with real starting inputs</p>
+          <p><strong>Include:</strong> Known failure modes and how to recover</p>
+          <p><strong>Include:</strong> Explicit prerequisites before step one</p>
         </div>
       </div>
 
       <div>
         <h3 class="mb-3">5. Grounded Over Trendy</h3>
-        <p class="principle-lead mb-4">Connect to timeless principles.</p>
+        <p class="principle-lead mb-4">Tie decisions to durable principles, not this quarter's buzzwords.</p>
         <p class="principle-description leading-relaxed mb-3">
-          New frameworks arrive constantly. Yesterday's wisdom can feel obsolete. But trends come
-          and go—principles endure.
+          Trendy labels rot in a quarter. Principles hold for decades. Tie technical choices to
+          durable ideas, and earn each page's imagery from its own subject.
         </p>
         <p class="principle-description leading-relaxed mb-3">
-          Connect technical decisions to timeless principles. Cite masters. Show philosophical
-          lineage. Dieter Rams' principles outlasted every design trend. Yours can too.
+          Don't recycle one homepage metaphor across twenty subpages. Dieter Rams' rules outlived
+          five decades of trends because they stayed anchored to real use.
         </p>
         <div class="example-block pl-4 space-y-2">
-          <p><strong>Example:</strong> "Given: Rams 'Good design is unobtrusive'"</p>
-          <p><strong>Example:</strong> "Context: Tufte's principle of maximizing data-ink ratio"</p>
+          <p><strong>Example:</strong> "Given: Rams' rule that good design is unobtrusive"</p>
+          <p><strong>Example:</strong> "Context: Tufte's rule of maximizing data-ink ratio"</p>
         </div>
       </div>
     </div>
@@ -516,18 +760,27 @@
       <div>
         <h3 class="pattern-title mb-2">Paired Constructions (What It Is / Isn't)</h3>
         <div class="space-y-2 pattern-examples">
-          <p>"Not blog posts about AI, but real data from building real systems"</p>
-          <p>"Not features for features' sake"</p>
-          <p>"Not interesting, not novel—useful"</p>
+          <p>"Not blog posts about AI, but measured notes from building real systems."</p>
+          <p>"Not features for features' sake."</p>
+          <p>"Not interesting, not novel. Useful."</p>
         </div>
       </div>
 
       <div>
-        <h3 class="pattern-title mb-2">Em-Dash for Emphasis</h3>
+        <h3 class="pattern-title mb-2">Periods Over Em Dashes</h3>
         <div class="space-y-2 pattern-examples">
-          <p>"Built in 6 hours — 65% faster than manual development"</p>
-          <p>"These aren't experiments — they're business-critical infrastructure"</p>
-          <p>"Research papers with tracked experiments — not just blog posts"</p>
+          <p>"Built in 6 hours. That's 65% faster than the manual estimate."</p>
+          <p>"These aren't side demos. They're daily operating tools."</p>
+          <p>"The spec changed on Tuesday. The deployment stayed paused until review."</p>
+        </div>
+      </div>
+
+      <div>
+        <h3 class="pattern-title mb-2">Tactile Deadpan (Brand and Editorial Only)</h3>
+        <div class="space-y-2 pattern-examples">
+          <p>"The build passed. That proves it compiles, not that we checked what it writes."</p>
+          <p>"Most teams don't need another dashboard. They need one queue where someone owns the button."</p>
+          <p>"If a rollout plan needs three adjectives to sound safe, it isn't ready."</p>
         </div>
       </div>
 
@@ -535,8 +788,8 @@
         <h3 class="pattern-title mb-2">Interrogative (Questions That Interrogate)</h3>
         <div class="space-y-2 pattern-examples">
           <p>"Is my design good design?"</p>
-          <p>"Does this meet Rams' principles?"</p>
-          <p>"What must remain?"</p>
+          <p>"What can we cut without losing the point?"</p>
+          <p>"What happens when this step fails?"</p>
         </div>
       </div>
     </div>
@@ -552,49 +805,60 @@
       <div class="flex items-start gap-3">
         <span class="checkmark mt-1">✓</span>
         <span
-          ><strong>ASCII Art Header</strong> — Terminal aesthetic with key metrics displayed</span
+          ><strong>ASCII Art Header:</strong> Terminal summary with the real metrics up front.</span
         >
       </div>
       <div class="flex items-start gap-3">
         <span class="checkmark mt-1">✓</span>
         <span
-          ><strong>Hypothesis → Validation</strong> — State what you're testing, measure results</span
+          ><strong>Hypothesis → Validation:</strong> State the claim under test before you measure
+          the result.</span
         >
       </div>
       <div class="flex items-start gap-3">
         <span class="checkmark mt-1">✓</span>
-        <span><strong>Success Criteria</strong> — Checkbox format with ✅/❌ actual outcomes</span>
-      </div>
-      <div class="flex items-start gap-3">
-        <span class="checkmark mt-1">✓</span>
-        <span><strong>Metrics Table</strong> — Time, cost, savings, ROI calculated</span>
+        <span><strong>Success Criteria:</strong> Checkbox format with ✅/❌ actual outcomes.</span>
       </div>
       <div class="flex items-start gap-3">
         <span class="checkmark mt-1">✓</span>
         <span
-          ><strong>Honest Assessment</strong> — "What This Proves" AND "What This Doesn't Prove"</span
+          ><strong>Metrics Table:</strong> Time, cost, and measured delta. Mark unmeasured items as
+          unmeasured.</span
         >
       </div>
       <div class="flex items-start gap-3">
         <span class="checkmark mt-1">✓</span>
         <span
-          ><strong>Where Intervention Was Needed</strong> — Document errors, iterations, learnings</span
+          ><strong>Honest Assessment:</strong> Both "What This Proves" and "What This Doesn't
+          Prove."</span
         >
       </div>
       <div class="flex items-start gap-3">
         <span class="checkmark mt-1">✓</span>
         <span
-          ><strong>Reproducibility</strong> — Prerequisites, starting prompt, expected challenges</span
+          ><strong>Where Intervention Was Needed:</strong> Log every broken run, manual fix, and
+          dead end.</span
         >
       </div>
       <div class="flex items-start gap-3">
         <span class="checkmark mt-1">✓</span>
-        <span><strong>Master Citation</strong> — Connect to canonical principles when relevant</span
+        <span
+          ><strong>Reproducibility:</strong> Prerequisites, exact starting inputs, and expected
+          snags.</span
         >
       </div>
       <div class="flex items-start gap-3">
         <span class="checkmark mt-1">✓</span>
-        <span><strong>Hypothesis Outcome</strong> — ✅ VALIDATED or ❌ INVALIDATED (be honest)</span
+        <span
+          ><strong>Master Citation:</strong> Connect to canonical principles only when the
+          connection is real.</span
+        >
+      </div>
+      <div class="flex items-start gap-3">
+        <span class="checkmark mt-1">✓</span>
+        <span
+          ><strong>Hypothesis Outcome:</strong> ✅ VALIDATED or ❌ INVALIDATED. A clean failure
+          beats a fudged win.</span
         >
       </div>
     </div>
@@ -607,26 +871,29 @@
     <h2 class="mb-8">Patterns to Transform</h2>
 
     <p class="section-intro mb-8">
-      When you recognize these patterns in your writing, you can transform them.
+      Catch these habits early. Most of them aren't malicious; they're lazy defaults borrowed from
+      tired slide decks.
     </p>
 
     <div class="space-y-8">
       <div>
         <h3 class="pattern-section-title mb-3">Marketing Jargon</h3>
         <p class="pattern-description mb-4">
-          These words feel professional but communicate little. When you notice yourself reaching
-          for them, ask: what do I actually mean?
+          These words try to sound expensive while saying nothing at all. When one slips into a
+          draft, ask what the system actually did.
         </p>
         <!-- prose-ignore-start: prohibited terms shown for instruction -->
         <div class="grid grid-cols-2 gap-3 forbidden-grid">
           <div class="line-through">Cutting-edge</div>
+          <div class="line-through">Seamless</div>
+          <div class="line-through">AI-powered</div>
           <div class="line-through">Revolutionary</div>
           <div class="line-through">Game-changing</div>
-          <div class="line-through">AI-powered</div>
           <div class="line-through">Leverage</div>
           <div class="line-through">Synergy</div>
           <div class="line-through">Solutions</div>
           <div class="line-through">Best-in-class</div>
+          <div class="line-through">Fully autonomous</div>
         </div>
         <!-- prose-ignore-end -->
       </div>
@@ -634,8 +901,8 @@
       <div>
         <h3 class="pattern-section-title mb-3">Vague Claims</h3>
         <p class="pattern-description mb-4">
-          Vague claims feel safe—they can't be disproven. But they also can't help readers. Here's
-          how to transform them into something actionable.
+          Unfalsifiable claims feel polite in a draft and turn useless in production. Replace soft
+          hand-waving with verifiable scope.
         </p>
         <div class="transformation-table my-6">
           <table>
@@ -647,12 +914,16 @@
             </thead>
             <tbody>
               <tr>
-                <td class="line-through">"Significantly improved performance"</td>
-                <td>"Reduced load time from 3.2s to 0.8s (75%)"</td>
+                <td class="line-through">"Works smoothly across your entire stack"</td>
+                <td>"Reads from Linear and drafts updates in Slack; Jira stays out of scope"</td>
               </tr>
               <tr>
-                <td class="line-through">"Many users benefited"</td>
-                <td>"47 active users across 12 organizations"</td>
+                <td class="line-through">"Handles edge cases gracefully"</td>
+                <td>"Returns a 422 error and leaves the record unchanged when required fields are missing"</td>
+              </tr>
+              <tr>
+                <td class="line-through">"The system learns and heals itself in production"</td>
+                <td>"Tested on local fixtures; production writes stay blocked until a human approves the change"</td>
               </tr>
             </tbody>
           </table>
@@ -660,16 +931,32 @@
       </div>
 
       <div>
-        <h3 class="pattern-section-title mb-3">Decoration</h3>
+        <h3 class="pattern-section-title mb-3">Peppy Filler and Blanket Promises</h3>
         <p class="pattern-description mb-4">
-          Every element should earn its existence. When something exists for "visual interest"
-          rather than function, readers feel the emptiness beneath.
+          We're dry, not bubbly, and we don't hand out absolute guarantees before checking the logs.
         </p>
         <div class="space-y-2 decoration-rules">
-          <p>No emoji (unless terminal aesthetic like ✅/❌ for status)</p>
-          <p>No stock photos for visual interest</p>
-          <p>No color accents for "brand personality"</p>
-          <p>Every element must justify its existence</p>
+          <p>Skip exclamation-mark cheerleading, mascot banter, and forced jokes.</p>
+          <p>Drop "simply" and "just" when a step takes real work.</p>
+          <p>
+            Avoid blanket promises like "secure", "accessible", "production-ready", or
+            "self-healing". Name what was actually verified.
+          </p>
+          <p>Never aim sarcasm at the reader, the client, or a beginner.</p>
+        </div>
+      </div>
+
+      <div>
+        <h3 class="pattern-section-title mb-3">Decoration</h3>
+        <p class="pattern-description mb-4">
+          Every mark on the page needs a real job. When an element sits there only for "visual
+          interest", readers spot the filler.
+        </p>
+        <div class="space-y-2 decoration-rules">
+          <p>No emoji outside explicit terminal status markers (✅/❌).</p>
+          <p>No stock photos pasted in to fill whitespace.</p>
+          <p>No recycled metaphors copied from another page's hero.</p>
+          <p>Every paragraph, table, and diagram must help the reader understand, decide, or act.</p>
         </div>
       </div>
     </div>
@@ -681,65 +968,68 @@
   <div class="max-w-3xl mx-auto">
     <h2 class="mb-8">Voice Checklist</h2>
 
-    <p class="checklist-intro mb-6">Before publishing any content, verify:</p>
+    <p class="checklist-intro mb-6">Run this list before you publish. Keep every answer honest:</p>
 
     <div class="checklist-box p-8">
       <div class="space-y-4">
         <div class="flex items-start gap-3">
           <span class="checkbox">[ ]</span>
-          <span>Are all claims backed by specific metrics?</span>
+          <span>Did you match the register to the job (brand voice vs. STE clarity)?</span>
         </div>
         <div class="flex items-start gap-3">
           <span class="checkbox">[ ]</span>
-          <span>Are time/cost comparisons included?</span>
+          <span
+            >Do procedures, pricing, ownership, legal copy, and claim limits omit contractions and
+            figurative language?</span
+          >
         </div>
         <div class="flex items-start gap-3">
           <span class="checkbox">[ ]</span>
-          <span>Is the methodology transparent?</span>
+          <span
+            >Does the reader know what matters, what happens next, and what proof backs the
+            claim?</span
+          >
         </div>
         <div class="flex items-start gap-3">
           <span class="checkbox">[ ]</span>
-          <span>Are failures documented?</span>
+          <span>Does any wit sharpen the point without delaying a CTA, price, or boundary?</span>
         </div>
         <div class="flex items-start gap-3">
           <span class="checkbox">[ ]</span>
-          <span>Are limitations acknowledged?</span>
+          <span
+            >Is any sarcasm aimed strictly upward at hype or inward at our own over-engineering,
+            never at the reader?</span
+          >
         </div>
         <div class="flex items-start gap-3">
           <span class="checkbox">[ ]</span>
-          <span>Is this reproducible by others?</span>
+          <span>Are claims backed by measured numbers, or plainly marked as unmeasured?</span>
         </div>
         <div class="flex items-start gap-3">
           <span class="checkbox">[ ]</span>
-          <span>Does this solve a real problem?</span>
+          <span>Are failures, manual interventions, and scope limits documented honestly?</span>
         </div>
         <div class="flex items-start gap-3">
           <span class="checkbox">[ ]</span>
-          <span>Can readers implement this?</span>
+          <span>Are prerequisites, expected results, and recovery paths clear?</span>
         </div>
         <div class="flex items-start gap-3">
           <span class="checkbox">[ ]</span>
-          <span>Are prerequisites clear?</span>
+          <span
+            >Would a new teammate follow every term without opening an internal glossary?</span
+          >
         </div>
         <div class="flex items-start gap-3">
           <span class="checkbox">[ ]</span>
-          <span>Is a master/principle cited when relevant?</span>
+          <span>Are marketing clichés, blanket promises, and unverified vendor badges gone?</span>
         </div>
         <div class="flex items-start gap-3">
           <span class="checkbox">[ ]</span>
-          <span>Does this connect to the canon?</span>
+          <span>Are sentences crisp, active, and free of recycled metaphors from other pages?</span>
         </div>
         <div class="flex items-start gap-3">
           <span class="checkbox">[ ]</span>
-          <span>No marketing jargon?</span>
-        </div>
-        <div class="flex items-start gap-3">
-          <span class="checkbox">[ ]</span>
-          <span>Direct, declarative sentences?</span>
-        </div>
-        <div class="flex items-start gap-3">
-          <span class="checkbox">[ ]</span>
-          <span>Specific over vague?</span>
+          <span>Does every sentence help the reader understand, decide, or act?</span>
         </div>
       </div>
     </div>
@@ -748,21 +1038,96 @@
 
       {:else if scene.id === 'vocabulary'}
 
+<!-- One Family, Four Rooms -->
+<section class="py-16 px-6">
+  <div class="max-w-3xl mx-auto">
+    <h2 class="mb-8">One Family, Four Rooms</h2>
+
+    <div class="space-y-6 recognition-description leading-relaxed">
+      <p class="recognition-intro">
+        Same house, four different rooms. Tune the emphasis to the room while keeping the four
+        traits, four pillars, and job split intact.
+      </p>
+
+      <div class="recognition-box p-6 my-8">
+        <div class="space-y-4">
+          <div class="flex items-start gap-3">
+            <span class="checkmark mt-1">1.</span>
+            <div>
+              <p class="box-title">.agency (services and builds)</p>
+              <p class="box-description">
+                Warm, quietly surreal, dryly competent engineering partners. Plain business
+                conversation, never a strategy memo. Lead with real work, human sign-off, and exact
+                commercial terms.
+              </p>
+            </div>
+          </div>
+          <div class="flex items-start gap-3">
+            <span class="checkmark mt-1">2.</span>
+            <div>
+              <p class="box-title">.ltd (operating library and philosophy)</p>
+              <p class="box-description">
+                Compressed, aphoristic, dryly honest, allergic to jargon and theater. Name ideas
+                plainly and test whether they earn their keep.
+              </p>
+            </div>
+          </div>
+          <div class="flex items-start gap-3">
+            <span class="checkmark mt-1">3.</span>
+            <div>
+              <p class="box-title">.io (research and field notes)</p>
+              <p class="box-description">
+                Empirical, sharp, and lightly self-aware about testing our own claims before
+                bragging about them. Put methods and limits right beside the findings.
+              </p>
+            </div>
+          </div>
+          <div class="flex items-start gap-3">
+            <span class="checkmark mt-1">4.</span>
+            <div>
+              <p class="box-title">.space (public workshop)</p>
+              <p class="box-description">
+                Warm, tinkering, open-source bench: open the drawer, test the wires, keep what
+                works. Show the step, the expected result, and how to recover when it misbehaves.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
 <!-- Terminology -->
 <section class="section-divider py-16 px-6">
   <div class="max-w-3xl mx-auto">
     <h2 class="mb-8">Preferred Terminology</h2>
 
+    <p class="section-intro mb-8">
+      Use one name per concept, and define unfamiliar terms before the reader trips on them. A
+      glossary never excuses hype.
+    </p>
+
     <div class="space-y-8">
       <!-- prose-ignore-start: exact preferred and discouraged terminology -->
       <div>
-        <h3 class="terminology-title mb-3">AI Development</h3>
+        <h3 class="terminology-title mb-3">AI and Systems</h3>
         <div class="space-y-2 terminology-list">
-          <p><strong>Use:</strong> "AI-native development" (not "AI-assisted" or "AI-powered")</p>
-          <p><strong>Use:</strong> "Agentic systems" (not "AI agents" alone)</p>
-          <p><strong>Use:</strong> "Claude Code" (specific tool, not generic "AI")</p>
           <p>
-            <strong>Use:</strong> "Working with AI agents as development partners" (not "using AI")
+            <strong>Use:</strong> Name the real tool or model ("OpenAI Codex", "Claude Code", or the
+            exact MCP server), not generic "AI" or "AI-powered".
+          </p>
+          <p>
+            <strong>Use:</strong> Concrete workflow behavior (what connects, what runs, who
+            approves, what proves it) instead of "seamless AI automation".
+          </p>
+          <p>
+            <strong>Use:</strong> "Controlled delegation" or "human approval gate" instead of
+            "autonomous magic".
+          </p>
+          <p>
+            <strong>Check first:</strong> Verify the real system before defining "agent",
+            "workflow", or "approval".
           </p>
         </div>
       </div>
@@ -771,34 +1136,45 @@
       <div>
         <h3 class="terminology-title mb-3">Research</h3>
         <div class="space-y-2 terminology-list">
-          <p><strong>Use:</strong> "Experiments" (not "projects" or "case studies")</p>
-          <p><strong>Use:</strong> "Papers" (not "blog posts" or "articles")</p>
-          <p><strong>Use:</strong> "Tracked experiments" (emphasis on measurement)</p>
-          <p><strong>Use:</strong> "Reproducible results" (not "findings")</p>
-          <p><strong>Use:</strong> "Rigorous methodology" (not "best practices")</p>
+          <p><strong>Use:</strong> "Experiments" or "field reports" (not generic "content").</p>
+          <p><strong>Use:</strong> "Papers" or "field notes" (not "thought leadership").</p>
+          <p><strong>Use:</strong> "Measured results" with stated limits (not unverified "proven outcomes").</p>
+          <p><strong>Use:</strong> "Reproducible steps" (not vague "best practices").</p>
         </div>
       </div>
 
+      <!-- prose-ignore-start: Teaching examples contrast discouraged vague terms with verifiable descriptions. -->
       <div>
-        <h3 class="terminology-title mb-3">Quality</h3>
+        <h3 class="terminology-title mb-3">Verification and Quality</h3>
         <div class="space-y-2 terminology-list">
-          <p><strong>Use:</strong> "Production-ready" (not "functional" or "working")</p>
           <p>
-            <strong>Use:</strong> "Business-critical infrastructure" (not "enterprise solution")
+            <strong>Use:</strong> The actual verified state ("tested on local fixtures", "deployed
+            with passing checks") instead of blanket "production-ready".
           </p>
-          <p><strong>Use:</strong> "Systems thinking" (not "best practices")</p>
-          <p><strong>Use:</strong> "Canonical standards" (not "style guide")</p>
+          <p>
+            <strong>Use:</strong> "Daily operating software" or "named workflow" (not "enterprise
+            solution").
+          </p>
+          <p><strong>Use:</strong> "Human-guided repair" (never call manual fixes "self-healing").</p>
+          <p><strong>Use:</strong> "Canonical standard" or "working rule" (not "brand bible").</p>
         </div>
       </div>
+      <!-- prose-ignore-end -->
 
       <div>
         <h3 class="terminology-title mb-3">Philosophy</h3>
         <div class="space-y-2 terminology-list">
-          <p><strong>Use:</strong> "Less, but better" (always this phrase)</p>
-          <p><strong>Use:</strong> "Weniger, aber besser" (German original for formal contexts)</p>
-          <p><strong>Use:</strong> "Modes of Being" (not "properties" or "websites")</p>
-          <p><strong>Use:</strong> "The Canon" (capitalized, sacred)</p>
-          <p><strong>Use:</strong> "Masters" (not "influences" or "inspiration")</p>
+          <p><strong>Use:</strong> "Less, but better" (plain English first).</p>
+          <p><strong>Use:</strong> "Weniger, aber besser" (only when citing Dieter Rams directly).</p>
+          <p>
+            <strong>Use:</strong> "Four rooms" or "four properties" in public prose (save "Modes of
+            Being" for essays where it's defined).
+          </p>
+          <p>
+            <strong>Use:</strong> "The Canon" (our working library of standards, not a relic behind
+            velvet rope).
+          </p>
+          <p><strong>Use:</strong> "Masters" (not vague "inspiration").</p>
         </div>
       </div>
     </div>
@@ -812,11 +1188,13 @@
 
     <div class="space-y-6 constrained-description leading-relaxed">
       <p>
-        Client confidentiality does not excuse vagueness—it <strong>redirects</strong> it.
+        Client confidentiality does not excuse vagueness. It redirects specificity toward facts you
+        can state accurately.
       </p>
 
       <p>
-        When outcomes are under NDA, specify what you <em>can</em> share. Acknowledge what you cannot.
+        When outcomes remain under NDA, specify the inputs and boundaries you can share. State
+        plainly what remains confidential.
       </p>
 
       <div class="my-8 p-6 terminology-box">
@@ -825,12 +1203,12 @@
           <div class="flex items-start gap-4">
             <span class="line-through opacity-50">"Significant improvement"</span>
             <span class="opacity-60">→</span>
-            <span>"Improvement measured but under NDA"</span>
+            <span>"Improvement measured, exact figure under NDA"</span>
           </div>
           <div class="flex items-start gap-4">
             <span class="line-through opacity-50">"Fast load times"</span>
             <span class="opacity-60">→</span>
-            <span>"Sub-second TTFB" or actual metric</span>
+            <span>"Sub-second TTFB" or the exact measured timing</span>
           </div>
           <div class="flex items-start gap-4">
             <span class="line-through opacity-50">"Many users"</span>
@@ -840,19 +1218,20 @@
         </div>
       </div>
 
-      <p><strong>Required:</strong> Always include at least one measurable metric.</p>
+      <p><strong>Required:</strong> Include at least one measurable, verifiable fact in every report.</p>
 
-      <p>If outcomes are confidential, measure inputs:</p>
+      <p>When outcomes stay confidential, report verifiable inputs:</p>
 
       <ul class="space-y-2 pl-6 input-metrics">
         <li>• Development hours</li>
-        <li>• Lines of code changed</li>
-        <li>• API integrations count</li>
-        <li>• Deployment infrastructure details</li>
+        <li>• Lines or files changed</li>
+        <li>• Connected APIs or tools</li>
+        <li>• Deployment environment and test scope</li>
       </ul>
 
       <p class="pt-4 warning-text">
-        <strong>Never acceptable:</strong> Vague claims without ANY specificity.
+        <strong>Never acceptable:</strong> Vague claims without verifiable evidence, or invented
+        numbers.
       </p>
     </div>
   </div>
@@ -867,30 +1246,35 @@
 
     <div class="space-y-6 educational-description leading-relaxed">
       <p>
-        Teaching follows the same five principles with additional patterns for progressive
-        disclosure.
+        Teaching runs on the same principles, plus progressive disclosure. Don't unload the whole
+        specification in paragraph one.
       </p>
 
       <div>
         <h3 class="mb-4">Progressive Disclosure</h3>
-        <p class="mb-4">Reveal complexity in layers. Each layer must earn its existence.</p>
+        <p class="mb-4">
+          Reveal complexity one layer at a time. Add the next layer only when the reader needs it.
+        </p>
 
         <div class="my-6 p-6 terminology-box">
           <div class="space-y-4">
             <div>
               <p class="pattern-name mb-1">Situation → Task → Notice</p>
-              <p class="pattern-example">"You're building X. Your task is Y. Notice Z."</p>
+              <p class="pattern-example">
+                "You're wiring X. Your task is Y. Notice Z before moving on."
+              </p>
             </div>
             <div>
               <p class="pattern-name mb-1">Discovery → Why It Matters</p>
               <p class="pattern-example">
-                "result.error is an object. Structured errors enable..."
+                "result.error is a structured object. That lets the caller handle failures without
+                guessing."
               </p>
             </div>
             <div>
               <p class="pattern-name mb-1">Pattern → Canon Connection</p>
               <p class="pattern-example">
-                "AbortController with cleanup. Principle 7: long-lasting."
+                "AbortController with cleanup. Connects to Rams' rule: long-lasting."
               </p>
             </div>
           </div>
@@ -899,13 +1283,13 @@
 
       <div>
         <h3 class="mb-4">Scaffolding Markers</h3>
-        <p class="mb-4">Use explicit markers for meta-learning:</p>
+        <p class="mb-4">Use plain signposts so the learner always knows why a detail is there:</p>
 
         <ul class="space-y-3 pl-6 scaffolding-list">
-          <li><strong>Notice:</strong> Direct attention to a specific observation</li>
-          <li><strong>Discovery:</strong> Reveal what was learned</li>
-          <li><strong>Why it matters:</strong> Connect to broader principle</li>
-          <li><strong>Reference:</strong> Cite canonical source</li>
+          <li><strong>Notice:</strong> Point at one concrete behavior before explaining it.</li>
+          <li><strong>Discovery:</strong> Name what just became visible.</li>
+          <li><strong>Why it matters:</strong> Connect the detail to the real failure it prevents.</li>
+          <li><strong>Reference:</strong> Link the canonical source when deeper context helps.</li>
         </ul>
       </div>
 
@@ -913,15 +1297,20 @@
         <h3 class="mb-4">What We Avoid in Teaching</h3>
         <div class="space-y-2 avoid-list">
           <p>
-            <span class="line-through opacity-50">"Simply do X"</span> — Nothing is simple to the learner
-          </p>
-          <p><span class="line-through opacity-50">"Obviously"</span> — If obvious, why say it?</p>
-          <p>
-            <span class="line-through opacity-50">"Clearly"</span> — Clarity is earned, not declared
+            <span class="line-through opacity-50">"Simply do X"</span>: Nothing is simple the first
+            time you do it.
           </p>
           <p>
-            <span class="line-through opacity-50">Step-by-step without context</span> — Recipes without
-            understanding
+            <span class="line-through opacity-50">"Obviously"</span>: If it were obvious, you
+            wouldn't be writing the paragraph.
+          </p>
+          <p>
+            <span class="line-through opacity-50">"Clearly"</span>: Clarity is earned by the
+            explanation, not declared by an adverb.
+          </p>
+          <p>
+            <span class="line-through opacity-50">Step-by-step without context</span>: Recipes
+            without reasons break the minute an input shifts.
           </p>
         </div>
       </div>
@@ -935,38 +1324,39 @@
     <h2 class="mb-8">The Hermeneutic Test</h2>
 
     <div class="space-y-6 test-description leading-relaxed">
-      <p>Every piece of content must pass the hermeneutic circle. This is our quality control:</p>
+      <p>
+        Every page has to pass both the Canon test and the hermeneutic circle. After reading,
+        someone should know what matters, what happens next, and what evidence backs it up.
+      </p>
 
       <div class="test-box p-6 space-y-4">
         <div>
           <p class="test-question mb-2">Does this part reveal the whole?</p>
           <p class="test-answer">
-            Does this experiment embody "less, but better"? Can someone read this and understand
-            what CREATE SOMETHING stands for?
+            Does this page embody "less, but better"? Does any wit pull its own weight instead of
+            stalling the reader?
           </p>
         </div>
 
         <div>
           <p class="test-question mb-2">Does the whole explain this part?</p>
           <p class="test-answer">
-            Can you trace this decision to a canonical principle? Does this connect to .ltd
-            standards?
+            Can you trace the claim to a clear principle, an honest limit, and the right property
+            room?
           </p>
         </div>
 
         <div>
           <p class="test-question mb-2">Does this strengthen the circle?</p>
           <p class="test-answer">
-            Does it feed back to validate or evolve the canon? Does it make the ecosystem more
-            coherent?
+            Does real-world evidence feed back to sharpen the standard, or is this another brochure?
           </p>
         </div>
       </div>
 
       <p class="pt-4">
-        If any answer is "no," revise or reject. <strong
-          >The circle is our competitive advantage.</strong
-        >
+        If any answer is "no," cut, revise, or toss the draft.
+        <strong>A passing linter never proves the prose is good.</strong>
       </p>
     </div>
   </div>
@@ -979,8 +1369,8 @@
 
     <div class="space-y-6 masters-description leading-relaxed">
       <p>
-        CREATE SOMETHING's intellectual foundations span philosophy, writing, and systems. Each
-        discipline has a three-layer genealogy:
+        Plain writing is an inherited discipline, not a house invention. Our operating habits stand on
+        three lineages: philosophy, writing, and systems.
       </p>
 
       <!-- Lineage Table -->
@@ -1018,8 +1408,8 @@
       </div>
 
       <p>
-        Foundational works reveal hidden structure. Methodological works make it teachable. Applied
-        works demonstrate practice in specific domains.
+        Foundational work exposes hidden structure. Methodological work turns it into teachable
+        craft. Applied work proves it holds up under a real deadline.
       </p>
     </div>
   </div>
@@ -1032,8 +1422,8 @@
 
     <div class="space-y-6 masters-description leading-relaxed">
       <p>
-        Our voice is isomorphic to our principles—the form matches the content. This is how the
-        masters wrote:
+        Our voice matches our method: trim the theater until the work shows through. Here's the
+        company we keep:
       </p>
 
       <div class="space-y-6 mt-6">
@@ -1042,7 +1432,8 @@
           <p class="master-layer mb-1">Foundational</p>
           <p class="master-name mb-1">George Orwell</p>
           <p class="master-approach mb-2">
-            Clarity as ethics. Obscurity as political evasion. Six pages that changed everything.
+            Clarity as ethics. Foggy prose as political cover. Six pages that still embarrass
+            modern press releases.
           </p>
           <p class="quote-text">
             "Political language is designed to make lies sound truthful and murder respectable."
@@ -1055,7 +1446,7 @@
           <p class="master-layer mb-1">Methodological</p>
           <p class="master-name mb-1">William Zinsser</p>
           <p class="master-approach mb-2">
-            Accessible methodology. Makes clarity teachable. The practitioner's bridge.
+            Practical craft. Turns clarity from a vague taste into an editable habit.
           </p>
           <p class="quote-text">"Clutter is the disease of American writing."</p>
           <p class="quote-text">"Writing is thinking on paper."</p>
@@ -1066,7 +1457,7 @@
           <p class="master-layer mb-1">Applied</p>
           <p class="master-name mb-1">Nicole Fenton & Kate Kiefer Lee</p>
           <p class="master-approach mb-2">
-            Transformation examples. User-centered clarity. Practical warmth.
+            Before-and-after examples. Reader-first clarity. Warmth without syrup.
           </p>
           <p class="quote-text">"Write for your reader, not yourself."</p>
           <p class="quote-text">"Show what to do, not just what to avoid."</p>
@@ -1079,7 +1470,7 @@
           <p class="master-layer mb-1">Systems</p>
           <p class="master-name mb-1">Donella Meadows</p>
           <p class="master-approach mb-2">
-            Stocks, flows, leverage points. Makes systems visible to practitioners.
+            Stocks, flows, and the small hinge points where a steady push moves a stubborn system.
           </p>
           <p class="quote-text">
             "We can't control systems or figure them out. But we can dance with them."
@@ -1092,13 +1483,13 @@
         <div class="master-quote pl-4">
           <p class="master-layer mb-1">Design</p>
           <p class="master-name mb-1">Dieter Rams</p>
-          <p class="master-approach mb-2">Declarative principles. No fluff. Compressed wisdom.</p>
+          <p class="master-approach mb-2">Declarative rules. Zero fluff. Compressed judgment.</p>
           <p class="quote-text">"Good design is as little design as possible."</p>
         </div>
 
         <div class="master-quote pl-4">
           <p class="master-name mb-1">Ludwig Mies van der Rohe</p>
-          <p class="master-approach mb-2">Aphoristic. Architectural. Essential.</p>
+          <p class="master-approach mb-2">Aphoristic. Structural. Down to the bones.</p>
           <p class="quote-text">"Less is more."</p>
           <p class="quote-text">"God is in the details."</p>
         </div>
@@ -1106,21 +1497,22 @@
         <div class="master-quote pl-4">
           <p class="master-name mb-1">Edward Tufte</p>
           <p class="master-approach mb-2">
-            Empirical descriptions paired with visual proof. High data density.
+            Measured claims paired with visual proof. High signal per square inch.
           </p>
           <p class="quote-text">"Above all else show the data."</p>
         </div>
 
         <div class="master-quote pl-4">
           <p class="master-name mb-1">Charles and Ray Eames</p>
-          <p class="master-approach mb-2">Functional elegance. Every word serves the reader.</p>
+          <p class="master-approach mb-2">Generous craft. Every detail works for the person using it.</p>
           <p class="quote-text">"The best for the most for the least."</p>
         </div>
       </div>
 
       <p class="pt-6">
-        We don't imitate their style. We <strong>enact the same discipline</strong> that produced their
-        style. Writing that emerges from "weniger, aber besser" sounds like this because it must.
+        We don't dress up in their prose. We <strong>practice the same subtraction</strong> that
+        produced it. Writing shaped by "weniger, aber besser" sounds dry and direct because excess
+        has nowhere left to hide.
       </p>
     </div>
   </div>
@@ -1131,15 +1523,16 @@
   <div class="max-w-3xl mx-auto">
     <div class="final-note p-8">
       <p class="note-title mb-4">
-        <strong>This is not a brand guideline.</strong>
+        <strong>This isn't a laminated poster.</strong>
       </p>
       <p class="note-description leading-relaxed">
-        Brand guidelines are static rules. This is a living interpretive framework. The voice
-        evolves through the hermeneutic circle—slowly, carefully, through validation in real-world
-        practice.
+        Static brand guides sit unopened in a shared drive while teams write however they want.
+        This standard changes when live drafts prove a rule is wrong. In November 2026, we tried
+        forcing zero-contraction STE onto marketing pages, saw they read like maintenance manuals,
+        and split the registers a month later.
       </p>
       <p class="note-description leading-relaxed mt-4">
-        Protect the circle. Trust the circle. Let the circle refine itself.
+        Keep the rules honest. Test them on real readers. Retire whatever stops helping.
       </p>
     </div>
   </div>

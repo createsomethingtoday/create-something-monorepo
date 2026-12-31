@@ -2,16 +2,16 @@
 </script>
 
 <svelte:head>
-	<title>Contact | CREATE SOMETHING</title>
-	<meta name="description" content="Get in touch about AI-native development research, tracked experiments, or collaboration on building with Claude Code + Cloudflare. Questions about methodology or experiment results? Contact support@createsomething.io" />
+	<title>Contact | CREATE SOMETHING .io</title>
+	<meta name="description" content="Found a flaw in an experiment, want to compare build logs, or looking to collaborate on AI-native research? Email support@createsomething.io." />
 	<meta name="keywords" content="contact, AI-native development, Claude Code, experiment collaboration, development research, technical inquiry" />
 	<!-- Open Graph -->
-	<meta property="og:title" content="Contact | AI-Native Development Research" />
-	<meta property="og:description" content="Questions about tracked experiments, methodology, or collaboration on AI-native development research." />
+	<meta property="og:title" content="Contact | CREATE SOMETHING .io" />
+	<meta property="og:description" content="Questions about our tracked experiments, methodology, or research notes? Write to a human at support@createsomething.io." />
 	<meta property="og:url" content="https://createsomething.io/contact" />
 	<!-- Twitter -->
-	<meta name="twitter:title" content="Contact CREATE SOMETHING" />
-	<meta name="twitter:description" content="Get in touch with us" />
+	<meta name="twitter:title" content="Contact CREATE SOMETHING .io" />
+	<meta name="twitter:description" content="Questions, corrections, or research collaboration for CREATE SOMETHING .io." />
 	<link rel="canonical" href="https://createsomething.io/contact" />
 </svelte:head>
 
@@ -21,11 +21,11 @@
 		<div class="max-w-4xl mx-auto">
 			<div class="space-y-6 animate-reveal">
 				<h1>
-					Get in Touch
+					Compare notes with us.
 				</h1>
 
 				<p class="hero-subtitle">
-					Questions about our tracked experiments, methodology, or interested in collaborating on AI-native development research? Let's connect.
+					Spotted a flaw in an experiment, want to check a metric, or testing a similar AI workflow? Send a note. A real person reads the inbox.
 				</p>
 			</div>
 		</div>
@@ -57,7 +57,7 @@
 					</div>
 					<h3 class="card-title">Email</h3>
 					<p class="card-description">
-						Questions about experiment methodology, development metrics, or research collaboration? Get in touch.
+						Best for methodology questions, corrections, replication notes, or research collaborations. Do not send credentials or private customer data.
 					</p>
 					<a
 						href="mailto:support@createsomething.io"
@@ -100,9 +100,9 @@
 							/>
 						</svg>
 					</div>
-					<h3 class="card-title">Follow Updates</h3>
+					<h3 class="card-title">Follow the research</h3>
 					<p class="card-description">
-						Stay updated with new tracked experiments and AI-native development research.
+						New tracked builds, published papers, and postmortems when an experiment goes sideways.
 					</p>
 					<div class="flex gap-4">
 						<a

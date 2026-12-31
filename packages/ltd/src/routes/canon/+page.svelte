@@ -4,7 +4,7 @@
 
 <SEO
 	title="Canon"
-	description="Everything you need to build interfaces that feel right. Colors, typography, components, and the thinking behind each decision."
+	description="Colors, typography, components, and interaction patterns used across CREATE SOMETHING. Built to be copied into real code, not admired from a distance."
 	propertyName="ltd"
 	breadcrumbs={[
 		{ name: 'Home', url: 'https://createsomething.ltd' },
@@ -15,9 +15,9 @@
 <!-- Decorative workshop scene; all essential content remains HTML. -->
 <div class="docs-opening">
  <PerformanceCampaignOpening
-  eyebrow="Design System"
+  eyebrow="Design system"
   title="Canon"
-  lede="Everything you need to build interfaces that feel right. Colors, typography, components, and the thinking behind each decision."
+  lede="The parts we actually use, minus the 40-page mood board. Colors, type, components, and the reasons each one stayed."
   background={{
    src: '/canon-next/approved-v1/welcome-bench.webp',
    mobileSrc: '/canon-next/approved-v1/review-nook.webp',
@@ -37,7 +37,7 @@
 
 <!-- Quick Access Grid -->
 <section class="quick-access">
-	<h2 class="section-title">Explore the System</h2>
+	<h2 class="section-title">Inside Canon</h2>
 
 	<div class="card-grid">
 		<!-- Foundations -->
@@ -49,7 +49,7 @@
 				</svg>
 			</div>
 			<h3>Foundations</h3>
-			<p>Start here. Colors, typography, spacing, and motion tokens you can copy directly into your project.</p>
+			<p>Start here. Colors, type, spacing, and motion tokens you can copy straight into a stylesheet.</p>
 		</a>
 
 		<!-- Components -->
@@ -63,7 +63,7 @@
 				</svg>
 			</div>
 			<h3>Components</h3>
-			<p>Ready-to-use buttons, cards, navigation, and form elements with code examples.</p>
+			<p>Buttons, cards, navigation, and forms with working code. Built for daily mileage, not a design-award reel.</p>
 		</a>
 
 		<!-- Patterns -->
@@ -76,7 +76,7 @@
 				</svg>
 			</div>
 			<h3>Patterns</h3>
-			<p>How to handle forms, loading states, and navigation across your application.</p>
+			<p>How forms, loading states, and navigation behave when a network stalls or someone submits twice.</p>
 		</a>
 
 		<!-- Philosophy -->
@@ -89,37 +89,37 @@
 				</svg>
 			</div>
 			<h3>Philosophy</h3>
-			<p>Why we made these choices. The principles that guide every design decision.</p>
+			<p>What stayed, what got cut, and the short list of principles that settled the argument.</p>
 		</a>
 	</div>
 </section>
 
 <!-- Principles Section -->
 <section class="principles">
-	<h2 class="section-title">How We Decide What Stays</h2>
+	<h2 class="section-title">How we decide what stays</h2>
 	<p class="section-description">
-		Before adding anything to Canon, we ask three questions.
+		Design systems love collecting spare parts nobody uses. Before anything enters Canon, it has to survive three questions.
 	</p>
 
 	<div class="triad-grid">
 		<div class="triad-item">
 			<span class="triad-label">First</span>
 			<h3>Does it already exist?</h3>
-			<p class="triad-question">If we've built something similar, we combine them into one solution.</p>
+			<p class="triad-question">If we've built its cousin somewhere else, we merge them into one part.</p>
 			<p class="triad-action">→ Unify</p>
 		</div>
 
 		<div class="triad-item">
 			<span class="triad-label">Second</span>
 			<h3>Does it earn its place?</h3>
-			<p class="triad-question">Every element needs a clear purpose. Decoration without function gets cut.</p>
+			<p class="triad-question">Every piece needs a real job. Ornament that only flatters the designer goes back in the scrap bin.</p>
 			<p class="triad-action">→ Remove</p>
 		</div>
 
 		<div class="triad-item">
 			<span class="triad-label">Third</span>
 			<h3>Does it fit the whole?</h3>
-			<p class="triad-question">Each piece should work with everything else. If it doesn't, we rethink it.</p>
+			<p class="triad-question">A clever component that fights its neighbors is still a bad component. If it doesn't fit, we rework it.</p>
 			<p class="triad-action">→ Reconnect</p>
 		</div>
 	</div>
@@ -127,15 +127,14 @@
 
 <!-- Token Preview -->
 <section class="token-preview">
-	<h2 class="section-title">Spacing That Feels Natural</h2>
+	<h2 class="section-title">A scale you don't have to eyeball</h2>
 	<p class="section-description">
-		We use the golden ratio (1.618) for spacing. It creates visual rhythm that feels 
-		balanced without you having to think about why.
+		Yes, we picked the golden ratio (1.618) for our spacing scale. Earnest on paper, calm on screen, and it stops anyone from inventing 19px margins mid-sprint.
 	</p>
 
 	<div class="token-examples">
 		<div class="token-group">
-			<h4>Spacing Scale</h4>
+			<h4>Spacing scale</h4>
 			<div class="spacing-demo">
 				<div class="space-box space-xs"><span>xs</span></div>
 				<div class="space-box space-sm"><span>sm</span></div>
@@ -146,7 +145,7 @@
 		</div>
 
 		<div class="token-group">
-			<h4>Color Hierarchy</h4>
+			<h4>Color hierarchy</h4>
 			<div class="color-demo">
 				<div class="color-swatch bg-pure"></div>
 				<div class="color-swatch bg-elevated"></div>

@@ -3,37 +3,37 @@
 	const tools = [
 		{
 			name: 'Ground',
-			tagline: 'Grounded claims for code',
-			description: 'MCP server that prevents AI hallucination in code analysis. Verification-first patterns for duplicate detection, dead code, and orphan analysis.',
+			tagline: 'Count the uses before calling code dead',
+			description: 'An MCP server that requires proof first. It blocks dead-code and orphan claims until references are counted, and catches duplicate functions and design drift.',
 			href: '/docs/ground',
 			npm: '@createsomething/ground-mcp',
-			features: ['Duplicate detection', 'Dead code analysis', 'Orphan detection', 'Design drift analysis']
+			features: ['Duplicate function detection', 'Reference-checked dead code', 'Orphan module checks', 'Design token drift']
 		},
 		{
-			name: 'Loom',
-			tagline: 'External memory for agents',
-			description: 'AI-native coordination layer. Multi-agent task routing, checkpointing, and crash recovery for AI coding assistants.',
+			name: 'Loom (Archived)',
+			tagline: 'Retired coordination prototype (replaced by Linear)',
+			description: 'Historical documentation for our earlier MCP task-coordination experiment. Active task tracking now lives in Linear; this archive stays online for migration reference.',
 			href: '/docs/loom',
-			npm: '@createsomething/loom-mcp',
-			features: ['Task coordination', 'Crash recovery', 'Smart routing', 'Session checkpointing']
+			npm: '@createsomething/loom-mcp (archived)',
+			features: ['Historical reference only', 'Session checkpoint patterns', 'Replaced by Linear', 'Read-only archive']
 		}
 	];
 </script>
 
 <svelte:head>
-	<title>Documentation | CREATE SOMETHING</title>
-	<meta name="description" content="Documentation for CREATE SOMETHING tools: Ground (code analysis), Loom (agent coordination). MCP servers for Claude, Cursor, Windsurf, and other AI coding assistants." />
+	<title>Tool documentation | CREATE SOMETHING .io</title>
+	<meta name="description" content="Docs for Ground (evidence-checked code analysis) and the retired Loom archive. MCP documentation for Claude Code, Cursor, Windsurf, and other coding tools." />
 	<meta name="keywords" content="MCP, Model Context Protocol, AI coding, Claude Code, Cursor, Windsurf, code analysis, agent coordination, documentation" />
 </svelte:head>
 
 <div class="docs-index">
-	<TaskOpening illustration="reference-index" scene="modular-port" caption="An agent checks a modular connection before putting the tool to use.">
+	<TaskOpening illustration="reference-index" scene="modular-port" caption="Checking the pinout on a tool connector.">
 <div class="hero io-reference-opening">
 <div class="io-reference-copy">
 		<h1>Documentation</h1>
-		<p class="tagline">Tools for AI-native development</p>
+		<p class="tagline">Small, sharp tools for coding agents</p>
 		<p class="description">
-			MCP servers and CLI tools that extend Claude Code, Cursor, Windsurf, VS Code Copilot, and other AI coding assistants.
+			MCP servers and CLIs for Claude Code, Cursor, Windsurf, Copilot, and other MCP clients. Built to make coding models check their work before they rewrite half your repo.
 		</p>
 	</div>
 
@@ -57,22 +57,22 @@
 	</section>
 
 	<section class="quick-install">
-		<h2>Quick Install</h2>
+		<h2>Quick install</h2>
 		<div class="install-grid">
 			<div class="install-option">
 				<h3>Ground</h3>
 				<pre><code>npx @createsomething/ground-mcp</code></pre>
 			</div>
 			<div class="install-option">
-				<h3>Loom</h3>
-				<pre><code>npx @createsomething/loom-mcp</code></pre>
+				<h3>Loom (Retired archive)</h3>
+				<pre><code># Retired — active work now uses Linear (see /docs/loom)</code></pre>
 			</div>
 		</div>
 	</section>
 
 	<section class="supported-tools">
-		<h2>Supported Tools</h2>
-		<p>Works with any MCP-compatible AI coding assistant:</p>
+		<h2>Supported clients</h2>
+		<p>Works with any client that supports the Model Context Protocol:</p>
 		<ul class="tool-list">
 			<li>Claude Code (CLI)</li>
 			<li>Claude Desktop</li>

@@ -16,29 +16,29 @@
 </script>
 
 <svelte:head>
-	<title>Public Agent Trust Catalog | CREATE SOMETHING</title>
+	<title>Public agent catalog | CREATE SOMETHING .io</title>
 	<meta
 		name="description"
-		content="Owned public trust cards for CREATE SOMETHING agents, with access model, evidence, observability labels, and publication state."
+		content="Public cards for CREATE SOMETHING agents: read-only MCP access, no V1 write tools, eval status, and sanitized evidence."
 	/>
 	<link rel="canonical" href="https://createsomething.io/agents" />
 
 	<meta property="og:type" content="website" />
 	<meta property="og:url" content="https://createsomething.io/agents" />
-	<meta property="og:title" content="Public Agent Trust Catalog | CREATE SOMETHING" />
-	<meta property="og:description" content="Canonical CREATE SOMETHING public agent trust cards." />
+	<meta property="og:title" content="Public agent catalog | CREATE SOMETHING .io" />
+	<meta property="og:description" content="Public CREATE SOMETHING agents with read-only access, eval status, and no V1 write tools." />
 	<meta property="og:image" content="https://createsomething.io/og-image.png" />
 
 	<meta name="twitter:card" content="summary_large_image" />
-	<meta name="twitter:title" content="Public Agent Trust Catalog" />
-	<meta name="twitter:description" content="Canonical CREATE SOMETHING public agent trust cards." />
+	<meta name="twitter:title" content="Public agent catalog | CREATE SOMETHING .io" />
+	<meta name="twitter:description" content="Public CREATE SOMETHING agents with read-only access, eval status, and no V1 write tools." />
 	<meta name="twitter:image" content="https://createsomething.io/og-image.png" />
 
 	{@html `<script type="application/ld+json">${JSON.stringify({
 		'@context': 'https://schema.org',
 		'@type': 'ItemList',
-		name: 'CREATE SOMETHING Public Agent Trust Catalog',
-		description: 'Owned public trust cards for CREATE SOMETHING agents',
+		name: 'CREATE SOMETHING Public Agent Catalog',
+		description: 'Public cards for CREATE SOMETHING agents with read-only MCP access and sanitized evidence',
 		url: 'https://createsomething.io/agents',
 		numberOfItems: cards.length,
 		itemListElement: cards.map((card, index) => ({
@@ -60,24 +60,24 @@
 	<div class="max-w-6xl mx-auto">
 		<div class="space-y-6 animate-reveal">
 			<div>
-				<h1 class="page-title">Agent Trust Catalog</h1>
+				<h1 class="page-title">Public agent catalog</h1>
 				<p class="page-description">
-					Public agent cards backed by explicit read-only MCP access and sanitized evidence.
+					Unchecked agents look impressive until one edits the wrong thing. Every public agent here runs read-only in V1, with its tools, eval status, and limits printed on the card.
 				</p>
 			</div>
 
 			<div class="catalog-summary">
 				<div>
-					<span class="summary-label">Audience</span>
-					<strong>Public only</strong>
+					<span class="summary-label">Scope</span>
+					<strong>Public agents only</strong>
 				</div>
 				<div>
 					<span class="summary-label">Write policy</span>
-					<strong>None for V1</strong>
+					<strong>No writes in V1</strong>
 				</div>
 				<div>
 					<span class="summary-label">Client agents</span>
-					<strong>Excluded</strong>
+					<strong>Excluded from catalog</strong>
 				</div>
 			</div>
 		</div>
@@ -123,7 +123,7 @@
 						<span>{card.authModel}</span>
 						<span>Eval {card.evalStatus}</span>
 					</div>
-					<span class="card-link">View trust card</span>
+					<span class="card-link">Inspect agent card</span>
 				</a>
 			{/each}
 		</div>

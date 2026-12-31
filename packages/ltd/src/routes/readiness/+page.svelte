@@ -27,8 +27,8 @@
 </script>
 
 <SEO
-	title="Workflow Readiness"
-	description="A short operator assessment for finding ambiguity, missing access, ownership gaps, mistrust, and absent proof before AI work runs."
+	title="Workflow readiness"
+	description="Five quick questions to test whether a recurring workflow is ready for AI, or whether you're about to automate a misunderstanding."
 	keywords="AI workflow readiness, AI governance assessment, operator playbook, workflow proof"
 	propertyName="ltd"
 	breadcrumbs={[
@@ -38,14 +38,15 @@
 />
 
 <div class="readiness-page">
-	<TaskOpening scene="separate-gates" caption="Access and authority are separate checks before work continues.">
+	<TaskOpening scene="separate-gates" caption="Access and sign-off are two separate gates. Passing one doesn't open the other.">
 <div class="readiness-page__hero">
 		<div class="readiness-page__intro">
 		<p>CREATE SOMETHING .ltd · Workflow readiness</p>
-		<h1>Find the boundary before work crosses it.</h1>
+		<h1>Check the footing before you automate the work.</h1>
 		<p>
-			Answer five questions about one recurring workflow. This stays in your browser; it is a
-			quick way to see what must be clear before a team or agent can run the work with trust.
+			Answer five yes-or-no questions about one recurring task. Nothing leaves your browser, and
+			nobody asks for your email. You'll see what needs a human rule before an agent touches the
+			work.
 		</p>
 		</div>
 
@@ -57,7 +58,7 @@
 			<span>Readiness check</span>
 			<strong>{answeredCount} / {readinessDimensions.length}</strong>
 		</div>
-		<h2 id="assessment-title">Does this workflow have a place to stand?</h2>
+		<h2 id="assessment-title">Can this workflow carry its own weight?</h2>
 
 		<div class="readiness-page__questions">
 			{#each readinessDimensions as dimension, index}
@@ -88,14 +89,14 @@
 		<section class="readiness-page__result" data-state={assessment.state} aria-live="polite">
 			<p>State · {assessment.state}</p>
 			{#if assessment.state === 'ready'}
-				<h2>This workflow has a visible operating boundary.</h2>
-				<p>Choose the playbook that fits the work and make the owner, wait point, and receipt explicit.</p>
+				<h2>This workflow has clear footing.</h2>
+				<p>All five checks passed. Pick the playbook that matches the task, then document the owner, pause point, and record format.</p>
 			{:else if assessment.state === 'review'}
-				<h2>Two boundaries need a human decision before this can run with trust.</h2>
-				<p>Resolve the gaps below, then assess the workflow again.</p>
+				<h2>{assessment.gaps.length === 1 ? 'One boundary needs a human decision.' : 'Two boundaries need a human decision.'}</h2>
+				<p>Close the {assessment.gaps.length === 1 ? 'gap' : 'gaps'} below first, then run this check again before automating the task.</p>
 			{:else}
-				<h2>Do not delegate this workflow yet.</h2>
-				<p>Several operating boundaries are missing. Start with the first gap and keep the work in a reviewable lane.</p>
+				<h2>Do not automate this workflow yet.</h2>
+				<p>{assessment.gaps.length} operating rules are missing. Start with the first gap below, and keep a person running the task until you name the rest.</p>
 			{/if}
 
 			{#if assessment.gaps.length}
@@ -113,7 +114,7 @@
 		</section>
 	{:else}
 		<section class="readiness-page__next" aria-label="What happens next">
-			<p>When all five answers are in, you will get a readiness state and the right first playbook.</p>
+			<p>Finish all five questions to see the readiness state, the gaps to fix, and the playbook to open first.</p>
 		</section>
 	{/if}
 </div>

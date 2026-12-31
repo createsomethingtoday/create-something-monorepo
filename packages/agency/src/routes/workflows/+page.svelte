@@ -15,17 +15,17 @@
     {
       question: 'What is an AI workflow system?',
       answer:
-        'An AI workflow system connects tools to carry out a business task. Its rules define what AI may do, who approves the work, and how to check the result.'
+        "It's a connected set of tools carrying out a real business task under explicit rules. Those rules say what the model can touch, who approves the work, and how you check the output."
     },
     {
-      question: 'Where should a team begin with AI workflow automation?',
+      question: 'Where should a team start with AI workflow automation?',
       answer:
-        'Begin with one repeated handoff that has accessible source records, a responsible owner, measurable delay or rework, and reversible actions. Map it before selecting models, connectors, or agent frameworks.'
+        'Start with one repeated handoff that has reachable records, a named owner, noticeable rework, and reversible steps. Map that task on paper before you pick a model or an agent framework.'
     },
     {
-      question: 'Why does this library include MCP and Webflow operations?',
+      question: 'Why are MCP and Webflow operations both in this library?',
       answer:
-        'MCP guides explain the connectivity and authority layer. Webflow operations guides show those principles inside real review, app, template, and Marketplace boundaries where evidence and human judgment must remain distinct.'
+        'The MCP guides cover how tools connect and where permissions stop. The Webflow guides test those rules inside real app, template, and Marketplace review queues, where evidence gathering stays separate from approval.'
     }
   ];
 
@@ -33,40 +33,40 @@
     {
       id: 'signal',
       label: 'Read',
-      summary: 'Start from observed work',
-      title: 'Start with the task you want to improve.',
+      summary: 'Start from real work',
+      title: 'Pick a task that already tests your patience.',
       detail:
-        'Choose a task that causes delays, repeated work, or review problems. Use that task to decide which guide to read.',
+        'Start with a handoff that stalls, repeats, or invites silent rework. Let that real friction pick the guide, not the other way around.',
       tone: 'review',
       evidence: ['live handoff', 'named owner', 'observed delay or rework']
     },
     {
       id: 'boundary',
       label: 'Bound',
-      summary: 'Protect the decision',
-      title: 'Set the fit, pause, and approval conditions.',
+      summary: 'Bound the decision',
+      title: 'Decide where the model stops before you wire a tool.',
       detail:
-        'Each guide marks where AI can assist, where a person decides, which permissions matter, and what should stop before a tool path is selected.',
+        'Each guide marks what AI can draft, where a human signs off, which permissions apply, and what triggers a full stop.',
       tone: 'block',
       receipts: ['fit condition', 'pause condition', 'approval authority']
     },
     {
       id: 'run',
       label: 'Run',
-      summary: 'Follow the owned route',
-      title: 'Follow the steps and keep the results.',
+      summary: 'Keep what you build',
+      title: 'Run the steps and keep the parts you own.',
       detail:
-        'Record the inputs, steps, approvals, results, and recovery instructions. Keep them when you change tools or AI models.',
+        'Save the inputs, rules, approvals, outputs, and rollback notes. They stay yours even if you swap tools or models next quarter.',
       tone: 'allow',
       evidence: ['workflow map', 'runbook', 'decision rules', 'recovery path']
     },
     {
       id: 'proof',
       label: 'Review',
-      summary: 'Inspect the receipt',
-      title: 'Follow every claim back to proof.',
+      summary: 'Check the receipt',
+      title: 'Trace every claim back to something inspectable.',
       detail:
-        'The guide ends with a receipt: the source, rule, decision, result, and evidence that lets the next operator understand what happened.',
+        'Every guide ends with a receipt: the source, rule, decision, result, and recovery path the next operator will need.',
       tone: 'neutral',
       receipts: ['source', 'rule', 'decision', 'result', 'recovery']
     }
@@ -75,7 +75,7 @@
 
 <SEO
   title="Practical AI Workflow Guides | CREATE SOMETHING .agency"
-  description="Practical guides to planning AI tasks, connecting tools, testing results, and keeping people in control. Includes a field guide to OpenAI dots."
+  description="Field guides for mapping AI tasks, connecting real tools, checking outputs, and keeping humans on the sign-off line. Includes a look at OpenAI dots."
   keywords="AI workflow guides, MCP server development, AI workflow governance, human in the loop AI, Webflow Marketplace operations"
   canonical="https://createsomething.agency/workflows"
   {faqItems}
@@ -88,7 +88,7 @@
     propertyRole="Workflow library"
     expression="editorial"
     title="Practical guides to putting AI to work."
-    lede="Choose the guide for your task. Each explains when the approach helps, the steps to take, and how to check the result."
+    lede="Choose the guide for your task. Each one spells out when automation helps, when to skip it, and how to prove the output held up."
     proof={[
       { label: 'Library', value: '12 workflow guides + dots' },
       { label: 'Operating route', value: 'Map / Build / Control' },
@@ -108,7 +108,7 @@
     <section id="guides" class="guide-index" aria-labelledby="guide-index-heading">
       <header>
         <span>Browse the guides</span>
-        <h2 id="guide-index-heading">Choose the question you need to answer.</h2>
+        <h2 id="guide-index-heading">Pick the question blocking your next step.</h2>
       </header>
 
       <ol>
@@ -118,7 +118,7 @@
             <div>
               <span>Personal agents / OpenAI dots</span>
               <h3>A little more room. Meet Canon.</h3>
-              <p>What are OpenAI dots? Follow one illustrative task through context, creation, and human review.</p>
+              <p>Wondering what OpenAI dots actually do? Walk through one illustrative task from context to creation to human sign-off.</p>
             </div>
             <span class="guide-arrow" aria-hidden="true">↗</span>
           </a>
@@ -137,16 +137,16 @@
           </li>
         {/each}
       </ol>
-      <p>Running a dental practice? <a href="/dental-ai-agents">Explore OpenAI integration for your front desk.</a> Follow a working synthetic example from a question to a confirmed record.</p>
-      <p>Need implementation help with an existing operational system? <a href="/airtable-workflow-consulting">Explore Airtable workflow consulting.</a></p>
+      <p>Running a dental practice? <a href="/dental-ai-agents">See how an OpenAI front-desk integration works</a> through a synthetic example from first question to confirmed record.</p>
+      <p>Working out of an existing Airtable base? <a href="/airtable-workflow-consulting">See our Airtable workflow consulting.</a></p>
     </section>
   </div>
 
   <PerformanceNarrativeStage
     id="playbook-route"
     eyebrow="How to use the playbook"
-    title="Read for a decision. Leave with a system your team can run."
-    description="Each guide moves through the same four-part operating route, so the reader knows what to observe, protect, keep, and prove."
+    title="Read for one decision. Leave with something your team can run."
+    description="Every guide follows the same four stops, so you don’t have to guess what to inspect, lock down, keep, or prove."
     scenes={playbookScenes}
     ariaLabel="Workflow Playbook operating route"
     expression="editorial"
@@ -154,9 +154,9 @@
 
   <div class="library-shell library-shell--faq">
     <section class="library-faq" aria-labelledby="library-faq-heading">
-      <span>Direct answers</span>
+      <span>Straight answers</span>
       <div>
-        <h2 id="library-faq-heading">Before you choose a guide</h2>
+        <h2 id="library-faq-heading">Before you pick a guide</h2>
         {#each faqItems as faq}
           <details>
             <summary>{faq.question}</summary>
@@ -169,8 +169,8 @@
 
   <PerformanceConversionHandoff
     eyebrow="Private workflow draft"
-    title="Choose the live handoff behind the guide."
-    description="The library helps you recognize the pattern. The private draft turns one real workflow into an owner, boundary, operating route, and first proof requirement."
+    title="Bring your own version of the problem."
+    description="A guide shows the general pattern. A private draft turns your task into a named owner, explicit boundaries, and a first proof check."
     handoff={{
       owner: 'Your workflow operator',
       authority: 'Draft the workflow; no production mutation',
@@ -180,18 +180,18 @@
     steps={[
       {
         label: 'Guide',
-        title: 'Choose the closest operating pattern.',
-        detail: 'Use the fit and pause conditions to name the right starting point.'
+        title: 'Pick the closest pattern.',
+        detail: 'Use the fit and pause notes to find a sensible starting point, or rule one out early.'
       },
       {
         label: 'Map',
-        title: 'Bring one live handoff.',
-        detail: 'Name the source, owner, action, approval boundary, and failure state.'
+        title: 'Bring one real handoff.',
+        detail: 'Name the records, the owner, the action, the approval gate, and what breaks when it fails.'
       },
       {
         label: 'Proof',
-        title: 'Set the first verification gate.',
-        detail: 'Decide what must be visible before any build or production change.'
+        title: 'Set the first check.',
+        detail: 'Agree on what tests must prove before anyone enables live writes.'
       }
     ]}
     expression="editorial"

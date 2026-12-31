@@ -6,34 +6,34 @@
     {
       question: 'How do you track AI development experiments?',
       answer:
-        'Every experiment uses automated logging to capture real-time data: API costs, time measurements, errors, and human interventions. This transforms subjective blog posts into reproducible experiments with precise metrics.'
+        'Automated hooks log prompts, errors, human interventions, session duration, and provider API costs as we build. That turns rough memory into data another builder can check.'
     },
     {
-      question: 'What makes this different from AI development blogs?',
+      question: 'How is this different from an AI dev blog?',
       answer:
-        'We document the process, not just results. Every experiment includes tracked metrics (time, costs, errors), methodology details, and intervention documentation. This provides reproducible, credible knowledge instead of anecdotes.'
+        'Most AI blogs post the finished screenshot and skip the detours. We log the full build: hours spent, API costs, errors hit, and every time a human stepped in.'
     },
     {
-      question: 'Why focus on AI-native development?',
+      question: 'Why treat AI-native development differently?',
       answer:
-        "Traditional development practices don't account for AI agents that generate code, make architectural decisions, and require human oversight. AI-native development requires new methodologies for evaluation and reproducibility."
+        'Code generated with a model fails in odd ways that hand-typed code rarely does. Measuring time, cost, and intervention counts shows where the model helped and where it drifted.'
     },
     {
-      question: 'How do you measure experiment success?',
+      question: 'How do you decide if an experiment succeeded?',
       answer:
-        'Success is measured across multiple dimensions: completion time, API costs, error rates, human intervention frequency, and quality of final output. We track both objective metrics and qualitative learnings.'
+        'We track completion time, API and hosting costs, error rates, human interventions, and whether the output holds up. A fast build that breaks on first real use does not count as a win.'
     },
     {
-      question: 'Can I reproduce your experiments?',
+      question: 'Can I reproduce these experiments?',
       answer:
-        'Yes. Each experiment documents the exact process, tools used, prompts given, and interventions made. We provide enough detail for others to reproduce our work and validate our findings.'
+        'Yes. Each tracked build publishes the tools used, starting prompts, architecture calls, and intervention notes. That gives other builders enough detail to rerun the test or challenge our findings.'
     }
   ];
 </script>
 
 <SEO
-  title="Research Methodology"
-  description="How CREATE SOMETHING produces credible knowledge about AI-native development through rigorous experiment tracking, real-time logging, and reproducible results."
+  title="Research methodology"
+  description="How CREATE SOMETHING .io logs AI-native builds with measured API costs, error counts, and human interventions so every claim can be checked."
   keywords="research methodology, experiment tracking, AI-native development, reproducible research, scientific method, Claude Code, systems thinking"
   canonical="https://createsomething.io/methodology"
   propertyName="io"
@@ -49,17 +49,18 @@
 <div class="io-method-opening relative pt-32 pb-16 px-6">
   <div class="max-w-4xl mx-auto">
     <div class="space-y-8 animate-reveal">
-      <h1 class="mb-8">Research Methodology</h1>
+      <h1 class="mb-8">Research methodology</h1>
 
       <p class="hero-lead">
-        What makes CREATE SOMETHING different from AI blogs: we don't just document results—we
-        document the <strong>process</strong> of building with AI agents.
+        Anyone can post a screenshot of an app and call it magic. We log the
+        <strong>process</strong>, including the API meter and every place a human had to step in
+        and fix the build.
       </p>
 
       <p class="hero-subtext">
-        Every experiment is tracked with automated logging, real costs from APIs, precise time
-        measurements, and intervention documentation. This transforms anecdotes into reproducible
-        experiments.
+        Every tracked build runs with automated hooks, provider billing data, measured session
+        times, and intervention notes. That turns "trust me, it was fast" into evidence another
+        builder can verify.
       </p>
     </div>
   </div>
@@ -72,11 +73,36 @@
 <section class="py-16 px-6">
   <div class="max-w-6xl mx-auto">
     <div>
-      <h2 class="mb-12 text-center">How We Work</h2>
+      <h2 class="mb-12 text-center">How we work</h2>
 
       <!-- Pipeline Visual -->
       <div class="grid grid-cols-1 md:grid-cols-4 gap-6 mb-12">
-        {#each [{ step: '1. Build', title: 'Claude Code', description: 'Work with AI agents as development partners', icon: 'M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5' }, { step: '2. Track', title: 'Auto-Log', description: 'Hooks capture every prompt, error, intervention', icon: 'M22 12h-4l-3 9L9 3l-3 9H2' }, { step: '3. Analyze', title: 'Real Data', description: 'Actual costs, time, errors from APIs', icon: 'M22 7l-8.5 8.5-5-5L1 18' }, { step: '4. Publish', title: 'Honest Results', description: "What worked, what didn't, and why", icon: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zM4 2v20M20 8h-6V2' }] as item, index}
+        {#each [
+          {
+            step: '1. Build',
+            title: 'Claude Code',
+            description: 'Build working software with Claude Code in the loop.',
+            icon: 'M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5'
+          },
+          {
+            step: '2. Track',
+            title: 'Auto-log',
+            description: 'Hooks record every prompt, error, and manual rescue.',
+            icon: 'M22 12h-4l-3 9L9 3l-3 9H2'
+          },
+          {
+            step: '3. Analyze',
+            title: 'Measured numbers',
+            description: 'Pull costs, session durations, and error counts from provider APIs.',
+            icon: 'M22 7l-8.5 8.5-5-5L1 18'
+          },
+          {
+            step: '4. Publish',
+            title: 'Open write-ups',
+            description: 'Show what held up, what broke, and why.',
+            icon: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zM4 2v20M20 8h-6V2'
+          }
+        ] as item, index}
           <div class="relative p-6 card animate-reveal" style="--delay: {index + 1}">
             <div class="mb-4 icon">
               <svg
@@ -118,7 +144,7 @@
       </div>
 
       <div class="text-center">
-        <p class="emphasis-text">This is research, not blogging.</p>
+        <p class="emphasis-text">A lab notebook, not a highlight reel.</p>
       </div>
     </div>
   </div>
@@ -128,10 +154,41 @@
 <section class="py-16 px-6">
   <div class="max-w-4xl mx-auto">
     <div class="space-y-8">
-      <h2 class="mb-8">Every Experiment Tracked With</h2>
+      <h2 class="mb-8">What gets logged on every build</h2>
 
       <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {#each [{ metric: 'Prompts', description: 'Real-time logging via Claude Code hooks', example: '47 iterations logged' }, { metric: 'Errors', description: 'Precise counts & resolution times', example: '23 errors, avg fix: 8 min' }, { metric: 'Costs', description: 'Token usage + infrastructure from APIs', example: '$18.50 Claude + $8.30 Cloudflare' }, { metric: 'Interventions', description: 'When AI needed human help, and why', example: '12 manual fixes documented' }, { metric: 'Time', description: 'Session duration, not guesswork', example: '26 hours actual vs 120 estimated' }, { metric: 'Architecture', description: 'Decisions made, alternatives considered', example: 'Workflows over Workers (why)' }] as item, index}
+        {#each [
+          {
+            metric: 'Prompts',
+            description: 'Captured automatically via Claude Code hooks, awkward phrasing included.',
+            example: '47 iterations logged'
+          },
+          {
+            metric: 'Errors',
+            description: 'Exact failure counts and how long each fix took.',
+            example: '23 errors, avg fix: 8 min'
+          },
+          {
+            metric: 'Costs',
+            description: 'Token spend and hosting costs pulled from provider APIs.',
+            example: '$18.50 Claude + $8.30 Cloudflare'
+          },
+          {
+            metric: 'Interventions',
+            description: 'Every time the model got stuck and a human took over.',
+            example: '12 manual fixes documented'
+          },
+          {
+            metric: 'Time',
+            description: 'Measured session hours, not after-the-fact guesses.',
+            example: '26 hours actual vs 120 estimated'
+          },
+          {
+            metric: 'Architecture',
+            description: 'Choices we kept, alternatives we rejected, and what broke first.',
+            example: 'Workflows over Workers (why)'
+          }
+        ] as item, index}
           <div class="p-6 card animate-reveal" style="--delay: {index + 1}">
             <h3 class="metric-label mb-2">
               {item.metric}
@@ -153,12 +210,12 @@
 <section class="py-16 px-6">
   <div class="max-w-4xl mx-auto">
     <div class="space-y-8">
-      <h2 class="mb-8">Displaying Evidence</h2>
+      <h2 class="mb-8">Displaying evidence</h2>
 
       <p class="canon-intro">
-        Tracking data isn't enough—how you <strong>display</strong> that data determines whether your
-        research is credible or dismissed. We follow Edward Tufte's principles for quantitative information
-        design.
+        Good logs still fail if you bury them under glossy dashboards. How we
+        <strong>display</strong> the numbers decides whether a skeptical reader trusts them, so we
+        follow Edward Tufte.
       </p>
 
       <div class="p-6 quote-box">
@@ -173,7 +230,7 @@
 
       <!-- Tufte's Principles Applied -->
       <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mt-8">
-        {#each [{ principle: 'Maximize Data-Ink Ratio', description: 'Every pixel should convey information. Remove decoration that obscures data.', application: 'Sparklines show trends in 12 pixels instead of full charts with axes and labels.' }, { principle: 'Show Data Variation', description: 'Display change and patterns, not just static numbers.', application: 'Inline trends on metrics show movement over time, not just current values.' }, { principle: 'High Data Density', description: 'Maximize meaningful information per unit area.', application: 'Tables show 10 experiments with counts + percentages instead of 3 with decoration.' }, { principle: 'Integrate Text & Data', description: 'Labels, numbers, and context should appear together.', application: 'Property stats show count, percentage, and trend inline—no separate legend needed.' }, { principle: 'Small Multiples', description: 'Show multiple dimensions side-by-side for comparison.', application: '7-day grid lets you spot patterns across the week at a glance.' }, { principle: 'Remove Chartjunk', description: 'Eliminate visual noise that distracts from data.', application: 'Subtle borders and minimal backgrounds—data stands out, not design.' }] as item, index}
+        {#each [{ principle: 'Maximize data-ink ratio', description: 'Every pixel should carry a fact. Strip out decorative chrome that gets in the way of the numbers.', application: 'Sparklines show trends in 12 pixels instead of bloated charts wrapped in thick frames.' }, { principle: 'Show data variation', description: 'Display movement and drift over time, not flattering single-day snapshots.', application: 'Inline trends sit right beside each metric so changes show up immediately.' }, { principle: 'High data density', description: 'Pack meaningful comparisons into a calm surface instead of giant vanity cards.', application: 'Tables show 10 experiments with counts and percentages where flashy dashboards fit 3.' }, { principle: 'Integrate text and data', description: "Put labels, numbers, and context together so readers don't have to hunt through a separate legend.", application: 'Property stats place count, share, and trend inline on one clean line.' }, { principle: 'Small multiples', description: 'Line up identical views side by side so anomalies jump out on their own.', application: 'A 7-day grid makes weekly spikes obvious at a single glance.' }, { principle: 'Remove chartjunk', description: 'Cut gradients, drop shadows, and faux-3D bars that mostly advertise the charting library.', application: 'Thin borders and flat surfaces let the measurements speak.' }] as item, index}
           <div class="p-5 card animate-reveal" style="--delay: {index + 1}">
             <h3 class="principle-title mb-2">
               {item.principle}
@@ -193,19 +250,19 @@
 
       <!-- Why This Matters for Research -->
       <div class="mt-8 p-6 card">
-        <h3 class="author-name mb-4">Why Visualization Standards Matter</h3>
+        <h3 class="author-name mb-4">Why visualization standards matter</h3>
         <div class="space-y-4 list-text">
           <p>
-            <strong class="work-title">Credibility:</strong> Poor visualization makes readers question
-            your data. If metrics are buried under decoration, they assume you're hiding something.
+            <strong class="work-title">Credibility:</strong> When numbers hide behind glowing gauges
+            and heavy decoration, experienced readers assume the real story is unflattering.
           </p>
           <p>
-            <strong class="work-title">Reproducibility:</strong> Clear presentation lets others verify
-            your work. Sparklines and small multiples make patterns obvious without interpretation.
+            <strong class="work-title">Reproducibility:</strong> Clean tables, sparklines, and
+            small multiples make patterns easy to check without taking our summary on faith.
           </p>
           <p>
-            <strong class="work-title">Efficiency:</strong> Researchers need to extract insights quickly.
-            High data density means less scrolling, more understanding.
+            <strong class="work-title">Efficiency:</strong> Working builders read to make a call,
+            not to admire our CSS. High density gets you to the point faster.
           </p>
         </div>
       </div>
@@ -213,10 +270,10 @@
       <!-- See It In Action -->
       <div class="text-center mt-8">
         <p class="mode-value mb-4">
-          These principles are applied throughout our analytics dashboard and experiment results.
+          We hold our own analytics dashboard and experiment write-ups to these same rules.
         </p>
         <a href="/admin/analytics" class="inline-flex items-center gap-2 px-6 py-3 cta-button">
-          <span>View Analytics Dashboard</span>
+          <span>View analytics dashboard</span>
           <svg
             class="w-4 h-4"
             stroke-width="2"
@@ -236,10 +293,32 @@
 <section class="py-16 px-6">
   <div class="max-w-4xl mx-auto">
     <div class="space-y-8">
-      <h2 class="mb-8">Three Tracking Modes</h2>
+      <h2 class="mb-8">Three tracking modes</h2>
 
       <div class="space-y-6">
-        {#each [{ mode: 'Real-Time Tracking', tag: 'Ideal', description: 'Start tracking from day one. Get complete data on every iteration, error, and decision.', dataQuality: 'High confidence, precise metrics', useCase: 'New experiments starting from scratch' }, { mode: 'Mid-Flight Tracking', tag: 'Practical', description: 'Start tracking on an in-progress project. Combine real-time data with git history reconstruction.', dataQuality: 'Mixed: estimates for past work, precise for future', useCase: 'Active projects you realize are experiment-worthy' }, { mode: 'Retroactive Documentation', tag: 'Still Valuable', description: 'Document already-deployed projects. Reconstruct from git, APIs, and memory.', dataQuality: 'Lower confidence, acknowledged limitations', useCase: 'Completed projects with production data' }] as item, index}
+        {#each [
+          {
+            mode: 'Real-time tracking',
+            tag: 'Preferred',
+            description: 'Start logging before the first prompt. Hooks record every iteration, error, API cost, and manual fix as it happens.',
+            dataQuality: 'High confidence. Direct measurements from hooks and billing APIs.',
+            useCase: 'New experiments built from scratch.'
+          },
+          {
+            mode: 'Mid-flight tracking',
+            tag: 'Practical',
+            description: 'Start logging mid-build when a prototype turns worth studying. Combines live hooks with git history reconstruction.',
+            dataQuality: 'Mixed confidence. Reconstructed history before start, exact logs afterward.',
+            useCase: 'Active builds that grow into formal experiments.'
+          },
+          {
+            mode: 'Retroactive documentation',
+            tag: 'Better than folklore',
+            description: 'Reconstruct an already-shipped project from git history, billing records, and operator notes, with missing data marked explicitly.',
+            dataQuality: 'Lower confidence. Estimates and missing context are marked explicitly.',
+            useCase: 'Shipped systems with useful production telemetry.'
+          }
+        ] as item, index}
           <div class="p-6 card animate-reveal" style="--delay: {index + 1}">
             <div class="flex items-start justify-between mb-3">
               <h3 class="metric-label">
@@ -254,11 +333,11 @@
             </p>
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mode-value">
               <div>
-                <span class="mode-label">Data Quality:</span>
+                <span class="mode-label">Data quality:</span>
                 <p class="list-text">{item.dataQuality}</p>
               </div>
               <div>
-                <span class="mode-label">Use Case:</span>
+                <span class="mode-label">Use case:</span>
                 <p class="list-text">{item.useCase}</p>
               </div>
             </div>
@@ -273,13 +352,13 @@
 <section class="py-16 px-6">
   <div class="max-w-4xl mx-auto">
     <div class="space-y-8">
-      <h2 class="mb-8">Why This Matters</h2>
+      <h2 class="mb-8">Why log the full build</h2>
 
       <div class="grid grid-cols-1 md:grid-cols-2 gap-8">
         <div class="space-y-4">
-          <h3 class="metric-label">Without Tracking</h3>
+          <h3 class="metric-label">Without tracking</h3>
           <ul class="space-y-3 list-text">
-            {#each ['"I built X with AI" (anecdote)', 'No reproducibility', "Can't verify claims", 'Just another AI blog'] as item}
+            {#each ['"I built X with AI in an afternoon" (uncheckable anecdote)', 'No way to reproduce the build', 'Hidden costs and edited-out failures', 'One more unverified AI highlight post'] as item}
               <li class="flex items-start gap-3">
                 <svg
                   class="w-5 h-5 checklist-icon flex-shrink-0 mt-0.5"
@@ -297,9 +376,9 @@
         </div>
 
         <div class="space-y-4">
-          <h3 class="metric-label">With Tracking</h3>
+          <h3 class="metric-label">With tracking</h3>
           <ul class="space-y-3 list-text">
-            {#each ['"I built X: 26 hrs, $27, 78% savings" (data)', 'Others can replicate experiments', 'Transparent methodology', 'Scientific research platform'] as item}
+            {#each ['"I built X: 26 hrs, $27, 78% savings" (checkable log)', 'Steps and prompts another team can rerun', 'Logged error counts and intervention notes', 'Field research you can argue with productively'] as item}
               <li class="flex items-start gap-3">
                 <svg
                   class="w-5 h-5 checklist-icon flex-shrink-0 mt-0.5"
@@ -319,9 +398,9 @@
 
       <div class="p-6 card mt-8">
         <p class="canon-intro">
-          The tracking methodology transforms "prompting and hoping" into <strong
-            >systematic evaluation with reproducible results</strong
-          >. This is what separates research from blogging.
+          Logging turns "prompt and pray" into
+          <strong>repeatable testing with numbers you can challenge</strong>. If our claim is wrong,
+          the published logs should make it easy for you to prove it.
         </p>
       </div>
     </div>
@@ -332,15 +411,15 @@
 <section class="py-16 px-6">
   <div class="max-w-4xl mx-auto">
     <div class="space-y-8">
-      <h2 class="mb-8">For Researchers: Use This Methodology</h2>
+      <h2 class="mb-8">Use this setup on your own builds</h2>
 
       <p class="hero-subtext">
-        Want to adopt this approach for your own AI-native development research? The experiment
-        tracking system is available as a Claude Code Skill.
+        Want the same logging on your own AI-native projects? The tracking harness ships as a Claude
+        Code skill so you don't have to babysit a stopwatch.
       </p>
 
       <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
-        {#each [{ step: '1', title: 'Install the Skill', description: 'Add experiment tracking to your Claude Code setup' }, { step: '2', title: 'Build & Track', description: 'Work with Claude Code while automatic logging captures everything' }, { step: '3', title: 'Generate Papers', description: 'Transform tracked data into reproducible research' }] as item, index}
+        {#each [{ step: '1', title: 'Install the skill', description: 'Add the experiment tracker to your Claude Code setup.' }, { step: '2', title: 'Build with hooks on', description: 'Work normally while hooks log prompts, errors, and interventions.' }, { step: '3', title: 'Publish the findings', description: 'Turn the raw logs into a paper others can verify.' }] as item, index}
           <div class="p-6 card text-center animate-reveal" style="--delay: {index + 1}">
             <div class="step-number mb-3">{item.step}</div>
             <h3 class="principle-title mb-2">
@@ -376,7 +455,7 @@
           href="/experiments/zoom-transcript-automation-experiment"
           class="inline-flex items-center justify-center gap-2 px-6 py-3 cta-button"
         >
-          <span>See Example Experiment</span>
+          <span>See an example experiment</span>
         </a>
       </div>
     </div>
@@ -387,12 +466,13 @@
 <section class="py-16 px-6 section-border">
   <div class="max-w-4xl mx-auto">
     <div class="space-y-8">
-      <h2 class="mb-8">Methodology in Action</h2>
+      <h2 class="mb-8">Methodology in action</h2>
 
       <p class="hero-subtext">
-        Example from <a href="/experiments/zoom-transcript-automation-experiment" class="link-text"
+        Measured numbers from
+        <a href="/experiments/zoom-transcript-automation-experiment" class="link-text"
           >Experiment #1: Zoom Transcript Automation</a
-        >
+        >.
       </p>
 
       <div class="p-6 card">
@@ -412,21 +492,21 @@
             </div>
             <div class="p-4 stat-card">
               <div class="stat-value">78%</div>
-              <div class="stat-label">Time Savings</div>
+              <div class="stat-label">Time savings</div>
             </div>
           </div>
 
           <div class="pt-4 divider-top">
             <p class="mode-value">
-              <strong class="work-title">Data sources:</strong> Real-time prompt logging via hooks, Claude
-              Code Analytics API, Cloudflare billing API, git commit history
+              <strong class="work-title">Data sources:</strong> Real-time prompt hooks, Claude Code
+              Analytics API, Cloudflare billing API, and git commit history.
             </p>
           </div>
 
           <div class="pt-2">
             <p class="mode-value">
-              <strong class="work-title">Reproducibility:</strong> Starting prompt, tracking logs, and
-              architecture decisions documented
+              <strong class="work-title">Reproducibility:</strong> Starting prompt, tracking logs,
+              and architecture decisions are published with the write-up.
             </p>
           </div>
         </div>
@@ -457,12 +537,11 @@
 <section class="py-16 px-6 section-border">
   <div class="max-w-4xl mx-auto">
     <div class="space-y-8">
-      <h2 class="mb-8">Canon & Influences</h2>
+      <h2 class="mb-8">Canon and influences</h2>
 
       <p class="hero-subtext">
-        CREATE SOMETHING's methodology doesn't exist in isolation. We build on foundational work
-        from researchers, practitioners, and thinkers who established standards for rigorous
-        knowledge production.
+        Careful observation is older than LLMs. Our method builds on designers, statisticians, and
+        builders who spent decades proving that clarity beats theater.
       </p>
 
       <!-- Masters -->
@@ -476,7 +555,7 @@
               <h4 class="metric-label">Edward R. Tufte</h4>
               <p class="author-title mt-1">Professor Emeritus, Yale University</p>
             </div>
-            <div class="badge px-3 py-1">Data Visualization</div>
+            <div class="badge px-3 py-1">Data visualization</div>
           </div>
 
           <div class="space-y-4 list-text">
@@ -487,26 +566,26 @@
 
             <p>
               <strong class="work-title">Influence on CREATE SOMETHING:</strong>
-              Tufte's principles for displaying quantitative data define how we present experiment results,
-              analytics dashboards, and research findings. His concept of the data-ink ratio—maximizing
-              information while minimizing decoration—is fundamental to our visualization standards.
+              Tufte's rules for quantitative graphics govern how we present experiment tables,
+              analytics dashboards, and paper figures. His data-ink ratio keeps us from dressing
+              weak numbers in expensive clothes.
             </p>
 
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
               <div>
-                <p class="mode-value mb-2"><strong>Core Principles We Apply:</strong></p>
+                <p class="mode-value mb-2"><strong>Core principles we apply:</strong></p>
                 <ul class="principle-item space-y-1 list-disc list-inside">
-                  <li>Maximize data-ink ratio</li>
-                  <li>Show data variation, not design variation</li>
-                  <li>Remove chartjunk</li>
+                  <li>Maximize the data-ink ratio</li>
+                  <li>Show data variation, not styling variation</li>
+                  <li>Cut decorative chartjunk</li>
                 </ul>
               </div>
               <div>
-                <p class="mode-value mb-2"><strong>Implemented In:</strong></p>
+                <p class="mode-value mb-2"><strong>Implemented in:</strong></p>
                 <ul class="principle-item space-y-1 list-disc list-inside">
-                  <li>Analytics dashboard design</li>
-                  <li>Experiment metrics visualization</li>
-                  <li>Research paper data presentation</li>
+                  <li>Analytics dashboard layout</li>
+                  <li>Experiment metric summaries</li>
+                  <li>Research paper tables and figures</li>
                 </ul>
               </div>
             </div>
@@ -516,7 +595,7 @@
                 href="https://createsomething.ltd/masters/edward-tufte"
                 class="footer-link inline-flex items-center gap-1 font-medium"
               >
-                <span>Full Canon Entry</span>
+                <span>Full Canon entry</span>
                 <svg
                   class="w-3 h-3"
                   viewBox="0 0 24 24"
@@ -533,7 +612,7 @@
                 rel="noopener noreferrer"
                 class="footer-link inline-flex items-center gap-1"
               >
-                <span>Official Site</span>
+                <span>Official site</span>
                 <svg
                   class="w-3 h-3"
                   viewBox="0 0 24 24"
@@ -555,30 +634,30 @@
 
       <!-- How We Build Canon -->
       <div class="mt-8 p-6 quote-box">
-        <h4 class="principle-title mb-3">How Work Enters the Canon</h4>
+        <h4 class="principle-title mb-3">How work enters the Canon</h4>
         <div class="list-text space-y-3">
-          <p>A "Master" in the CREATE SOMETHING canon represents someone whose work has:</p>
+          <p>Someone only earns a "Master" entry here when their work passes four plain tests:</p>
           <ul class="space-y-2 list-disc list-inside ml-2">
             <li>
-              <strong class="work-title">Foundational impact</strong> — Established principles we build
-              upon
+              <strong class="work-title">Foundational impact:</strong> principles strong enough to
+              build a practice on.
             </li>
             <li>
-              <strong class="work-title">Practical application</strong> — Not just theory; implemented
-              in our work
+              <strong class="work-title">Hands-on use:</strong> implemented in our real code or
+              papers, not merely admired on a shelf.
             </li>
             <li>
-              <strong class="work-title">Evidence-based approach</strong> — Research-backed, not opinion
+              <strong class="work-title">Evidence over fashion:</strong> grounded in observation and
+              repeatable craft, not trend pieces.
             </li>
             <li>
-              <strong class="work-title">Timeless relevance</strong> — Principles that withstand technological
-              change
+              <strong class="work-title">Long half-life:</strong> ideas that still hold up after the
+              current tooling cycle ages out.
             </li>
           </ul>
           <p class="pt-3 divider-top mt-4">
-            The canon grows through practice, not planning. We don't add influences
-            speculatively—only after we've applied their work and proven its value in our
-            methodology.
+            Our Canon grows by use, not by wish list. We don't add a thinker until their rules have
+            held up on a real build.
           </p>
         </div>
       </div>
@@ -586,14 +665,13 @@
       <!-- Full Canon Reference -->
       <div class="mt-8 text-center">
         <p class="mode-value mb-4">
-          The complete canon—with full biographies, principles, quotes, and resources—lives on
-          CREATE SOMETHING.ltd
+          Full biographies, principles, quotes, and source links live at CREATE SOMETHING .ltd.
         </p>
         <a
           href="https://createsomething.ltd/masters"
           class="inline-flex items-center gap-2 px-6 py-3 cta-button"
         >
-          <span>Explore All Masters</span>
+          <span>Explore all masters</span>
           <svg
             class="w-4 h-4"
             stroke-width="2"
@@ -604,7 +682,7 @@
             <path d="M5 12h14M12 5l7 7-7 7" stroke-linecap="round" stroke-linejoin="round" />
           </svg>
         </a>
-        <p class="stat-label mt-4">Dieter Rams • Mies van der Rohe • Edward Tufte • Jony Ive</p>
+        <p class="stat-label mt-4">Dieter Rams · Mies van der Rohe · Edward Tufte · Jony Ive</p>
       </div>
     </div>
   </div>

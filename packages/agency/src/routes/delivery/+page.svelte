@@ -13,9 +13,9 @@
     {
       id: '#DEL-ABUNDANCE',
       kind: 'Nurse intake experience',
-      title: 'Review the Concierge pilot and the decisions that still need an owner.',
+      title: 'Inspect the Concierge pilot and the open decisions waiting on an owner.',
       detail:
-        'A client-safe record of nurse-facing intake, public job discovery, recruiter gates, validation, and remaining decisions.',
+        'A client-safe log of nurse intake, public job discovery, recruiter gates, validation runs, and remaining decisions.',
       state: 'review',
       date: 'Pilot review',
       href: '/delivery/abundance'
@@ -25,7 +25,7 @@
 
 <SEO
   title="Delivery Records | CREATE SOMETHING .agency"
-  description="Public project updates showing what was delivered, what was tested, and what still needs a decision."
+  description="Client-safe project logs showing what shipped, what passed checks, what's blocked, and who holds the next decision."
   keywords="CREATE SOMETHING delivery records, workflow proof, client-safe delivery pages"
   canonical="https://createsomething.agency/delivery"
   ogImage="/og-image.png"
@@ -36,35 +36,35 @@
 <PerformanceCampaignOpening
   eyebrow="Delivery records"
   expression="editorial"
-  title="Published work lives here."
-  lede="Read what changed, what is blocked, and who decides next. Private client information is kept out of these public records."
+  title="Shipped work, loose ends and all."
+  lede="See what changed, what’s blocked, and who decides next. Private client records stay out of these public logs."
   density="compact"
   media={paperAttachedReceiptMedia}
   proof={[
     { label: 'Records', value: String(deliveryRecords.length).padStart(2, '0') },
-    { label: 'Boundary', value: 'Client-safe only' },
-    { label: 'Private data', value: 'Outside' }
+    { label: 'Scope', value: 'Client-safe only' },
+    { label: 'Private data', value: 'Kept out' }
   ]}
 >
   {#snippet actions()}
-    <Button href="#delivery-records">Choose a record</Button>
+    <Button href="#delivery-records">Open a record</Button>
   {/snippet}
 </PerformanceCampaignOpening>
 
 <PerformanceEvidenceIndex
   id="delivery-records"
   eyebrow="Published records"
-  title="Read a project update."
-  description="Each update shows the intended result, checks completed, limits, and decisions still needed."
+  title="Inspect a project log."
+  description="Every log lists the intended outcome, the checks that ran, the known limits, and the decisions still waiting on a human."
   items={deliveryRecords}
   ariaLabel="Published client-safe delivery records"
 />
 
 <PerformanceConversionHandoff
   expression="editorial"
-  eyebrow="No record yet"
-  title="A delivery record is published only when it is safe to read."
-  description="A new delivery record should appear only after its boundary, owner decisions, and validation evidence are safe and clear."
+  eyebrow="Publishing rule"
+  title="Records stay private until every boundary is cleared."
+  description="We publish a delivery log only after the workflow owner signs off on the scope, test results, and redacted client details."
   handoff={{
     owner: 'Workflow owner',
     authority: 'Human approval',

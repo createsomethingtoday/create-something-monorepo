@@ -42,7 +42,7 @@
       {#if edition.hero}
         <figure>
           <img src={edition.hero} alt="" />
-          <figcaption>Signal → Decision → Proof / CREATE SOMETHING field note</figcaption>
+          <figcaption>Evidence, methods, and clear limits · CREATE SOMETHING field note</figcaption>
         </figure>
       {/if}
     </div>
@@ -56,7 +56,7 @@
   <footer class="edition-footer">
     <div>
       <p>CREATE SOMETHING</p>
-      <span>Pages, packages, policies, and proof.</span>
+      <span>Methods, working tools, policies, and clear limits.</span>
     </div>
     <a href="/newsletters">Read every field note →</a>
   </footer>
@@ -64,12 +64,12 @@
 
 <NewsletterSignup
   turnstileSiteKey={data.turnstileSiteKey}
-  eyebrow="Operator edition"
-  headline="Get the next field note first."
-  description="A concise operator note, the practical links, and one clear next move—delivered when the work is ready."
-  actionLabel="Request the next edition"
+  eyebrow="Field notes"
+  headline="Get the next note first."
+  description="What held up under test, the links worth keeping, and one clear next step, sent only when an issue is ready."
+  actionLabel="Send me the next issue"
   submitLabel="Subscribe"
-  note="Double opt-in. Occasional field notes. Unsubscribe whenever it stops being useful."
+  note="Double opt-in. Sent only when an issue is ready. Unsubscribe anytime."
   source={`io-newsletter-${edition.slug}`}
 />
 

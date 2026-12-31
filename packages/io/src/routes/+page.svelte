@@ -32,66 +32,66 @@
   );
 
   const proofMetrics = $derived.by(() => [
-    { value: `${papers.length}`, label: 'published experiments + papers' },
+    { value: `${papers.length}`, label: 'published papers and experiments' },
     { value: `${categoryCount}`, label: 'research categories' },
-    { value: `${featuredExperiments.length}`, label: 'featured artifacts to inspect first' },
-    { value: '3', label: 'database / automation / judgment layers' }
+    { value: `${featuredExperiments.length}`, label: 'featured studies to inspect first' },
+    { value: '3', label: 'layers: database, automation, and judgment' }
   ]);
 
   const decisionIntroductions = [
-    'Inspect the workflow, method, and implementation receipts behind each claim.',
-    'Test timing, state, and failure behavior in the workbench.',
-    'Give the delivery handoff explicit controls, recovery, and an owner.'
+    'Check the method, costs, and failure notes behind each claim before borrowing the pattern.',
+    'When theory starts sounding too smooth, run it live and watch where it trips.',
+    'Once a pattern survives testing, give it clear limits, a recovery step, and a human owner.'
   ];
 
   const decisionStates: PerformanceDecisionItem[] = [
     {
       label: 'Read',
-      summary: 'Evidence selected',
-      title: 'Start from the artifact trail.',
+      summary: 'Check the logs',
+      title: 'Start with what happened.',
       detail:
-        'Start from operator friction, runtime behavior, and implementation receipts. Papers, experiments, and field notes stay tied to the workflow and make the claim, artifact, methodology, and next move inspectable.',
+        'Every paper and experiment starts with a concrete snag, not a feature pitch. We keep the starting prompt, measured costs, and strange failure modes right beside the conclusion.',
       tone: 'allow',
       evidence: [
-        'Paper or experiment names the source workflow and operating question',
-        'Claim is tied to methodology, implementation notes, or the research graph',
-        'Operator notes explain why the workflow exists and where it breaks'
+        'Names the exact workflow and the question we set out to test',
+        'Links every claim to its method, build notes, or the research graph',
+        'Calls out where the system stalled instead of editing out the friction'
       ],
       receipts: ['paper archive', 'methodology', 'research graph'],
       actions: [
-        { label: 'Read Papers', href: '/papers' },
-        { label: 'See Methodology', href: '/methodology' },
-        { label: 'Open Graph', href: '/graph' }
+        { label: 'Read papers', href: '/papers' },
+        { label: 'See methodology', href: '/methodology' },
+        { label: 'Open graph', href: '/graph' }
       ]
     },
     {
       label: 'Validate',
-      summary: 'Runtime proof needed',
-      title: 'Move the claim into a live surface.',
+      summary: 'Test it live',
+      title: 'Put the pattern on a live workbench.',
       detail:
-        'Compare cost, speed, and maintenance drag across AI-native stacks. When the claim still depends on timing, state, or failure behavior, move it into the workbench instead of adding another paragraph.',
+        'Benchmarks on slides behave on cue. Real runtimes rarely do. When an answer depends on timing, state, or failure behavior, we test it live in .space instead of writing another paragraph.',
       tone: 'review',
       evidence: [
-        'Pattern has a concrete execution question',
-        'Timing, state, and failure behavior are visible',
-        'Implementation tradeoffs are written for operators, not leaderboard chatter'
+        'Tests one concrete runtime question instead of vague impressions',
+        'Shows timing, state changes, and failure behavior in the open',
+        'Writes tradeoffs for working builders, not leaderboard drama'
       ],
-      receipts: ['runtime note', 'motion output', 'data trace'],
+      receipts: ['runtime note', 'live trace', 'sandbox log'],
       actions: [{ label: 'Open .space', href: 'https://createsomething.space' }]
     },
     {
       label: 'Scope',
-      summary: 'Delivery decision',
-      title: 'Carry proven evidence into delivery.',
+      summary: 'Carry it into delivery',
+      title: 'Hand tested patterns to a team with clear limits.',
       detail:
-        'Turn proven judgment into policy packs, release checks, contracts, and runbooks. When the risk is commercial, operational, or reputational, route the evidence to a scoped workflow with an explicit owner.',
+        'Findings that hold up in testing become runbooks, release checks, and bounded client builds. When live operations or budgets are at stake, the work moves to a scoped engagement with a named owner.',
       tone: 'neutral',
       evidence: [
-        'Database / Automation / Judgment remains the operating frame',
-        'Evidence points to controls, policy, and recovery',
-        'Delivery handoff has an owner and a clear first lane'
+        'Separates data, automation, and human judgment so responsibilities stay clear',
+        'Turns observed failure modes into explicit checks and recovery steps',
+        'Names a human owner and a bounded first milestone before anything runs'
       ],
-      receipts: ['handoff note', 'policy cue', 'mapping session'],
+      receipts: ['handoff note', 'runbook check', 'mapping session'],
       actions: [
         {
           label: 'Open The Practice',
@@ -104,7 +104,7 @@
 
 <SEO
   title="Research | CREATE SOMETHING .io"
-  description="CREATE SOMETHING .io publishes experiments, papers, and operator notes for teams building automation they can explain, defend, and extend."
+  description="Experiments, technical papers, and field notes from CREATE SOMETHING .io. We test our AI automation claims against real logs before trusting them in production."
   keywords="AI-native development research, MCP patterns, workflow evidence, automation operations, technical papers, governed execution research"
   ogImage="/og-image.png"
   propertyName="io"
@@ -113,8 +113,8 @@
 <div class="io-research-home">
   <section class="field-opening" aria-labelledby="research-title">
     <div class="field-opening-title">
-      <p class="research-eyebrow">CREATE SOMETHING .io / Research + field evidence</p>
-      <h1 id="research-title">Research for automation you can defend.</h1>
+      <p class="research-eyebrow">CREATE SOMETHING .io / Research and field notes</p>
+      <h1 id="research-title">We test our own claims first.</h1>
     </div>
     <figure class="field-opening-art">
       <img
@@ -130,8 +130,9 @@
       <figcaption>Concept illustration</figcaption>
     </figure>
     <p class="research-lede field-opening-lede">
-      Experiments, papers, and field notes. Inspect the method and evidence before carrying a
-      pattern into your next build.
+      Most AI demos hide the billing log and edit out the part where a human grabbed the wheel.
+      Here are our papers, tracked builds, and field notes, with the timestamps and broken runs left
+      in.
     </p>
     <div class="research-actions field-opening-actions">
       <a class="research-action research-action-primary" href="/papers"
@@ -145,11 +146,14 @@
     <div class="research-section-heading">
       <div>
         <p class="research-eyebrow">Research index</p>
-        <h2 id="featured-title">Featured artifacts</h2>
+        <h2 id="featured-title">Featured studies</h2>
       </div>
       <a href="/papers">All papers <span aria-hidden="true">→</span></a>
     </div>
-    <p>Experiments, field notes, and patterns to inspect first.</p>
+    <p>
+      Start with the builds, papers, and field notes we pull up first when someone asks, "Did that
+      actually work?"
+    </p>
     <div class="research-artifacts">
       {#each featuredExperiments as paper}
         <a
@@ -161,9 +165,9 @@
             {paper.excerpt_short ||
               paper.excerpt ||
               paper.description ||
-              'Open the research artifact and its supporting notes.'}
+              'Open this study to inspect the method, numbers, and raw notes.'}
           </p>
-          <span class="research-artifact-link">Read artifact <span aria-hidden="true">→</span></span
+          <span class="research-artifact-link">Read study <span aria-hidden="true">→</span></span
           >
         </a>
       {:else}
@@ -189,14 +193,14 @@
   <section class="research-method" aria-labelledby="method-title">
     <div class="research-section-heading">
       <div>
-        <p class="research-eyebrow">Research decision path</p>
-        <h2 id="method-title">A claim earns its route through evidence.</h2>
+        <p class="research-eyebrow">How an idea graduates</p>
+        <h2 id="method-title">A hunch doesn't ship until the logs agree.</h2>
       </div>
       <a href="/methodology">Read the methodology <span aria-hidden="true">→</span></a>
     </div>
     <p>
-      The research layer collects the operator question, the working method, and the artifact trail
-      before a pattern is allowed into delivery or policy.
+      Every pattern passes three checkpoints: log the build, test it live, and scope it for
+      delivery only after it holds up.
     </p>
     <div class="research-decisions">
       {#each decisionStates as decision, index}
@@ -226,13 +230,13 @@
     <summary>Where this research goes next</summary>
     <PropertyFunnel
       current="io"
-      heading="Move the evidence into its next operating surface."
-      description=".io does the reading so the rest of CREATE SOMETHING can move faster. Start with the methodology, inspect the papers and graph, use .space for runtime validation, .learn for guided practice, .ltd for the thesis, and .agency when a named workflow is ready to map."
+      heading="Carry a tested finding into practice."
+      description=".io runs the skeptical tests so the rest of CREATE SOMETHING doesn't have to guess. Inspect the papers and graph here, try live tools in .space, read operating standards on .ltd, and bring a workflow to .agency when you want a build partner."
       density="compact"
       handoff={{
-        owner: 'Research operator',
+        owner: 'Research editor',
         authority: 'Evidence before promotion',
-        proof: 'Paper + graph + method',
+        proof: 'Paper, graph, and method',
         state: 'ready'
       }}
     />

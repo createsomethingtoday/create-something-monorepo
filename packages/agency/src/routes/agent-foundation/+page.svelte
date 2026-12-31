@@ -13,6 +13,12 @@
     agentFoundationStages
   } from '$lib/data/agentFoundation';
 
+  const foundationHero = {
+    ...agentFoundationHero,
+    title: 'Give an agent one useful job, not the whole org chart.',
+    lede: 'Bring a rough idea, a weekly chore nobody claims, or a prototype that got weirdly confident and broke. We build and test one useful job in a client-owned repository. Before handoff, you make the next change with Codex. Production launch is scoped separately.'
+  };
+
   function trackFoundationBooking(location: 'opening' | 'handoff') {
     getAnalytics()?.conversion('agent_foundation_booking_clicked', {
       surface: 'agent-foundation',
@@ -23,8 +29,8 @@
 </script>
 
 <SEO
-  title="Agent Foundation | AI for One Business Task"
-  description="Get one AI task working, keep the code and instructions, and learn to make the next change. Launching it in your business is scoped separately."
+  title="Agent Foundation | One Useful AI Job, Client-Owned"
+  description="Turn a stalled prototype or recurring chore into one working, client-owned AI job. Keep the repository, tests, and instructions, and make the next change with Codex."
   keywords="agent foundation, Codex agent development, client-owned AI agent, AI agent infrastructure, MCP agent tools, agent handoff, agent production promotion"
   propertyName="agency"
 />
@@ -32,11 +38,11 @@
 <main class="agent-foundation-page property-performance">
   <PerformanceCampaignOpening
     eyebrow="Agent Foundation"
-    propertyRole="One useful task · your code · a clear handover"
+    propertyRole="One useful job · client-owned repo · working handoff"
     expression="editorial"
-    title={agentFoundationHero.title}
-    lede={agentFoundationHero.lede}
-    proof={agentFoundationHero.proof}
+    title={foundationHero.title}
+    lede={foundationHero.lede}
+    proof={foundationHero.proof}
     media={playbookHeroMedia.services}
     mediaMobilePlacement="background"
     density="compact"
@@ -60,10 +66,10 @@
     <header class="foundation-proof__heading">
       <div>
         <p>The handoff</p>
-        <h2 id="foundation-proof-title">What the first project includes.</h2>
+        <h2 id="foundation-proof-title">Inside the repository you keep.</h2>
       </div>
       <p>
-        We agree on the task, build it, and test the result with you. Your GitHub repository is the folder of code and instructions your team keeps.
+        We agree on one task, build it, and test it beside you. Everything lives in a client-owned GitHub repository, not a hosted demo that disappears when the contract ends.
       </p>
     </header>
 
@@ -71,7 +77,7 @@
       <article class="repository-record" aria-labelledby="repository-record-title">
         <header>
           <div>
-            <span>Technical handover example</span>
+            <span>Technical handoff example</span>
             <h3 id="repository-record-title">agent-foundation/</h3>
           </div>
           <small>Illustrative · not a client result</small>
@@ -79,11 +85,11 @@
         <dl class="job-example" aria-label="Illustrative agent job">
           <div>
             <dt>Illustrative job</dt>
-            <dd>Turn meeting notes into a reviewable action list.</dd>
+            <dd>Turn messy meeting notes into a reviewable action list.</dd>
           </div>
           <div>
             <dt>Input</dt>
-            <dd>Meeting notes</dd>
+            <dd>Raw meeting notes</dd>
           </div>
           <div>
             <dt>Draft result</dt>
@@ -91,7 +97,7 @@
           </div>
           <div>
             <dt>Approval</dt>
-            <dd>A person checks the draft before it is saved to another tool</dd>
+            <dd>A human checks the draft before anything writes to another tool</dd>
           </div>
         </dl>
         <ul>
@@ -106,7 +112,7 @@
 
       <aside class="continuation-record" aria-labelledby="continuation-record-title">
         <span>Handoff proof</span>
-        <h3 id="continuation-record-title">You make the next change.</h3>
+        <h3 id="continuation-record-title">You make the next change before we leave.</h3>
         <ol>
           {#each agentFoundationChecks as check, index}
             <li>
@@ -115,7 +121,7 @@
             </li>
           {/each}
         </ol>
-        <p>We use Codex, an AI coding tool, to help you make one agreed change. Future changes still need testing.</p>
+        <p>We use Codex, an AI coding tool, to walk your team through one agreed change. Every future change still needs testing.</p>
       </aside>
     </div>
   </section>
@@ -128,10 +134,10 @@
     <header class="foundation-boundary__heading">
       <div>
         <p>Ownership and production</p>
-        <h2 id="foundation-boundary-title">What you receive, and what a launch adds.</h2>
+        <h2 id="foundation-boundary-title">What you keep, and what going live adds.</h2>
       </div>
       <p>
-        You keep the code, data definitions, instructions, rules, tests, setup guide, known limits, and project history. The agreed test environment needs no hidden CREATE SOMETHING account or undocumented login.
+        You keep the code, data definitions, instructions, rules, tests, setup guide, known limits, and project history. The agreed test environment requires no hidden CREATE SOMETHING account or undocumented login.
       </p>
     </header>
 
@@ -150,17 +156,17 @@
     </div>
 
     <p class="foundation-boundary__note">
-      We quote Agent Foundation after reviewing the project and agreeing on the job. Launching it is a separate project called Production Promotion. That includes live access, deployment, monitoring, and testing with real users.
+      We quote Agent Foundation after reviewing your project and agreeing on the job. Going live is a separate project called Production Promotion. That phase covers live credentials, deployment, monitoring, and testing with real users.
     </p>
   </section>
 
   <aside class="route-handoff" aria-label="Build next steps">
     <div class="route-handoff__inner">
       <p class="route-handoff__current">Current path · Build · Agent Foundation</p>
-      <p class="route-handoff__context">Next, discuss one useful task. You keep the result; production launch is scoped separately and ongoing Control is optional.</p>
+      <p class="route-handoff__context">Next, bring one job worth automating. You keep the repository; Production Promotion is scoped separately, and ongoing Control is optional.</p>
       <div class="route-handoff__links">
-        <AgencyWayfindingSign kind="map" label="Still defining the task?" href="/map" detail="Explore Map before deciding what to build." />
-        <AgencyWayfindingSign kind="control" label="Need operations after launch?" href="/control" detail="Explore optional Control; it includes Map." />
+        <AgencyWayfindingSign kind="map" label="Still pinning down the task?" href="/map" detail="Work out the steps and approvals in Map first." />
+        <AgencyWayfindingSign kind="control" label="Need someone watching it after launch?" href="/control" detail="Optional Control covers managed live operations and includes Map." />
       </div>
     </div>
   </aside>
@@ -169,10 +175,10 @@
     <div class="foundation-fit__inner">
       <div class="foundation-fit__copy">
         <p>Foundation fit</p>
-        <h2 id="foundation-fit-title">Tell us the job you want the agent to do.</h2>
+        <h2 id="foundation-fit-title">Bring the job you're tired of doing by hand.</h2>
         <p>
-          On the call, we’ll agree on the first useful job. If there’s a fit, you leave with the
-          proposed scope and the basis for a quote.
+          We'll talk through one candidate task and check whether an agent fits. If it
+          does, you leave with a proposed scope and the basis for a quote.
         </p>
         <Button
           href={agencyCoreMessaging.agentFoundationBookingHref}
@@ -180,7 +186,7 @@
         >
           {agencyCoreMessaging.bookAgentFoundationLabel}
         </Button>
-        <small>If the role is still unclear, we may recommend mapping the job first.</small>
+        <small>If the task is still fuzzy, we'll say so and suggest mapping it first.</small>
       </div>
 
       <dl class="foundation-fit__brief" aria-label="What to bring to an Agent Foundation fit call">

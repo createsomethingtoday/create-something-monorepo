@@ -59,22 +59,22 @@
 </script>
 
 <svelte:head>
-	<title>Knowledge Graph | CREATE SOMETHING</title>
+	<title>Knowledge graph | CREATE SOMETHING .io</title>
 	<meta
 		name="description"
-		content="Interactive visualization of the CREATE SOMETHING documentation architecture."
+		content="Interactive map of how CREATE SOMETHING documents, packages, and infrastructure dependencies connect across the monorepo."
 	/>
 </svelte:head>
 
 <div class="page">
 	<header class="header">
-		<h1 class="title">Knowledge Graph</h1>
+		<h1 class="title">Knowledge graph</h1>
 		<p class="description">
 			{data.data.metadata.nodeCount} documents across {Object.keys(data.data.metadata.nodesByPackage).length}
-			packages, connected by {data.data.metadata.edgeCount} edges.
+			packages, held together by {data.data.metadata.edgeCount} links. Click any node to see what it pulls on.
 		</p>
 		<p class="build-info">
-			Last built: {new Date(data.data.metadata.builtAt).toLocaleString()}
+			Snapshot built {new Date(data.data.metadata.builtAt).toLocaleString()}
 		</p>
 	</header>
 

@@ -13,19 +13,19 @@
 		{
 			label: 'Clarity',
 			title: 'Visible',
-			detail: 'Offer, audience, trust signal, and next action resolve in the first viewport.',
+			detail: 'The first viewport states the offer, the audience, the evidence, and the next action.',
 			tone: 'signal'
 		},
 		{
 			label: 'Proof',
 			title: 'Attached',
-			detail: 'Every material claim points to an artifact, result, source, or operating boundary.',
+			detail: 'Every material claim links to an artifact, test result, source, or operating boundary.',
 			tone: 'growth'
 		},
 		{
 			label: 'Pressure',
-			title: 'Reviewed',
-			detail: 'Mobile, failure, permission, and recovery states are checked before release.',
+			title: 'Checked',
+			detail: 'Verify mobile layouts, failure paths, permissions, and recovery states before release.',
 			tone: 'pressure'
 		}
 		];
@@ -35,8 +35,8 @@
 			id: 'foundation',
 			label: 'Foundation',
 			summary: 'Universal + platform',
-			title: 'Make the governing boundary explicit.',
-			detail: 'Universal quality criteria and platform conviction establish what must remain true before any property-specific decision.',
+			title: 'Set the baseline before building.',
+			detail: 'Universal standards and platform conviction decide what stays true before a single component or vendor claim enters the repo.',
 			tone: 'allow',
 			evidence: ['Justification', 'Clarity', 'Honesty', 'Owned boundary', 'Tested exit']
 		},
@@ -44,8 +44,8 @@
 			id: 'interface',
 			label: 'Interface',
 			summary: 'Performance Lab UI',
-			title: 'Put claim, proof, and action in view.',
-			detail: 'The active UI standard removes decorative complexity and keeps readable hierarchy, proof artifacts, and pressured states close together.',
+			title: 'Put claim, proof, and action side by side.',
+			detail: 'Keep the hierarchy readable, place evidence beside the claim, and test failure states before anything ships.',
 			tone: 'review',
 			evidence: ['First-screen clarity', 'Proof artifacts', 'Readable hierarchy', 'Restrained visual system']
 		},
@@ -53,8 +53,8 @@
 			id: 'ecosystem',
 			label: 'Properties',
 			summary: 'Research to service',
-			title: 'Translate the canon without diluting it.',
-			detail: 'Research, practice, and service each receive a concrete version of the same standard.',
+			title: 'Same standard, different jobs.',
+			detail: 'Research, practice, and client delivery serve different readers. Each property gets a concrete bar instead of a watered-down slogan.',
 			tone: 'neutral',
 			receipts: ['.io research', '.space practice', '.agency delivery']
 		},
@@ -62,8 +62,8 @@
 			id: 'implementation',
 			label: 'Ship',
 			summary: 'Architecture + checklist',
-			title: 'Carry the standard into the implementation.',
-			detail: 'The CSS boundary and evaluation checklist turn the canon into a release decision another operator can inspect.',
+			title: 'Turn principles into a release check.',
+			detail: 'The CSS token boundary and final checklist turn taste into yes-or-no questions another engineer can verify.',
 			tone: 'neutral',
 			receipts: ['Canon tokens', 'Layout primitives', 'Pre-ship evaluation']
 		}
@@ -72,7 +72,7 @@
 
 <SEO
 	title="Operational Standards"
-	description="Canonical criteria for evaluating CREATE SOMETHING pages, workflows, and deliverables before they ship."
+	description="The yardstick CREATE SOMETHING uses before a page, workflow, or client build ships. Plain rules, attached proof, and zero guesswork."
 	propertyName="ltd"
 	breadcrumbs={[
 		{ name: 'Home', url: 'https://createsomething.ltd' },
@@ -80,14 +80,14 @@
 	]}
 />
 
-<TaskOpening scene="preserve-sequence" caption="Keep the rule and its evidence together.">
+<TaskOpening scene="preserve-sequence" caption="Keep the rule right beside the evidence that holds it up.">
 <div class="library-standard-opening">
 <PerformancePageSection
 	variant="hero"
 	titleLevel="h1"
 	eyebrow="The Canon"
 	title="Make standards visible."
-	description="Codified criteria for evaluating pages, workflows, experiments, and deliverables. The reader should see the rule, the proof, and the next action."
+	description="Unwritten standards stay personal preferences. Here are the concrete rules we use to check pages, workflows, experiments, and client builds before they ship."
 	ariaLabel="The Canon standards opening"
 />
 
@@ -98,8 +98,8 @@
 <PerformanceNarrativeStage
 	id="standards-operating-story"
 	eyebrow="Operational standards"
-	title="Set the rule. Pressure it. Ship it."
-	description="The standards now resolve through four indexed decisions instead of eight disconnected chapters, while every criterion and checklist remains available in context."
+	title="Write the rule. Test the edge. Ship it."
+	description="Four checkpoints that replace hunches with observable checks. Start with the baseline rules, inspect the interface, match the property bar, and run the pre-ship checklist."
 	scenes={standardsScenes}
 	ariaLabel="CREATE SOMETHING operational standards"
 >
@@ -108,8 +108,8 @@
 			{#if scene.id === 'foundation'}
 <PerformanceThesisConditions
 	eyebrow="Operational standard"
-	title="Standards must survive contact."
-	description="The system is ready only when the rule is visible, the proof is attached, and the pressured state has been reviewed."
+	title="Standards have to survive contact."
+	description="A release passes only when the rule is visible, proof sits beside the claim, and the team checks the failure path."
 	conditions={standardReadiness}
 	ariaLabel="Performance Lab interface standards"
 />
@@ -123,35 +123,35 @@
 			<div class="border-l-2 border-emphasis pl-6">
 				<h3 class="text-xl-canon font-semibold mb-3">1. Justification</h3>
 				<p class="opacity-70-canon leading-relaxed">
-					Every element must justify its existence. If it cannot, consider removing it. Decoration often obscures meaning. Complexity often signals unclear thinking.
+					Every element earns its seat. If it doesn't help someone understand, decide, or act, take it off the page. Ornament usually hides a fuzzy idea.
 				</p>
 			</div>
 
 			<div class="border-l-2 border-emphasis pl-6">
 				<h3 class="text-xl-canon font-semibold mb-3">2. Clarity</h3>
 				<p class="opacity-70-canon leading-relaxed">
-					Purpose must be immediately clear. Users should understand without explanation. Code should read like prose.
+					A reader shouldn't need our house glossary to tell what a page does. State the purpose on first glance, and write code that reads plainly on its own.
 				</p>
 			</div>
 
 			<div class="border-l-2 border-emphasis pl-6">
 				<h3 class="text-xl-canon font-semibold mb-3">3. Honesty</h3>
 				<p class="opacity-70-canon leading-relaxed">
-					Metrics must be accurate. Claims must be verifiable. Failures must be documented alongside successes.
+					Numbers match reality, claims point to verifiable evidence, and failures stay in the log right next to the wins.
 				</p>
 			</div>
 
 			<div class="border-l-2 border-emphasis pl-6">
 				<h3 class="text-xl-canon font-semibold mb-3">4. Longevity</h3>
 				<p class="opacity-70-canon leading-relaxed">
-					Build for years, not quarters. Solutions should age well. Avoid trends. Embrace timeless principles.
+					Build for years, not one hype cycle. Good tools and clear prose hold up long after this month's buzzwords expire.
 				</p>
 			</div>
 
 			<div class="border-l-2 border-emphasis pl-6">
 				<h3 class="text-xl-canon font-semibold mb-3">5. Unobtrusiveness</h3>
 				<p class="opacity-70-canon leading-relaxed">
-					Tools serve users, not egos. The best interface is invisible. The best code requires no comments.
+					Tools serve the person doing the work, never the builder's ego. The best interface gets out of the way, and the best code explains itself.
 				</p>
 			</div>
 		</div>
@@ -163,18 +163,18 @@
 	<div class="max-w-3xl mx-auto">
 		<h2 class="mb-8">Platform Conviction Standard</h2>
 		<p class="opacity-70-canon leading-relaxed mb-8">
-			A platform claim is canonical only when it names a deliberate current choice and proves that
-			the surrounding system remains owned. Apply
+			A platform claim meets Canon standards only when it names a deliberate current choice and
+			proves that the organization still owns the surrounding system. Apply
 			<a href="/canon/concepts/conviction-without-dependence">Conviction Without Dependence</a>
-			before publishing vendor-specific language.
+			before you publish vendor-specific language.
 		</p>
 
 		<div class="space-y-8">
 			<div class="border-l-2 border-emphasis pl-6">
 				<h3 class="text-xl-canon font-semibold mb-3">1. Current Default</h3>
 				<p class="opacity-70-canon leading-relaxed">
-					Name the model or agent environment in current use and the evidence that makes it the default.
-					Do not turn the supplier into the company category.
+					Name the model or agent environment in current use and cite the evidence that supports that
+					choice. Do not treat the supplier as the company category.
 				</p>
 			</div>
 
@@ -189,16 +189,16 @@
 			<div class="border-l-2 border-emphasis pl-6">
 				<h3 class="text-xl-canon font-semibold mb-3">3. Tested Exit</h3>
 				<p class="opacity-70-canon leading-relaxed">
-					Document model routing, fallback, and rollback. Portability is not proven until the same policy
-					and golden tasks can evaluate another hosted, open-weight, or custom model.
+					Document model routing, fallback, and rollback. Portability remains unproven until the same
+					policy and golden tasks evaluate another hosted, open-weight, or custom model.
 				</p>
 			</div>
 
 			<div class="border-l-2 border-emphasis pl-6">
 				<h3 class="text-xl-canon font-semibold mb-3">4. Relationship Accuracy</h3>
 				<p class="opacity-70-canon leading-relaxed">
-					Describe ordinary product use as product use. Partnership, certification, affiliation, resale,
-					or endorsement language requires documentary authorization.
+					Describe ordinary product use as product use. Do not claim partnership, certification,
+					affiliation, resale, or endorsement without documentary authorization.
 				</p>
 			</div>
 		</div>
@@ -206,19 +206,19 @@
 		<div class="mt-8 border border-canon p-6 space-y-3">
 			<label class="flex items-start gap-3 cursor-pointer">
 				<input type="checkbox" class="mt-1" disabled />
-				<span>The current platform is named without becoming the offer.</span>
+				<span>The page names the current platform without replacing the actual offer.</span>
 			</label>
 			<label class="flex items-start gap-3 cursor-pointer">
 				<input type="checkbox" class="mt-1" disabled />
-				<span>The owned system is concrete enough to inspect and move.</span>
+				<span>The owned system is concrete enough for an operator to inspect and move.</span>
 			</label>
 			<label class="flex items-start gap-3 cursor-pointer">
 				<input type="checkbox" class="mt-1" disabled />
-				<span>Routing, fallback, eval, and rollback evidence exists.</span>
+				<span>Routing, fallback, eval, and rollback evidence exists in the record.</span>
 			</label>
 			<label class="flex items-start gap-3 cursor-pointer">
 				<input type="checkbox" class="mt-1" disabled />
-				<span>No vendor relationship is implied beyond the available authority.</span>
+				<span>No vendor relationship is stated or implied beyond documented authority.</span>
 			</label>
 		</div>
 	</div>
@@ -230,44 +230,44 @@
 	<div class="max-w-3xl mx-auto">
 		<h2 class="mb-8">Performance Lab UI</h2>
 		<p class="opacity-70-canon leading-relaxed mb-8">
-			Use CREATE SOMETHING Performance Lab as the active design reference: light operational
-			surfaces, disciplined dark proof rooms, compact navigation, crisp borders, readable
-			hierarchy, visible proof, readiness states, and direct action.
+			CREATE SOMETHING Performance Lab is our active design reference: light operational surfaces,
+			focused dark proof rooms, compact navigation, crisp borders, readable hierarchy, visible
+			evidence, and direct next steps.
 		</p>
 
 		<div class="space-y-8">
 			<div class="border-l-2 border-emphasis pl-6">
 				<h3 class="text-xl-canon font-semibold mb-3">1. First-Screen Clarity</h3>
 				<p class="opacity-70-canon leading-relaxed">
-					The first viewport must answer what this is, who it is for, why it can be trusted, and what to do next. Do not require the reader to understand framework language before seeing the outcome.
+					The first viewport answers four questions: what this is, who it helps, what backs it up, and what to do next. Never make a reader decode internal vocabulary before seeing the work.
 				</p>
 			</div>
 
 			<div class="border-l-2 border-emphasis pl-6">
 				<h3 class="text-xl-canon font-semibold mb-3">2. Proof Artifacts</h3>
 				<p class="opacity-70-canon leading-relaxed">
-					Every major claim needs a nearby artifact: workflow state, approval note, command output, delivery page, screenshot, run log, rollback note, or named system boundary.
+					Place a concrete artifact beside every major claim: workflow state, approval record, command output, delivery page, screenshot, run log, rollback note, or named system boundary.
 				</p>
 			</div>
 
 			<div class="border-l-2 border-emphasis pl-6">
 				<h3 class="text-xl-canon font-semibold mb-3">3. Readable Hierarchy</h3>
 				<p class="opacity-70-canon leading-relaxed">
-					Use one primary claim, one supporting paragraph, visible CTAs, and compact proof. Small panels need smaller type. Headline scale belongs to true page leads.
+					Give each view one primary claim, one supporting paragraph, visible actions, and compact proof. Small panels take smaller type. Reserve headline scale for actual page leads.
 				</p>
 			</div>
 
 			<div class="border-l-2 border-emphasis pl-6">
 				<h3 class="text-xl-canon font-semibold mb-3">4. Restrained Visual System</h3>
 				<p class="opacity-70-canon leading-relaxed">
-					Prefer light, legible surfaces, clear contrast, stable spacing, and visible boundaries. Effects must support comprehension, not mood.
+					Favor legible surfaces, clear contrast, steady spacing, and clean borders. Visual effects must help the reader understand the page, not add mood lighting.
 				</p>
 			</div>
 
 			<div class="border-l-2 border-emphasis pl-6">
 				<h3 class="text-xl-canon font-semibold mb-3">5. No Decorative Complexity</h3>
 				<p class="opacity-70-canon leading-relaxed">
-					Remove abstract panels, empty visual weight, and hidden animation states when they delay comprehension. If an element does not name work, show proof, or move the user to a decision, cut it.
+					Cut abstract filler panels, empty visual weight, and hidden motion states that slow reading down. If an element does not name work, show evidence, or aid a decision, remove it.
 				</p>
 			</div>
 		</div>
@@ -275,7 +275,7 @@
 		<div class="mt-8 border border-canon p-6 space-y-3">
 			<label class="flex items-start gap-3 cursor-pointer">
 				<input type="checkbox" class="mt-1" disabled />
-				<span>The first viewport contains the offer, audience, trust signal, and next action.</span>
+				<span>The first viewport states the offer, audience, evidence, and next action.</span>
 			</label>
 			<label class="flex items-start gap-3 cursor-pointer">
 				<input type="checkbox" class="mt-1" disabled />
@@ -283,7 +283,7 @@
 			</label>
 			<label class="flex items-start gap-3 cursor-pointer">
 				<input type="checkbox" class="mt-1" disabled />
-				<span>Every major claim has proof or an operational example nearby.</span>
+				<span>Every major claim sits beside proof or an operational example.</span>
 			</label>
 			<label class="flex items-start gap-3 cursor-pointer">
 				<input type="checkbox" class="mt-1" disabled />
@@ -291,7 +291,7 @@
 			</label>
 			<label class="flex items-start gap-3 cursor-pointer">
 				<input type="checkbox" class="mt-1" disabled />
-				<span>Visual effects are restrained enough that the reader sees the work first.</span>
+				<span>Visual effects stay restrained so the reader sees the work first.</span>
 			</label>
 		</div>
 	</div>
@@ -314,19 +314,19 @@
 				<ul class="space-y-4 text-base-canon opacity-70-canon">
 					<li class="flex items-start gap-3">
 						<span class="opacity-40-canon mt-1">—</span>
-						<span>Every paper must answer: <strong>Is this useful?</strong> Not interesting, not novel—useful.</span>
+						<span>Every paper proves its utility. <strong>State what a builder can do with the finding</strong>, not why the topic sounded clever.</span>
 					</li>
 					<li class="flex items-start gap-3">
 						<span class="opacity-40-canon mt-1">—</span>
-						<span>Findings must be <strong>reproducible</strong>. Methodology transparent. Metrics honest.</span>
+						<span>Results stay <strong>reproducible</strong>. Include the steps, state the sample limits, and report the metrics that failed alongside the ones that worked.</span>
 					</li>
 					<li class="flex items-start gap-3">
 						<span class="opacity-40-canon mt-1">—</span>
-						<span>Writing serves the reader. <strong>Clarity over cleverness.</strong> Simple language over jargon.</span>
+						<span>Write for the reader's time. <strong>Define technical terms before using them</strong>, and skip academic filler.</span>
 					</li>
 					<li class="flex items-start gap-3">
 						<span class="opacity-40-canon mt-1">—</span>
-						<span>If a principle from .ltd applies, cite it. <strong>Connect theory to the lineage.</strong></span>
+						<span>Cite the governing .ltd rule when it shaped the test. <strong>Keep the chain from principle to evidence intact.</strong></span>
 					</li>
 				</ul>
 			</div>
@@ -341,19 +341,19 @@
 				<ul class="space-y-4 text-base-canon opacity-70-canon">
 					<li class="flex items-start gap-3">
 						<span class="opacity-40-canon mt-1">—</span>
-						<span>Every experiment must <strong>teach a principle</strong>, not just a technique.</span>
+						<span>Each workbench experiment demonstrates <strong>one transferable habit</strong>, not an isolated syntax stunt.</span>
 					</li>
 					<li class="flex items-start gap-3">
 						<span class="opacity-40-canon mt-1">—</span>
-						<span>Interfaces are minimal. <strong>Zero decoration.</strong> Only essential feedback.</span>
+						<span>Keep the interface out of the way. <strong>Show expected output and recovery steps</strong> instead of visual flourish.</span>
 					</li>
 					<li class="flex items-start gap-3">
 						<span class="opacity-40-canon mt-1">—</span>
-						<span>Success is completion, not clicks. <strong>Measure learning, not engagement.</strong></span>
+						<span>Judge the build by whether a reader finishes and grasps why it worked. <strong>Skip vanity engagement stats.</strong></span>
 					</li>
 					<li class="flex items-start gap-3">
 						<span class="opacity-40-canon mt-1">—</span>
-						<span>Link to .io for depth, to .ltd for philosophy. <strong>Practice without context is shallow.</strong></span>
+						<span>Point back to .io for the underlying study and .ltd for the rule. <strong>Every tool needs a manual.</strong></span>
 					</li>
 				</ul>
 			</div>
@@ -368,19 +368,19 @@
 				<ul class="space-y-4 text-base-canon opacity-70-canon">
 					<li class="flex items-start gap-3">
 						<span class="opacity-40-canon mt-1">—</span>
-						<span>Delivered work must meet canonical standards. <strong>No shortcuts, no compromises.</strong></span>
+						<span>Client systems meet the same bar we hold ourselves to. <strong>No shortcuts at handoff.</strong></span>
 					</li>
 					<li class="flex items-start gap-3">
 						<span class="opacity-40-canon mt-1">—</span>
-						<span>Solutions solve problems. <strong>Not features for features' sake.</strong></span>
+						<span>Build for the real workflow bottleneck. <strong>Refuse scope padding disguised as polish.</strong></span>
 					</li>
 					<li class="flex items-start gap-3">
 						<span class="opacity-40-canon mt-1">—</span>
-						<span>Documentation is complete. Code is readable. <strong>Future maintainers are users too.</strong></span>
+						<span>Hand over readable code, working checks, and plain recovery docs. <strong>Leave a codebase the next team can run on day one.</strong></span>
 					</li>
 					<li class="flex items-start gap-3">
 						<span class="opacity-40-canon mt-1">—</span>
-						<span>Case studies cite which .ltd principles were applied. <strong>Proof, not just claims.</strong></span>
+						<span>Every case study names the .ltd standards applied and the boundaries tested. <strong>Publish the test limits beside the result.</strong></span>
 					</li>
 				</ul>
 			</div>
@@ -396,11 +396,11 @@
 
 		<div class="space-y-6 text-lg-canon opacity-80-canon leading-relaxed">
 			<p>
-				<strong>Tailwind for structure, Canon for aesthetics.</strong> This separation resolves the hermeneutic tension between utility frameworks and design tokens.
+				<strong>Tailwind for layout, Canon for look and feel.</strong> Utility classes handle structure well, while our tokens own color, type, spacing, and borders.
 			</p>
 
 			<p>
-				The canon defines design tokens as CSS custom properties in <code class="text-sm-canon bg-surface px-2 py-1">app.css</code>. These are the ontological ground—what things <em>are</em> in this system. Tailwind introduces a parallel ontology that competes with the canon.
+				Canon defines those visual choices as CSS custom properties in <code class="text-sm-canon bg-surface px-2 py-1">app.css</code>. Letting Tailwind's styling utilities run alongside them creates two sources of truth that immediately start arguing in the stylesheet.
 			</p>
 		</div>
 
@@ -547,7 +547,7 @@
 			<div class="border-l-2 border-emphasis pl-6">
 				<h3 class="text-xl-canon font-semibold mb-3">Layout Utilities (Keep)</h3>
 				<p class="opacity-70-canon leading-relaxed mb-3">
-					Tailwind's layout utilities don't conflict with the canon because CSS Flexbox and Grid are universal primitives, not design decisions.
+					Tailwind's layout utilities stay because Flexbox and Grid are structural primitives, not brand decisions.
 				</p>
 				<code class="text-sm-canon opacity-60-canon font-mono">flex, grid, items-center, justify-between, relative, absolute, w-full, gap-*</code>
 			</div>
@@ -555,7 +555,7 @@
 			<div class="border-l-2 border-emphasis pl-6">
 				<h3 class="text-xl-canon font-semibold mb-3">Design Utilities (Migrate)</h3>
 				<p class="opacity-70-canon leading-relaxed mb-3">
-					Design utilities compete with canonical tokens. Use CSS custom properties instead to maintain hermeneutic coherence.
+					Color, type, border, and shadow utilities conflict with Canon tokens. Use the CSS custom properties instead so every surface stays consistent.
 				</p>
 				<code class="text-sm-canon opacity-60-canon font-mono">rounded-*, bg-*, text-*, border-*, shadow-* → var(--*)</code>
 			</div>
@@ -564,7 +564,7 @@
 		<div class="mt-8 p-6 border border-canon bg-surface-subtle">
 			<p class="text-sm-canon font-mono opacity-60-canon mb-4">The Principle:</p>
 			<p class="text-lg-canon italic opacity-80-canon">
-				"Tailwind provides syntax for structure. The canon provides semantics for aesthetics. When they compete, the canon wins."
+				"Tailwind handles the scaffolding. Canon handles the finish. When they collide, Canon wins."
 			</p>
 		</div>
 	</div>
@@ -576,37 +576,37 @@
 		<h2 class="mb-8">Evaluation Checklist</h2>
 
 		<div class="space-y-6 text-base-canon opacity-70-canon">
-			<p>Before shipping any work, ask:</p>
+			<p>Before you ship any work, check every line:</p>
 
 			<div class="border border-canon p-6 space-y-3">
 				<label class="flex items-start gap-3 cursor-pointer">
 					<input type="checkbox" class="mt-1" disabled />
-					<span>Can I remove anything without losing function?</span>
+					<span>Does every element perform a necessary function?</span>
 				</label>
 				<label class="flex items-start gap-3 cursor-pointer">
 					<input type="checkbox" class="mt-1" disabled />
-					<span>Will this be clear to someone unfamiliar with the project?</span>
+					<span>Will someone outside the project understand this on first read?</span>
 				</label>
 				<label class="flex items-start gap-3 cursor-pointer">
 					<input type="checkbox" class="mt-1" disabled />
-					<span>Are the metrics honest and verifiable?</span>
+					<span>Is every metric and claim accurate and verifiable?</span>
 				</label>
 				<label class="flex items-start gap-3 cursor-pointer">
 					<input type="checkbox" class="mt-1" disabled />
-					<span>Will this work still be useful in 5 years?</span>
+					<span>Will this work still hold up in five years?</span>
 				</label>
 				<label class="flex items-start gap-3 cursor-pointer">
 					<input type="checkbox" class="mt-1" disabled />
-					<span>Does it align with at least one principle from the canon?</span>
+					<span>Does the change align with at least one Canon principle?</span>
 				</label>
 				<label class="flex items-start gap-3 cursor-pointer">
 					<input type="checkbox" class="mt-1" disabled />
-					<span>Do design values use canonical tokens, not Tailwind utilities?</span>
+					<span>Do visual values use Canon tokens instead of Tailwind design utilities?</span>
 				</label>
 			</div>
 
 			<p class="text-sm-canon opacity-60-canon italic pt-4">
-				If any answer is "no," consider what needs to change before shipping.
+				If any answer is "no," fix the gap before you ship.
 			</p>
 		</div>
 	</div>

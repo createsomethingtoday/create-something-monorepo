@@ -12,17 +12,94 @@
   import AgencyWayfindingGroup from '$lib/components/AgencyWayfindingGroup.svelte';
   import AgencyWayfindingSign from '$lib/components/AgencyWayfindingSign.svelte';
   import {
-    workflowCompilerIntegrationClose,
     workflowCompilerIntegrationHandoff,
-    workflowCompilerIntegrationHero,
-    workflowCompilerIntegrationScenes,
-    workflowCompilerIntegrationScope
+    workflowCompilerIntegrationHero
   } from '$lib/data/workflowCompilerIntegration';
+
+  const hero = {
+    ...workflowCompilerIntegrationHero,
+    title: 'Turn workflow guardrails from prompt wishes into code.',
+    lede: 'For teams with a developer: we install the open-source Workflow Compiler in one repository and wire one governed AI workflow. You keep the MCP integration, compiled rules, CI gate, and client-owned codebase.'
+  };
+
+  const scenes: PerformanceNarrativeScene[] = [
+    {
+      id: 'install',
+      label: 'Install',
+      summary: 'One repo, one real workflow',
+      title: 'Put the workflow definition in Git.',
+      detail:
+        'We install Workflow Compiler in one repository, model one consequential workflow, and wire only the MCP integration or agent tools it needs. Your team owns the files from day one.',
+      tone: 'neutral',
+      receipts: ['versioned workflow definition', 'tool boundary', 'ownership record']
+    },
+    {
+      id: 'compile',
+      label: 'Compile',
+      summary: 'Policy becomes an executable check',
+      title: 'Compile the plan into rules and tests.',
+      detail:
+        'The compiler emits policy artifacts, approval contracts, golden test cases, and receipt schemas. Code checks what runs, waits, or stops instead of hoping the prompt holds.',
+      tone: 'review',
+      receipts: ['policies', 'approval contracts', 'golden cases', 'receipts']
+    },
+    {
+      id: 'gate',
+      label: 'Handoff',
+      summary: 'One CI gate, zero hosted lock-in',
+      title: 'Make the workflow pass CI before shipping.',
+      detail:
+        'We add a CI gate to your pipeline and verify the generated bundle. Your team keeps the client-owned code, rules, tests, receipts, and approval authority.',
+      tone: 'allow',
+      evidence: ['deterministic bundle', 'CI result', 'client-owned handoff']
+    }
+  ];
+
+  const scopeGroups = [
+    {
+      label: 'Included',
+      title: 'One production-shaped vertical slice',
+      items: [
+        'Install Workflow Compiler in one repository',
+        'Model one consequential workflow in versioned code',
+        'Connect the required MCP or agent tools',
+        'Generate policies, approval contracts, golden cases, and receipts',
+        'Add one CI gate and a client-owned handoff'
+      ]
+    },
+    {
+      label: 'Ready when',
+      title: 'The workflow has a real owner',
+      items: [
+        'A developer can grant access to the target repository',
+        'A workflow owner can name the consequential decision',
+        'Required tool credentials and approval authority are available',
+        'Your team can review the golden cases and stop conditions'
+      ]
+    },
+    {
+      label: 'Separate scope',
+      title: 'What stays outside this Build',
+      items: [
+        'No hosted service to manage',
+        'No live workflow execution',
+        'No ongoing managed operation',
+        'No extra workflows or second repositories',
+        'No new billing, identity, or vendor-account ownership'
+      ]
+    }
+  ] as const;
+
+  const closeCopy = {
+    title: 'Start with one repository and one workflow worth governing.',
+    description:
+      'This is a paid, fixed-scope Build quoted after fit review. If the task is still unclear, start with Map. Hosting is not included; ongoing managed operation is a separate Control service.'
+  } as const;
 </script>
 
 <SEO
   title="Workflow Compiler Integration | CREATE SOMETHING"
-  description="Turn one workflow plan into code, permission rules, and automated checks in your repository. For teams that already have a developer."
+  description="Turn one workflow plan into compiled rules, approval contracts, golden tests, and a CI gate inside your repository. Built for teams that already have a developer."
   keywords="workflow compiler integration, governed AI workflow, MCP integration, agent CI gate, workflow policy artifacts"
   propertyName="agency"
 />
@@ -31,12 +108,12 @@
   <PerformanceCampaignOpening
     eyebrow="Control Compiler Integration"
     expression="editorial"
-    title={workflowCompilerIntegrationHero.title}
-    lede={workflowCompilerIntegrationHero.lede}
+    title={hero.title}
+    lede={hero.lede}
     density="compact"
     media={playbookHeroMedia.services}
     mediaMobilePlacement="background"
-    proof={workflowCompilerIntegrationHero.proof}
+    proof={hero.proof}
   >
     {#snippet actions()}
       <Button href={agencyCoreMessaging.workflowCompilerIntegrationBookingHref}>
@@ -54,9 +131,9 @@
   <PerformanceNarrativeStage
     id="workflow-compiler-integration-story"
     eyebrow="What ships"
-    title="A workflow your developers can test and extend."
-    description="We add one workflow definition and automated checks to your existing project. Your team keeps control of hosting and permissions."
-    scenes={workflowCompilerIntegrationScenes}
+    title="A governed AI workflow your engineers can test."
+    description="Most agent guardrails live in a long system prompt and a forgotten Slack pin. We put one workflow definition, compiled rules, and a CI gate in your repository."
+    {scenes}
     ariaLabel="Workflow Compiler Integration delivery sequence"
   >
     {#snippet artifact(scene: PerformanceNarrativeScene)}
@@ -71,17 +148,17 @@
   <section class="scope" aria-labelledby="compiler-scope-title">
     <div class="scope__heading">
       <p>Fixed-scope Build</p>
-      <h2 id="compiler-scope-title">A narrow integration boundary, written down.</h2>
+      <h2 id="compiler-scope-title">One narrow slice, written down in code.</h2>
       <div class="scope__links">
         <AgencyWayfindingGroup label="Choose a related service path">
-          <AgencyWayfindingSign kind="build" label="See the Build path" detail="This integration is a separately scoped project." href="/services" />
-          <AgencyWayfindingSign kind="map" label="Still defining the task?" detail="Use Map to name the workflow and approval points." href="/map" />
+          <AgencyWayfindingSign kind="build" label="See the Build path" detail="This integration is a separately scoped Build project." href="/services" />
+          <AgencyWayfindingSign kind="map" label="Still sorting out the steps?" detail="Start in Map to name the workflow and approval points." href="/map" />
         </AgencyWayfindingGroup>
       </div>
     </div>
 
     <div class="scope__grid">
-      {#each workflowCompilerIntegrationScope as group}
+      {#each scopeGroups as group}
         <article>
           <p>{group.label}</p>
           <h3>{group.title}</h3>
@@ -98,8 +175,8 @@
   <PerformanceConversionHandoff
     expression="editorial"
     eyebrow="The commercial boundary"
-    title={workflowCompilerIntegrationClose.title}
-    description={workflowCompilerIntegrationClose.description}
+    title={closeCopy.title}
+    description={closeCopy.description}
     handoff={workflowCompilerIntegrationHandoff}
   >
     {#snippet actions()}

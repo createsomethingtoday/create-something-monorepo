@@ -24,21 +24,21 @@
       icon: 'folder',
       title: 'Map',
       detail:
-        'List the steps, tools, and people involved. Agree on what AI may do and how you will check the result.'
+        'List the steps, tools, and owners before anyone opens a prompt. Agree on what AI may touch and how you check the result.'
     },
     {
       eyebrow: '02 Build',
       icon: 'settings',
       title: 'Build',
       detail:
-        'Build and test one agreed task. Keep its code, work history, and instructions together.'
+        'Build and test one agreed task against real edge cases. Keep its code, work history, and instructions in one place.'
     },
     {
       eyebrow: '03 Control',
       icon: 'check',
       title: 'Control',
       detail:
-        'Decide which tasks can run automatically, which need approval, and which must stop.'
+        'Set which tasks run on their own, which wait for a human sign-off, and which stop cold.'
     }
   ];
 
@@ -48,21 +48,21 @@
       icon: 'info',
       title: 'OpenAI Codex',
       detail:
-        'The AI coding tool we use to build the project and help your team make the next change.'
+        'The coding workbench we use to build the project and help your team make the next change yourselves.'
     },
     {
       eyebrow: 'Owned system',
       icon: 'check',
       title: 'Code, rules, and work history',
       detail:
-        'Your team keeps the business context, permissions, tests, work history, and recovery instructions.'
+        'Your team keeps the business rules, permissions, tests, work history, and recovery notes. Nothing essential lives only on our laptop.'
     },
     {
       eyebrow: 'Exit path',
       icon: 'refresh',
       title: 'Test a different AI model',
       detail:
-        'The same tool definitions and test tasks can help compare Claude, open-weight models, and custom models.'
+        'The same tool contracts and checks let you test Claude, open-weight models, or custom models on actual work, not demo leaderboards.'
     }
   ];
 
@@ -75,12 +75,12 @@
     {
       question: 'Why does vendor ownership matter?',
       answer:
-        'Changing a vendor should not erase your operating knowledge. Your team keeps the workflow plan, rules, instructions, and records needed to evaluate a replacement.'
+        'Switching vendors should not erase how your operation works. Your team keeps the workflow plan, rules, instructions, and records needed to test a replacement.'
     },
     {
       question: 'Who decides what the agent can do?',
       answer:
-        'Your team sets the rules. The system checks whether each action is allowed, needs approval, or must stop before it affects live work.'
+        'Your team sets the rules. Before anything touches live work, the system checks whether the action is allowed, needs approval, or must stop.'
     }
   ];
 
@@ -90,7 +90,7 @@
       icon: 'folder',
       title: 'Substrate',
       detail:
-        'Our database system stores the records, tasks, approvals, and work history. APIs and MCP let approved software access it.',
+        'Our database system stores the records, tasks, approvals, and work history. APIs and MCP let approved software read or update it.',
       href: '/products'
     },
     {
@@ -98,7 +98,7 @@
       icon: 'settings',
       title: 'Cloudflare',
       detail:
-        'Cloudflare provides hosting and storage. We document who owns the account, who pays for it, and how to undo a release.',
+        'Cloudflare handles hosting and storage. We document who owns the account, who pays the bill, and how to roll back a bad release.',
       href: '/cloudflare'
     },
     {
@@ -106,7 +106,7 @@
       icon: 'info',
       title: 'OpenAI',
       detail:
-        'OpenAI provides the AI models and coding tools. Your rules determine which tools an agent can use and when it needs approval.'
+        'OpenAI supplies the models and coding tools. Your rules decide which tools an agent can reach and when it has to wait for approval.'
     }
   ];
 
@@ -115,9 +115,9 @@
       id: 'path',
       label: 'Path',
       summary: 'Map → pilot → control',
-      title: 'Know what happens at each stage.',
+      title: 'One stage at a time, in plain sight.',
       detail:
-        'Diagnose the problem, agree on the change, then build and test it. Ongoing support preserves context and helps your team use the result.',
+        'We diagnose the bottleneck, agree on the fix, and test it before anything touches live work. Ongoing support keeps context intact as your team takes over.',
       tone: 'allow',
       receipts: ['workflow map', 'controlled pilot', 'operating control']
     },
@@ -125,9 +125,9 @@
       id: 'boundary',
       label: 'Boundary',
       summary: 'Show what must stop',
-      title: 'Your team decides which actions are allowed.',
+      title: 'Your team sets the stop line.',
       detail:
-        'The plan shows the information AI uses, the work it can prepare, who approves it, and the record kept afterward.',
+        'The plan spells out what AI can read, what it can draft, who approves the action, and what gets logged.',
       tone: 'block',
       evidence: ['allowed routing', 'named authority', 'stop conditions', 'audit trail']
     },
@@ -135,9 +135,9 @@
       id: 'ownership',
       label: 'Ownership',
       summary: 'Keep the durable assets',
-      title: 'Keep the instructions and work history.',
+      title: 'Keep the wiring, the rules, and the exit door.',
       detail:
-        'Your team keeps its account details, access rules, approvals, instructions, and work history. We document deliverables and reusable tools under the agreement. The handover explains how to remove access.',
+        'Your team keeps its account details, access rules, approvals, instructions, and work history. We document deliverables and reusable tools under the agreement. The handover explains how to revoke our access.',
       tone: 'review',
       receipts: ['workflow map', 'tool contract', 'policy rules', 'runbook', 'operator brief']
     },
@@ -145,7 +145,7 @@
       id: 'portability',
       label: 'Portability',
       summary: 'Change models after testing.',
-      title: 'Built with OpenAI. Prepared for change.',
+      title: 'Built with OpenAI. Ready to move if you need to.',
       detail:
         'We build primarily with OpenAI Codex. Your project keeps its data, code, tool definitions, instructions, tests, and recovery guide. A different model must pass the relevant checks before you switch. CREATE SOMETHING maintains the system layer; Cloudflare provides infrastructure and OpenAI provides intelligence.',
       tone: 'neutral',
@@ -161,21 +161,21 @@
       label: 'Workflow',
       icon: 'folder',
       title: 'First workflow map',
-      detail: 'Objects, source systems, owners, handoffs, and failure points.',
+      detail: 'The real steps, source tools, owners, handoffs, and the places work drops unnoticed.',
       state: 'ready'
     },
     {
       label: 'Boundary',
       icon: 'user',
-      title: 'Vendor and ownership boundary',
-      detail: 'What your team owns, what we deliver, and what vendors provide.',
+      title: 'Vendor and ownership split',
+      detail: 'What stays in your accounts, what we deliver under contract, and what outside vendors run.',
       state: 'controlled'
     },
     {
       label: 'Control',
       icon: 'check',
-      title: 'Decision states',
-      detail: 'Auto-allow, approval-needed, and blocked states with reasons.',
+      title: 'Clear decision states',
+      detail: 'What runs automatically, what pauses for a human, and what stops with a reason attached.',
       state: 'review'
     }
   ];
@@ -190,8 +190,8 @@
 </script>
 
 <SEO
-  title="What You Keep | CREATE SOMETHING .agency"
-  description="AI-native technical support with clear ownership. See what your team keeps, what we maintain, and what outside vendors provide."
+  title="What You Keep | Owned Systems, Replaceable Vendors"
+  description="Vendors should be replaceable parts, not landlords. See what your team owns, what we maintain, and how to swap models without starting over."
   keywords="delegated work control, workflow control layer, Substrate database, transparent AI stack, MCP stack, vendor boundaries, Cloudflare, OpenAI"
   ogImage="/og-image.png"
   propertyName="agency"
@@ -202,9 +202,9 @@
 <PerformanceCampaignOpening
   background={openingScene}
   expression="editorial"
-  eyebrow="What You Keep"
-  title="Your system should stay yours."
-  lede="Your accounts, data, and decisions stay with your team. We document the work so you can use it, change it, and evaluate other tools. Deliverable ownership follows your agreement."
+  eyebrow="What you keep"
+  title="Vendors are replaceable parts. Your system stays yours."
+  lede="Your accounts, data, and decisions stay with your team. We document the code, rules, and tests so one model release never traps your operations. Deliverable ownership follows your agreement."
   density="compact"
   artifactMobilePlacement="flow"
   proof={[
@@ -228,9 +228,9 @@
 
 <PerformanceNarrativeStage
   id="stack-ownership-story"
-  eyebrow="One ownership story"
-  title="Know what your team keeps and what we maintain."
-  description="See what we deliver, what your team controls, and which services come from outside vendors."
+  eyebrow="Who holds what"
+  title="Know what is yours, what is ours, and what is rented."
+  description="Ownership lines blur when vendors share one workspace. This view separates your assets, our deliverables, and outside providers."
   scenes={stackScenes}
   ariaLabel="Stack ownership story"
 >
@@ -242,8 +242,8 @@
         starterId="insurance-claims-intake"
         storyId="stack-insurance-claims-intake-story"
         eyebrow="Who owns what canvas"
-        title="Your team decides which actions are allowed."
-        description="This example shows how a claim moves through review. AI can prepare the work; the responsible person approves consequential actions."
+        title="One claim, explicit sign-off."
+        description="Follow one claim through review. AI can gather and draft the work; the responsible person decides whether anything consequential moves."
         compact
       />
     {:else if scene.id === 'ownership'}
@@ -251,7 +251,7 @@
     {:else}
       <div class="stack-proof-pair">
         <section aria-labelledby="platform-conviction-title">
-          <h4 id="platform-conviction-title">Development tool and portable exit</h4>
+          <h4 id="platform-conviction-title">Build tool and exit path</h4>
           <PerformanceCardGrid
             items={platformConviction}
             columns={3}
@@ -259,7 +259,7 @@
           />
         </section>
         <section aria-labelledby="stack-roles-title">
-          <h4 id="stack-roles-title">What each part does</h4>
+          <h4 id="stack-roles-title">What each piece actually does</h4>
           <PerformanceCardGrid
             items={stackRoles}
             columns={3}
@@ -275,9 +275,9 @@
 
 <PerformanceConversionHandoff
   expression="editorial"
-  eyebrow="Start with the workflow"
-  title="Bring the workflow, the accounts, and the decision owner."
-  description="We’ll diagnose the problem and agree on scope, ownership, and approvals before implementation. Support helps your team use the delivered changes."
+  eyebrow="Start with the real task"
+  title="Bring the workflow, the accounts, and the person who signs off."
+  description="We inspect what fails and agree on scope, ownership, and approvals before we write code. Then we help your team run it."
   steps={ctaItems}
   handoff={{
     owner: 'Workflow owner',

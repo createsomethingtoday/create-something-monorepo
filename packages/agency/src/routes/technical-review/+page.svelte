@@ -8,16 +8,16 @@
   const bookingHref = '/book?source=technical-review&intent=technical-review&lane=workflow_infrastructure';
 </script>
 
-<SEO title="Technical Review Before Your Customer Pilot | CREATE SOMETHING" description="Already built a product with AI? Get an experienced technical review of one customer workflow, a prioritized findings report, and a clear next step. Scope and price agreed before work starts." propertyName="agency" />
+<SEO title="Technical Review Before Your Customer Pilot | CREATE SOMETHING" description="Shipped fast with AI and heading into a pilot? Get a technical review of one customer workflow, a prioritized findings report, and clear next steps." propertyName="agency" />
 
 <div class="technical-review property-performance">
   <AgencyHeroFrame scene={agencyInvitationScene}>
 <section class="review-section opening" aria-labelledby="review-title">
     <div class="opening-copy">
-      <p class="eyebrow">Technical review of an existing project</p>
-      <h1 id="review-title">Know what to fix before your first customer pilot.</h1>
-      <p class="lede">Your product works in a demo. You need to know what could fail when a customer uses it. We review the code and one agreed customer workflow, then help you decide what needs attention now.</p>
-      <ul class="scope-strip" aria-label="Review deliverables"><li>One agreed workflow</li><li>Written findings</li><li>Walkthrough</li></ul>
+      <p class="eyebrow">Technical review · existing project</p>
+      <h1 id="review-title">Find what's fragile before your first customer pilot.</h1>
+      <p class="lede">Your product behaves when you drive the demo. A customer clicks the untested button in thirty seconds. We inspect your code and one agreed workflow, then deliver a prioritized findings report on what needs fixing now.</p>
+      <ul class="scope-strip" aria-label="Review deliverables"><li>One agreed workflow</li><li>Prioritized findings report</li><li>Live walkthrough</li></ul>
       <Button href={bookingHref}>Discuss your existing project</Button>
       <p>Review scope, price, and timing are agreed before paid work starts.</p>
     </div>
@@ -26,24 +26,24 @@
 
   <section class="review-section fit-layout" aria-labelledby="fit-title">
     <div>
-    <h2 id="fit-title">You do not need to start over.</h2>
-    <p>Bring the project you built with AI, the feature you are stuck on, or the request a customer just made. We start with your existing tools and code. If a change is needed, we explain why.</p>
-    <p>You can keep developing the product while we review the agreed part of it.</p>
+    <h2 id="fit-title">You don't have to scrap the build and start over.</h2>
+    <p>Bring the app you built with AI, the feature you can't reliably explain, or the technical requirement a customer just sent over. We start from your existing code and tools. If a piece needs replacing, we'll show the evidence before suggesting it.</p>
+    <p>Your team keeps shipping while we inspect the agreed slice.</p>
     </div>
-    <ul class="fit-rows" aria-label="When to ask for a review"><li><span>01</span><div><h3>Preparing for a pilot</h3><p>Check the workflow your first customer will use.</p></div></li><li><span>02</span><div><h3>A feature keeps breaking</h3><p>Bring the behavior you cannot confidently explain.</p></div></li><li><span>03</span><div><h3>A customer has a technical requirement</h3><p>Understand what you can commit to before you agree.</p></div></li></ul>
+    <ul class="fit-rows" aria-label="When to ask for a review"><li><span>01</span><div><h3>Heading into a pilot</h3><p>Check the exact journey your first customer is about to click through.</p></div></li><li><span>02</span><div><h3>A feature won't stay fixed</h3><p>Bring the feature that behaves on your laptop and unravels everywhere else.</p></div></li><li><span>03</span><div><h3>A customer has technical questions</h3><p>Know what your build supports before you promise it in writing.</p></div></li></ul>
   </section>
 
   <section class="review-section" aria-labelledby="process-title">
-    <h2 id="process-title">One workflow. A clear set of priorities.</h2>
+    <h2 id="process-title">Lift one panel. Leave the rest intact.</h2>
     <InspectionScrollStory />
-    <p>You keep the report and any tests or instructions created for your project. Fixes, additional reviews, and launch work require a separate agreed scope.</p>
+    <p>You keep the findings report and any tests or instructions we create for your project. Fixes, additional reviews, and launch work require a separate agreed scope.</p>
     <div class="process-visual"><TechnicalReviewVisual /></div>
   </section>
 
   <section class="review-section" aria-labelledby="sample-title">
     <p class="eyebrow">Illustrative findings report</p>
-    <h2 id="sample-title">What the review helps you decide.</h2>
-    <p>This fictional example shows the format for a customer portal. It is not a client result or a finding about your product.</p>
+    <h2 id="sample-title">What lands on your desk.</h2>
+    <p>This fictional example shows the report format for a customer portal. It is not a client result or a finding about your product.</p>
     <div class="report-layout">
     <div class="findings-visual"><TechnicalReviewVisual kind="findings" /></div>
     <div class="findings">
@@ -56,45 +56,45 @@
 
   <section class="review-section scope-layout" aria-labelledby="scope-title">
     <div class="scope-summary">
-    <h2 id="scope-title">A review has a defined boundary.</h2>
-    <p>It gives you evidence about the work we agreed to inspect. It is not a security certification, a full penetration test, or a guarantee that a customer will approve your product. Broader security, compliance, and performance work need their own scope and, where needed, a specialist.</p>
-    <p class="ownership-note">You keep the report, any tests or instructions we create, and ownership of your code.</p>
+    <h2 id="scope-title">What the review covers, and what it leaves out.</h2>
+    <p>The review gives you evidence about the agreed scope. It is not a security certification, a full penetration test, or a guarantee that a customer will approve your product. Broader security, compliance, and load testing require their own scope and, where needed, a specialist.</p>
+    <p class="ownership-note">You keep the findings report, any tests or instructions we create, and full ownership of your code.</p>
     </div>
     <div class="scope-questions">
     <div>
     <h3>How does pricing work?</h3>
-    <p>We quote the review after the fit conversation. The quote names the work, deliverables, timing, and exclusions. There is no automatic implementation project or support subscription.</p>
+    <p>We quote the review after a fit conversation. The quote names the workflow, deliverables, timing, and exclusions. There is no automatic build retainer or support subscription.</p>
     </div><div>
     <h3>Can you help with the fixes?</h3>
-    <p>We can scope implementation after the findings are clear. Agree on the tasks, capacity, and working arrangements before that work starts. You keep ownership of your code.</p>
+    <p>We can quote implementation once the findings are clear. Both sides agree on tasks, timing, and working arrangements before build work starts. You keep ownership of your code.</p>
     </div><div class="control-note">
     <h3>Post-launch operations</h3>
-    <p><a href="/control">Control starts at $900/month for agreed post-launch operations.</a> A prelaunch review and product development are quoted separately.</p>
+    <p><a href="/control">Control starts at $900/month for agreed post-launch operations.</a> Prelaunch reviews and product development are quoted separately.</p>
     </div></div>
   </section>
 
   <aside class="route-handoff" aria-label="Technical review next steps">
     <div class="route-handoff__inner">
       <p class="route-handoff__current">Current path · Technical review · existing project</p>
-      <p class="route-handoff__context">Next, discuss the project you already have. The review does not enroll you in implementation or ongoing support.</p>
+      <p class="route-handoff__context">Next, walk us through the build you already have. A review does not sign you up for implementation or ongoing support.</p>
       <div class="route-handoff__links">
-        <AgencyWayfindingSign kind="map" label="Need to define the workflow?" href="/map" detail="Explore a plan before implementation." />
-        <AgencyWayfindingSign kind="build" label="Need something built?" href="/agent-foundation" detail="Explore a separately scoped Agent Foundation." />
+        <AgencyWayfindingSign kind="map" label="Still untangling the workflow?" href="/map" detail="Outline the steps and approvals before building." />
+        <AgencyWayfindingSign kind="build" label="Building something new?" href="/agent-foundation" detail="See Agent Foundation for a separately scoped first build." />
       </div>
     </div>
   </aside>
 
   <section class="review-section closing" aria-labelledby="next-title">
     <div>
-    <h2 id="next-title">Bring the product and the question you need answered.</h2>
-    <p>We start with a conversation about fit. Repository access comes after that discussion.</p>
+    <h2 id="next-title">Bring the build and the question stalling launch.</h2>
+    <p>We start with a fit call to see what needs checking. Repository access waits until both sides agree on scope.</p>
     </div><div class="preparation">
-    <p class="eyebrow">Bring to the conversation</p>
-    <ul class="preparation-list"><li>A demo of the product</li><li>The question you need answered</li><li>A customer requirement or deadline</li></ul>
+    <p class="eyebrow">Bring to the call</p>
+    <ul class="preparation-list"><li>A live demo of the product</li><li>The question you need settled</li><li>Any customer requirement or pilot date</li></ul>
     <p class="booking-note">Do not put credentials or private customer records in booking notes.</p>
     <Button href={bookingHref}>Discuss your existing project</Button>
     <div class="other-paths"><p><a href="/services">See all services.</a></p>
-    <p>Need something built from scratch? <a href="/agent-foundation">See Agent Foundation.</a></p></div>
+    <p>Starting from a blank slate? <a href="/agent-foundation">See Agent Foundation.</a></p></div>
     </div>
   </section>
 </div>

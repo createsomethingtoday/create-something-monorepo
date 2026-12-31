@@ -21,28 +21,28 @@
       icon: 'user',
       title: 'Person and tenant boundary',
       detail:
-        'Signing in identifies the person and the organization making the request.'
+        'Signing in identifies both the person and the organization behind the request.'
     },
     {
       eyebrow: 'Entitlement',
       icon: 'check',
       title: 'Live access check',
       detail:
-        'Each request checks membership, workflow access, contract and billing status, and acceptance of the access policy.'
+        'Every call checks active membership, workflow scope, billing status, and accepted policy before anything runs.'
     },
     {
       eyebrow: 'Credential',
       icon: 'warning',
       title: 'Separate managed tokens',
       detail:
-        'Portal logins, access tokens, and hosted product credentials are separate. Access can be removed without treating every credential as the same login.'
+        'Portal logins, access tokens, and hosted credentials stay separate. Revoking one token does not disrupt every other login.'
     },
     {
       eyebrow: 'Control',
       icon: 'document',
       title: 'Receipts and recovery',
       detail:
-        'Revocation, regeneration, anomaly review, blocked states, and audit trails stay attached to the workflow.'
+        'Revoked keys, blocked runs, anomaly flags, and the full audit trail stay attached to the workflow record.'
     }
   ];
 
@@ -50,23 +50,23 @@
     {
       eyebrow: 'Allowed',
       icon: 'success',
-      title: 'Run still needs the right lane',
+      title: 'A token only opens its own scope',
       detail:
-        'Having an access token does not allow every action. Each request must also pass the workflow and permission checks.'
+        'Holding an access token does not permit every action. Each request must also pass workflow and permission checks.'
     },
     {
       eyebrow: 'Blocked',
       icon: 'error',
-      title: 'Wait or stop before risk',
+      title: 'Pause or stop before risky writes',
       detail:
-        'Revenue, customer trust, production, credential, contract, billing, or policy issues can pause or deny execution before the workflow acts.'
+        'Actions touching revenue, customer records, live state, or credentials pause for approval or stop before execution.'
     },
     {
       eyebrow: 'Recover',
       icon: 'refresh',
-      title: 'Compromise has a direct path',
+      title: 'Revoke access without waiting for expiry',
       detail:
-        'Access can be revoked or regenerated immediately without waiting for a token expiry window.'
+        'Operators can revoke or regenerate credentials immediately instead of waiting for a token expiry window.'
     }
   ];
 
@@ -75,26 +75,26 @@
       label: 'Map',
       icon: 'folder',
       title: 'Name the protected workflow',
-      detail: 'Define which objects, actions, and systems need security review.'
+      detail: 'Identify which records, actions, and tools require access review.'
     },
     {
       label: 'Gate',
       icon: 'check',
-      title: 'Define allowed and blocked states',
-      detail: 'Separate routine execution from approval, denial, and recovery.'
+      title: 'Set allowed and blocked states',
+      detail: 'Separate routine actions from human approval, denial, and recovery.'
     },
     {
       label: 'Prove',
       icon: 'document',
       title: 'Keep the audit trail',
-      detail: 'Attach evidence to the workflow path instead of relying on prompt memory.'
+      detail: 'Attach evidence to every run instead of trusting prompt memory.'
     }
   ];
 </script>
 
 <SEO
   title="Security"
-  description="How we check identity and permissions, limit access, record actions, and revoke credentials for live AI workflows."
+  description="Prompt instructions are not access control. See how we verify identity, check live permissions, separate tokens, log actions, and revoke access immediately."
   propertyName="agency"
 />
 
@@ -105,8 +105,8 @@
   titleLevel="h1"
   expression="editorial"
   eyebrow="Security"
-  title="A token can exist and access can still stop."
-  description="The system checks who is asking, what they can access, and whether approval is needed before it acts. A login alone is not enough."
+  title="A valid token isn't a blank check."
+  description="Telling an AI model to behave in a prompt is wishful thinking, not access control. Before a workflow acts, the system checks who is asking, which actions are allowed, and whether a human must approve the step."
 >
   {#snippet actions()}
     <Button href={agencyCoreMessaging.workflowMappingSessionHref}>
@@ -130,15 +130,15 @@
   id="security-controls"
   variant="white"
   eyebrow={`Last updated ${updatedDate}`}
-  title="Check access at every step."
-  description="Each request passes identity and permission checks. The system records approvals and reasons for stopping, so your team can review what happened."
+  title="Verify access at every step."
+  description="Every request passes identity and permission checks before running. The system logs approvals and stop reasons in an audit trail your team can inspect."
 >
   {#snippet after()}
     <PerformanceCardGrid items={securityPath} columns={4} ariaLabel="Security control path" />
     <div class="security-wayfinding">
       <AgencyWayfindingGroup label="Apply the security boundary">
-        <AgencyWayfindingSign kind="map" label="Define the access boundary" detail="Set access, approval, and stop rules." href="/map" />
-        <AgencyWayfindingSign kind="control" label="Explore Control" detail="See the approval and record-keeping approach." href="/control" />
+        <AgencyWayfindingSign kind="map" label="Define the access boundary" detail="Set access, approval, and stop rules before connecting tools." href="/map" />
+        <AgencyWayfindingSign kind="control" label="Explore Control" detail="Inspect how live approvals, stop reasons, and audit trails work." href="/control" />
       </AgencyWayfindingGroup>
     </div>
   {/snippet}
@@ -147,8 +147,8 @@
 <PerformanceConversionHandoff
   expression="editorial"
   eyebrow="Access boundary"
-  title="Agree on permissions before granting access."
-  description="Decide what the agent may do, when it must stop, and who approves exceptions. Grant access only after those rules are clear."
+  title="Write the access rules before handing out credentials."
+  description="Decide what the agent may read, what it may change, when it stops, and who approves exceptions. We grant access only after your team signs off on those rules."
   steps={ctaItems}
   handoff={{ owner: 'Security owner', authority: 'Identity + entitlement boundary', proof: 'Audit trail', state: 'review' }}
 >

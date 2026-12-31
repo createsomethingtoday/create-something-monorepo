@@ -44,7 +44,7 @@
     {
       name: 'Enterprise Extension',
       description:
-        'Audit-ready orchestration for regulated, high-volume, or multi-system workflows that need deterministic recovery.',
+        'Scoped systems for regulated, high-volume, or multi-tool workflows that need clear approvals and reliable recovery.',
       type: 'Project + Managed',
       priceDescription: 'Scoped implementation'
     }
@@ -54,12 +54,12 @@
     {
       question: 'What is your primary service?',
       answer:
-        'We provide AI-native technical support: diagnosis, engineering improvements and help using what we deliver. We work between check-ins, show what changed and agree the next step. Focused is $900/month for one workstream and one milestone, with two check-ins and two remote work sessions available when useful. Team is $2,500/month for up to two workstreams and two milestones, with two check-ins and four remote sessions available. Remote sessions are an option for onboarding, pairing or troubleshooting. Larger Builds, managed Control and project costs are separate.'
+        'We provide AI-native technical support: diagnosis, engineering improvements and help using what we deliver. We work between check-ins, show what changed and agree on the next step. Focused is $900/month for one workstream and one milestone, with two check-ins and two remote work sessions available when useful. Team is $2,500/month for up to two workstreams and two milestones, with two check-ins and four remote sessions available. Remote sessions are an option for onboarding, pairing or troubleshooting. Larger Builds, managed Control and project costs are separate.'
     },
     {
       question: 'Are agents part of the workforce?',
       answer:
-        'Agents can help with tasks, but Control is not a replacement employee. You pay to manage the agreed live system, with no per-agent fees.'
+        'Agents help with defined tasks, but Control is not a replacement employee. You pay to manage the agreed live system, with no per-agent fees.'
     },
     {
       question: 'How are AI usage and new workflows billed?',
@@ -69,7 +69,7 @@
     {
       question: 'Do we need to understand MCP first?',
       answer:
-        'No. Bring the task and the tools you use. We explain the technical choices and agree on what to build.'
+        'No. Bring the task and the tools already open on your screen. We explain the technical choices in plain English before we build.'
     },
     {
       question: 'Do clients own the implementation?',
@@ -80,8 +80,8 @@
 </script>
 
 <SEO
-  title="AI-native Technical Support | How It Works"
-  description="Recurring technical support for your tools and workflows. We diagnose problems, engineer improvements and help your team use the result within an agreed scope."
+  title="AI-native Technical Support | Scoped Fixes and Handoff"
+  description="Recurring technical support for brittle tools and drifting AI workflows. We isolate the failure, ship the agreed fix, and walk your team through it."
   keywords="AI workflow systems, workflow mapping, AI interaction design, governed AI workflow, workflow pilot, production automation, agent reliability"
   ogImage="/og-image.png"
   propertyName="agency"
@@ -96,7 +96,7 @@
     eyebrow="AI-native technical support"
     expression="editorial"
     title="Bring a workflow, software problem or existing product."
-    lede="We diagnose problems in your software and AI workflows, agree on the change, build it, and help your team use the result."
+    lede="Expired logins, brittle syncs, and agents inventing their own shortcuts eat whole workweeks. We'll trace the fault, build the agreed fix, and show your team how to run it."
     density="compact"
     artifactMobilePlacement="flow"
     proof={[
@@ -118,20 +118,20 @@
   </AgencyWayfindingOpening>
   </div>
 
-  <AgencyRecordedWork id="service-recorded-work" title="See what the work looks like." />
+  <AgencyRecordedWork id="service-recorded-work" title="Shipped work, not staged mockups." />
 
   <PerformancePageSection
     id="support-scope"
     eyebrow="Membership and scope"
-    title="Agree on the work before it begins."
+    title="Agree on the work before anyone touches the tools."
     variant="white"
     layout="split"
     density="compact"
     ariaLabel="Technical support pricing, scope and ownership"
   >
     <p>
-      We work between check-ins, show what changed and agree the next step.
-      Compare the plans and complete membership terms below.
+      We do the engineering between check-ins, show what changed, and agree on the next step.
+      Compare the plans and full membership terms below.
     </p>
     <p>
       Delivered code follows your agreement; reusable provider tools are licensed for continued use.
@@ -146,7 +146,7 @@
   </PerformancePageSection>
 
   <details class="service-work-library" use:nativeDisclosure>
-    <summary>Explore more work and delivery stages <span aria-hidden="true">+</span></summary>
+    <summary>Inspect more builds and delivery stages <span aria-hidden="true">+</span></summary>
     <div data-disclosure-body><BuiltWork /></div>
   </details>
 
@@ -154,12 +154,12 @@
 
   <ProjectReviewEntry />
 
-  <details class="service-path-library" use:nativeDisclosure><summary>Compare Map, Build and Control <span aria-hidden="true">+</span></summary><div data-disclosure-body><AgencyWayfindingHero route="services" /><ServicesProductPath /></div></details>
+  <details class="service-path-library" use:nativeDisclosure><summary>Compare Map, Build, and Control <span aria-hidden="true">+</span></summary><div data-disclosure-body><AgencyWayfindingHero route="services" /><ServicesProductPath /></div></details>
   <PerformancePageSection
     id="remote-support"
     eyebrow="Remote support"
-    title="Get help where the problem happens."
-    description="If a sign-in, local agent, or integration blocks your work, we can troubleshoot it together on your Mac."
+    title="Fix it right where it broke."
+    description="Some bugs only show up on your machine. When a login, local agent, or integration stalls your day, we'll troubleshoot it together on your Mac."
     variant="white"
     layout="split"
     density="compact"

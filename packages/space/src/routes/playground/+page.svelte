@@ -30,15 +30,15 @@
 	const tasks = [
 		{
 			description: 'Read a file and count how many functions it contains',
-			hint: 'Think about how you would accomplish this goal'
+			hint: 'Picture how you would do this during normal work, not in a benchmark.'
 		},
 		{
 			description: 'List all TypeScript files in the src directory',
-			hint: 'Consider the pattern matching and filtering needed'
+			hint: 'Watch how many steps it takes to filter by extension.'
 		},
 		{
 			description: 'Find files containing the word "export" and show file names',
-			hint: 'Think about searching across files'
+			hint: 'Notice whether you are thinking about the search or the syntax.'
 		}
 	];
 
@@ -103,7 +103,7 @@
 		}
 	}
 
-	// Example solutions (shown after completion)
+	// Reference examples (shown after completion)
 	const toolCallExample = `<invoke name="Read">
   <parameter name="file_path">/src/index.ts</parameter>
 </invoke>
@@ -127,7 +127,7 @@ console.log(\`Found \${functions.length} functions\`);`;
 
 <SEO
 	title="Code Mode: The Zuhandenheit Experiment"
-	description="Experience Heidegger's tool-transparency distinction. Which mode lets tools recede into use?"
+	description="Write the same coding task as XML tool calls and as plain code. Time both runs and see which one lets the tool get out of your way."
 	keywords="Heidegger, Zuhandenheit, Vorhandenheit, tool transparency, code mode, tool calling, phenomenology"
 	propertyName="space"
 	breadcrumbs={[
@@ -165,9 +165,9 @@ console.log(\`Found \${functions.length} functions\`);`;
 <section class="relative pb-12 px-6">
 	<div class="max-w-6xl mx-auto text-center space-y-4">
 		<h1 class="hero-title">Code Mode</h1>
-		<p class="hero-subtitle italic">Try this: The Zuhandenheit Experiment</p>
+		<p class="hero-subtitle italic">The Zuhandenheit Experiment: testing tool transparency on an API problem</p>
 		<p class="hero-description max-w-3xl mx-auto">
-			Complete the same task twice—once with tool calling, once with familiar code. Notice where your attention goes. That's the point of this experiment.
+			Do the same small task twice. First with XML tool calls, then with familiar code. Watch where your attention sticks, because that friction is the whole experiment.
 		</p>
 	</div>
 </section>
@@ -179,19 +179,19 @@ console.log(\`Found \${functions.length} functions\`);`;
 		<div class="content-card p-6 space-y-4">
 			<h2 class="section-title">What to watch for</h2>
 			<p class="body-text leading-relaxed">
-				There are two modes of using tools. You'll feel both in this experiment:
+				Heidegger split tool use into two states. You don't need to pronounce them to feel the difference:
 			</p>
 			<div class="grid md:grid-cols-2 gap-4 mt-4">
 				<div class="mode-card mode-ready-to-hand">
 					<h3 class="mode-title">Ready-to-hand (Zuhandenheit)</h3>
 					<p class="mode-description">
-						The hammer disappears when hammering. You think about the nail, not the tool. This is what you're aiming for.
+						A good hammer disappears once you start swinging. Your mind stays on the nail, not the handle. That's what quiet tooling feels like.
 					</p>
 				</div>
 				<div class="mode-card mode-present-at-hand">
 					<h3 class="mode-title">Present-at-hand (Vorhandenheit)</h3>
 					<p class="mode-description">
-						You stop to think about the tool itself—how to hold it, how it works. The tool demands attention instead of receding.
+						The hammer head loosens, and suddenly you're staring at the hammer. The tool pulls your attention off the job and onto its own machinery.
 					</p>
 				</div>
 			</div>
@@ -200,7 +200,7 @@ console.log(\`Found \${functions.length} functions\`);`;
 		<!-- Task Description -->
 		<div class="task-card p-6">
 			<div class="flex items-center justify-between mb-4">
-				<h2 class="section-title">Your Task (#{currentTask + 1} of {tasks.length})</h2>
+				<h2 class="section-title">Your task (#{currentTask + 1} of {tasks.length})</h2>
 				<span class="task-badge">EXPERIMENT</span>
 			</div>
 			<p class="task-description">{currentTaskData.description}</p>
@@ -218,7 +218,7 @@ console.log(\`Found \${functions.length} functions\`);`;
 
 				<div class="editor-description">
 					<p class="body-copy-sm">
-						Write the tool invocations needed to complete the task. Use XML-like syntax:
+						Write out the tool calls needed to finish the task using XML-like syntax:
 					</p>
 					<pre class="example-code">{`<invoke name="Read">
   <parameter name="file_path">...</parameter>
@@ -232,14 +232,14 @@ console.log(\`Found \${functions.length} functions\`);`;
 						<div class="space-y-4">
 							<textarea
 								bind:value={toolCallAnswer}
-								placeholder="Write your tool invocations here..."
+								placeholder="Write your tool calls here..."
 								class="code-textarea"
 								rows="12"
 							></textarea>
 
 							<!-- Attention Tracker -->
 							<div class="attention-tracker">
-								<p class="caption-text mb-2">Where is your attention right now?</p>
+								<p class="caption-text mb-2">Where's your attention right now?</p>
 								<div class="flex gap-2">
 									<button
 										onclick={() => recordAttention('tool', 'task')}
@@ -259,7 +259,7 @@ console.log(\`Found \${functions.length} functions\`);`;
 							</div>
 
 							<button onclick={completeToolCall} class="complete-button">
-								Complete Tool Calling
+								Finish Tool Calling
 							</button>
 						</div>
 					{:else}
@@ -286,7 +286,7 @@ console.log(\`Found \${functions.length} functions\`);`;
 
 				<div class="editor-description">
 					<p class="body-copy-sm">
-						Write familiar code using standard library patterns:
+						Now do the same job in ordinary code with standard library calls:
 					</p>
 					<pre class="example-code">{`const content = await fs.readFile(...);
 const result = content.filter(...);`}</pre>
@@ -300,7 +300,7 @@ const result = content.filter(...);`}</pre>
 							class="start-button"
 							class:disabled={!toolCallEndTime}
 						>
-							{toolCallEndTime ? 'Start Code Mode' : 'Complete Tool Calling First'}
+							{toolCallEndTime ? 'Start Code Mode' : 'Finish Tool Calling first'}
 						</button>
 					{:else if codeStartTime && !codeEndTime}
 						<div class="space-y-4">
@@ -313,7 +313,7 @@ const result = content.filter(...);`}</pre>
 
 							<!-- Attention Tracker -->
 							<div class="attention-tracker">
-								<p class="caption-text mb-2">Where is your attention right now?</p>
+								<p class="caption-text mb-2">Where's your attention right now?</p>
 								<div class="flex gap-2">
 									<button
 										onclick={() => recordAttention('code', 'task')}
@@ -332,7 +332,7 @@ const result = content.filter(...);`}</pre>
 								</div>
 							</div>
 
-							<button onclick={completeCodeMode} class="complete-button"> Complete Code Mode </button>
+							<button onclick={completeCodeMode} class="complete-button"> Finish Code Mode </button>
 						</div>
 					{:else}
 						<div class="completed-state">
@@ -353,16 +353,16 @@ const result = content.filter(...);`}</pre>
 		<!-- Results -->
 		{#if completed}
 			<div class="results-card p-6 space-y-6">
-				<h2 class="section-title">Results: What Did You Notice?</h2>
+				<h2 class="section-title">Results: what showed up?</h2>
 
 				<!-- Timing Comparison -->
 				<div class="comparison-grid">
 					<div class="metric-card">
-						<div class="metric-label">Tool Calling Time</div>
+						<div class="metric-label">Tool Calling time</div>
 						<div class="metric-value metric-value-warning">{toolCallDuration}ms</div>
 					</div>
 					<div class="metric-card">
-						<div class="metric-label">Code Mode Time</div>
+						<div class="metric-label">Code Mode time</div>
 						<div class="metric-value metric-value-success">{codeDuration}ms</div>
 					</div>
 					<div class="metric-card">
@@ -380,22 +380,22 @@ const result = content.filter(...);`}</pre>
 
 				<!-- Attention Analysis -->
 				<div class="attention-analysis">
-					<h3 class="subsection-title">Attention Flow</h3>
+					<h3 class="subsection-title">Where your attention went</h3>
 					<div class="grid md:grid-cols-2 gap-4">
 						<div class="attention-summary">
 							<div class="attention-mode">Tool Calling:</div>
 							<div class="attention-focus attention-focus-warning">
 								{toolCallAttention === 'task'
-									? 'Task-focused (rare!)'
-									: 'Tool-focused (typical Vorhandenheit)'}
+									? 'On the task (XML syntax faded into the background for you)'
+									: 'On the tools (classic Vorhandenheit)'}
 							</div>
 						</div>
 						<div class="attention-summary">
 							<div class="attention-mode">Code Mode:</div>
 							<div class="attention-focus attention-focus-success">
 								{codeModeAttention === 'task'
-									? 'Task-focused (Zuhandenheit achieved!)'
-									: 'Tool-focused (still learning the pattern)'}
+									? 'On the task (the tool receded)'
+									: 'On the tools (the syntax still needed attention)'}
 							</div>
 						</div>
 					</div>
@@ -407,29 +407,28 @@ const result = content.filter(...);`}</pre>
 						onclick={() => (showReflection = !showReflection)}
 						class="reflection-toggle"
 					>
-						{showReflection ? 'Hide' : 'Show'} Reflection Prompts
+						{showReflection ? 'Hide' : 'Show'} reflection prompts
 					</button>
 
 					{#if showReflection}
 						<div class="reflection-content">
-							<h3 class="subsection-title">Questions to Consider</h3>
+							<h3 class="subsection-title">Questions to check against your run</h3>
 							<ul class="reflection-list">
 								<li>
-									Did you have to stop and think about <em>how to invoke the tool</em> in Tool Calling
-									mode?
+									In Tool Calling mode, did you pause to recall <em>how to spell the tool wrapper</em>
+									before solving the problem?
 								</li>
 								<li>
-									In Code Mode, did the file reading mechanism <em>disappear</em> into familiar
-									patterns?
+									In Code Mode, did reading the file <em>fade into muscle memory</em>?
 								</li>
 								<li>
-									Which mode made you think more about <em>what you're doing</em> vs.
-									<em>how to do it</em>?
+									Which side kept you thinking about <em>the goal</em> instead of
+									<em>the ceremony</em>?
 								</li>
-								<li>Where did the tool become <em>transparent</em>? Where was it <em>conspicuous</em>?</li>
+								<li>Where did the tool <em>vanish into use</em>, and where did it <em>insist on being noticed</em>?</li>
 								<li>
-									If you had to compose multiple operations (read, filter, transform), which mode would
-									feel more natural?
+									If you had to chain three steps (read, filter, count), which side would you actually
+									want at 4 p.m.?
 								</li>
 							</ul>
 
@@ -444,16 +443,16 @@ const result = content.filter(...);`}</pre>
 					{/if}
 				</div>
 
-				<!-- Example Solutions -->
+				<!-- Reference Examples -->
 				<div class="examples-section">
-					<h3 class="subsection-title">Example Solutions</h3>
+					<h3 class="subsection-title">Two ways to write it</h3>
 					<div class="grid md:grid-cols-2 gap-4">
 						<div class="example-box">
-							<div class="example-label">Tool Calling Approach</div>
+							<div class="example-label">Tool Calling approach</div>
 							<pre class="example-code-block">{toolCallExample}</pre>
 						</div>
 						<div class="example-box">
-							<div class="example-label">Code Mode Approach</div>
+							<div class="example-label">Code Mode approach</div>
 							<pre class="example-code-block">{codeExample}</pre>
 						</div>
 					</div>
@@ -461,10 +460,10 @@ const result = content.filter(...);`}</pre>
 
 				<!-- Actions -->
 				<div class="actions-row">
-					<button onclick={reset} class="action-button action-button-secondary"> Try Again </button>
+					<button onclick={reset} class="action-button action-button-secondary"> Run it again </button>
 					{#if currentTask < tasks.length - 1}
 						<button onclick={nextTask} class="action-button action-button-primary">
-							Next Task →
+							Next task →
 						</button>
 					{/if}
 				</div>
@@ -475,9 +474,9 @@ const result = content.filter(...);`}</pre>
 		<div class="paper-link-card p-6">
 			<div class="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
 				<div class="space-y-2">
-					<h3 class="paper-link-title">Want the deeper explanation?</h3>
+					<h3 class="paper-link-title">Want the full argument behind this?</h3>
 					<p class="paper-link-description">
-						The philosophical framework behind this experiment is documented in the full paper—including why this matters for AI tool design.
+						We wrote up the full analysis on .io, including why awkward tool syntax trips up AI models the same way it trips up people.
 					</p>
 				</div>
 				<a
@@ -486,7 +485,7 @@ const result = content.filter(...);`}</pre>
 					rel="noopener noreferrer"
 					class="paper-cta"
 				>
-					Read the full paper →
+					Read the paper on .io →
 				</a>
 			</div>
 		</div>

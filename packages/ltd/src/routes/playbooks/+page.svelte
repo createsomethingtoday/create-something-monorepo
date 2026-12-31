@@ -20,7 +20,7 @@
 
 <SEO
 	title="Operator Playbooks"
-	description="Practical playbooks for operators putting AI into real work: name the owner, set the boundary, and leave proof behind."
+	description="Operator playbooks for real AI work without the guesswork. Name the owner, draw the line, and keep proof of what ran."
 	keywords="AI workflow playbooks, operator runbooks, AI readiness, workflow proof, controlled delegation"
 	propertyName="ltd"
 	breadcrumbs={[
@@ -29,24 +29,24 @@
 	]}
 />
 
-<TaskOpening scene="review-nook" caption="A playbook gives people and agents the same working picture.">
+<TaskOpening scene="review-nook" caption="People and agents work better when both read from the same index card.">
 <div class="ltd-operator-hero" aria-labelledby="playbooks-title">
 	<div class="ltd-operator-hero__intro">
 		<p class="ltd-operator-hero__eyebrow">CREATE SOMETHING .ltd / Operator playbooks</p>
-		<h1 id="playbooks-title">Start with the work that has to move.</h1>
-		<p>Each playbook gives a team and its AI the same operating picture: what can run, what needs a person, and what proves the work happened.</p>
+		<h1 id="playbooks-title">Write the rules before you hand off the work.</h1>
+		<p>Calling a bot "autonomous" doesn't tell it when to stop. Each playbook puts the rules in plain view: what can run, what waits for a human, and what proves the work happened.</p>
 		<div class="ltd-operator-hero__actions">
-			<Button href="/readiness">Assess a workflow</Button>
-			<Button href="/canon" variant="secondary">Why this works</Button>
+			<Button href="/readiness">Check a workflow</Button>
+			<Button href="/canon" variant="secondary">Read the Canon</Button>
 		</div>
 	</div>
 
 
 	<ul class="ltd-operator-hero__proof" aria-label="The operating sequence">
-		<li><span>01 / Start</span><strong>One workflow</strong></li>
+		<li><span>01 / Pick</span><strong>One workflow</strong></li>
 		<li><span>02 / Name</span><strong>One owner</strong></li>
-		<li><span>03 / Set</span><strong>One boundary</strong></li>
-		<li><span>04 / Keep</span><strong>One receipt</strong></li>
+		<li><span>03 / Draw</span><strong>One boundary</strong></li>
+		<li><span>04 / File</span><strong>One receipt</strong></li>
 	</ul>
 </div>
 </TaskOpening>
@@ -54,10 +54,10 @@
 <section class="playbook-index" aria-labelledby="playbook-library-title">
 	<div class="playbook-index__heading">
 		<p class="playbook-index__eyebrow">The library</p>
-		<h2 id="playbook-library-title">Choose the moment where work gets stuck.</h2>
+		<h2 id="playbook-library-title">Pick the snag that keeps eating your week.</h2>
 		<p>
-			These are operating tools, not generic templates. A playbook sets the decision model; its
-			runbook shows the live steps, checks, exceptions, and recovery path.
+			No dusty binders or checkbox rituals. Each playbook names who decides, and its runbook covers
+			the live steps, checks, stop points, and recovery path.
 		</p>
 	</div>
 
@@ -65,14 +65,14 @@
 </section>
 
 <section class="playbook-note" aria-labelledby="playbook-note-title">
-	<p class="playbook-note__eyebrow">A shared language</p>
-	<h2 id="playbook-note-title">The opposition is unclear work.</h2>
+	<p class="playbook-note__eyebrow">Why handoffs stall</p>
+	<h2 id="playbook-note-title">Unwritten rules fail at the worst hour.</h2>
 	<p>
-		Ambiguity, inaccessible records, unnamed decisions, untrusted automation, and missing proof
-		are not abstract risks. They are the reasons useful work waits. The playbooks make each one
-		visible before it becomes a handoff failure.
+		Unclear goals, stranded records, silent runs, and missing sign-offs aren't rare accidents.
+		They're what happens when a workflow lives only in someone's head. Each playbook writes those
+		calls down before the handoff breaks.
 	</p>
-	<a href="/readiness">Find the boundary in your workflow <span aria-hidden="true">→</span></a>
+	<a href="/readiness">Test a workflow with the readiness check <span aria-hidden="true">→</span></a>
 </section>
 
 <style>

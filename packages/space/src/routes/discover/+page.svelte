@@ -5,7 +5,7 @@
 
 <SEO
 	title="Discover"
-	description="Explore shared concepts across CREATE SOMETHING properties."
+	description="Trace six working ideas across CREATE SOMETHING without digging through four domains by hand."
 	keywords="discover, concepts, hermeneutic circle, creation moat, three-tier framework"
 	propertyName="space"
 	breadcrumbs={[
@@ -17,10 +17,10 @@
 <section class="page">
 	<div class="container">
 		<header class="header">
-			<p class="eyebrow">CONCEPT MAP</p>
+			<p class="eyebrow">Concept map</p>
 			<h1 class="title">Discover</h1>
 			<p class="subtitle">
-				Pick a concept to trace how it appears across the CREATE SOMETHING ecosystem.
+				We spread one practice across four domains, which is charming until you're looking for the thread. Pick a concept below to trace how it shows up in philosophy, research, tools, and client builds.
 			</p>
 		</header>
 

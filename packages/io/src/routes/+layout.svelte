@@ -96,7 +96,7 @@
     {
       id: 'nav-papers',
       label: 'Papers',
-      description: 'Research papers and analysis',
+      description: 'Papers with methods, evidence, and limits',
       href: '/papers',
       icon: '📖',
       keywords: ['read', 'research', 'learn']
@@ -104,7 +104,7 @@
     {
       id: 'nav-experiments',
       label: 'Experiments',
-      description: 'Tracked experiment results',
+      description: 'Tracked builds with logged hours, costs, and bugs',
       href: '/experiments',
       icon: '🧪',
       keywords: ['try', 'data', 'results']
@@ -112,7 +112,7 @@
     {
       id: 'nav-methodology',
       label: 'Methodology',
-      description: 'Research methodology',
+      description: 'How we log work so claims can be checked',
       href: '/methodology',
       icon: '📐',
       keywords: ['process', 'approach']
@@ -120,7 +120,7 @@
     {
       id: 'nav-categories',
       label: 'Categories',
-      description: 'Browse by topic',
+      description: 'Papers and experiments sorted by subject',
       href: '/categories',
       icon: '🏷️',
       keywords: ['topics', 'browse']
@@ -128,7 +128,7 @@
     {
       id: 'nav-newsletters',
       label: 'Newsletter archive',
-      description: 'Operator field notes and practical links',
+      description: 'Field notes archive and email signup',
       href: '/newsletters',
       icon: '✉️',
       keywords: ['newsletter', 'field notes', 'archive', 'subscribe']
@@ -136,7 +136,7 @@
     {
       id: 'nav-space',
       label: 'Go to .space',
-      description: 'Interactive experiments',
+      description: 'Open workshop for testing live builds',
       href: 'https://createsomething.space',
       icon: '🧪',
       keywords: ['explore', 'try', 'interactive']
@@ -144,7 +144,7 @@
     {
       id: 'nav-agency',
       label: 'Go to .agency',
-      description: 'Professional services',
+      description: 'Custom AI workflows built with human sign-off',
       href: 'https://createsomething.agency',
       icon: '🔨',
       keywords: ['services', 'hire', 'work']
@@ -152,7 +152,7 @@
     {
       id: 'nav-ltd',
       label: 'Go to .ltd',
-      description: 'Canon principles and patterns',
+      description: 'Operating principles, standards, and patterns',
       href: 'https://createsomething.ltd',
       icon: '📜',
       keywords: ['canon', 'principles', 'foundation']
@@ -261,9 +261,9 @@
         mode="io"
         showNewsletter={footerHandoff.showNewsletter}
         turnstileSiteKey={data.turnstileSiteKey}
-        newsletterTitle="Get the monthly research digest"
-        newsletterDescription="Papers, experiments, and patterns—delivered."
-        aboutText="Systematic evaluation of AI-native development through tracked experiments. Real data from building with Claude Code and Cloudflare."
+        newsletterTitle="Get the field notes by email"
+        newsletterDescription="New papers, tracked experiments, and the catches worth knowing before you ship."
+        aboutText="CREATE SOMETHING .io is our public lab notebook. Tracked builds, code-analysis tools, and measured results from running AI against live Cloudflare infrastructure."
         quickLinks={[
           { label: 'Experiments', href: '/experiments' },
           { label: 'Methodology', href: '/methodology' },
@@ -274,10 +274,10 @@
         ]}
         footerCta={footerHandoff.showCommercialCta
           ? {
-              title: 'Ready to turn evidence into an operating decision?',
+              title: 'Want to test one of these patterns on your own stack?',
               label: 'Bring the workflow to .agency',
               href: 'https://createsomething.agency/practice?source=io&intent=research-to-practice',
-              description: 'Carry the paper, method, and open question into a bounded workflow map.'
+              description: 'Take the paper, the open question, and your constraints into a scoped working session.'
             }
           : undefined}
         showSocial={true}

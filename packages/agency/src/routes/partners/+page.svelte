@@ -17,27 +17,27 @@
     {
       eyebrow: 'Owned substrate',
       icon: 'folder',
-      title: 'Substrate keeps the operating record.',
+      title: 'Substrate keeps the work record.',
       detail:
-        'Substrate is our database and work view. It keeps records, tasks, approvals, and results together.',
+        'Substrate is our database and work view. It keeps records, tasks, approvals, and results in one inspectable place.',
       href: '/products',
       points: ['Operating state', 'Human review', 'Receipts']
     },
     {
       eyebrow: 'Agent environment',
       icon: 'check',
-      title: 'OpenAI provides the AI models and coding tools we use.',
+      title: 'OpenAI handles reasoning and code.',
       detail:
-        'We use OpenAI with agreed permissions and tests. The same tool definitions and checks help us evaluate Claude, open-weight and custom models when needed.',
+        'We use OpenAI models and coding tools under agreed permissions and tests. Those same tool contracts let us evaluate Claude, open-weight and custom models when a task calls for it.',
       href: '/stack',
       points: ['Reasoning layer', 'Agent delivery', 'Portable contracts']
     },
     {
       eyebrow: 'Runtime',
       icon: 'folder',
-      title: 'Cloudflare runs the route.',
+      title: 'Cloudflare runs the live route.',
       detail:
-        'Cloudflare provides hosting, storage, and background tasks. We document ownership and recovery for the services we use.',
+        'Cloudflare provides hosting, storage, and background tasks. We document who holds the account and how to roll back a release.',
       href: '/cloudflare',
       points: ['Workers and Pages', 'Durable state', 'Rollback path']
     }
@@ -48,25 +48,25 @@
       eyebrow: 'Map',
       icon: 'document',
       title: 'Workflow map',
-      detail: 'The handoff, owner, source systems, allowed actions, and risk boundary.'
+      detail: 'The real handoff, named owner, connected tools, allowed actions, and where risk begins.'
     },
     {
       eyebrow: 'Boundary',
       icon: 'settings',
       title: 'Tool boundary',
-      detail: 'Which tool reads, writes, routes, waits, stops, or asks for approval.'
+      detail: 'Which tool may read, draft, route, wait, stop, or ask a person before writing.'
     },
     {
       eyebrow: 'Control',
       icon: 'check',
       title: 'Approval path',
-      detail: 'What can run automatically, what needs a person, and what must stop.'
+      detail: 'What runs on its own, what pauses for a human call, and what stops with a reason.'
     },
     {
       eyebrow: 'Proof',
       icon: 'arrow-right',
       title: 'Evidence trail',
-      detail: 'Runbook, receipt, rollback note, or review surface the operator can keep.'
+      detail: 'A runbook, receipt, rollback note, and review screen your team can inspect next month.'
     }
   ];
 
@@ -81,7 +81,7 @@
       label: 'Runtime',
       icon: 'folder',
       title: 'Cloudflare',
-      detail: 'Owned route and state.'
+      detail: 'Owned runtime route and durable state.'
     }
   ];
 
@@ -94,19 +94,19 @@
     {
       question: 'Why not lead with vendor badges?',
       answer:
-        'Start with the task and the tools it needs. The directory lists available connections. A listing does not mean an account is connected or that access has been approved.'
+        'Start with the task and the tools it needs. The directory lists available connectors. A listing does not mean an account is connected or that access is approved.'
     },
     {
-      question: 'How does this help a team choose the right path?',
+      question: 'How does this help a team pick the right path?',
       answer:
-        'We agree on the task first. Then we choose the tools, data storage, and hosting it needs, with permissions for each.'
+        'We agree on the task first. Then we choose the tools, data storage, and hosting it requires, with explicit permissions for each.'
     }
   ];
 </script>
 
 <SEO
   title="Connected Tools | CREATE SOMETHING .agency"
-  description="AI-native technical support for the tools your team uses. See available connections and how we support AI, hosting, and work records."
+  description="Technical support for the tools your team opens every day. See how Substrate, OpenAI, and Cloudflare divide the work, plus every available connector."
   keywords="workflow tool stack, AI workflow systems, Substrate database, OpenAI agents, Cloudflare workflow runtime, MCP tool boundary"
   ogImage="/og-image.png"
   propertyName="agency"
@@ -120,8 +120,8 @@
   titleLevel="h1"
   expression="editorial"
   eyebrow="Tools we support"
-  title="Connect the tools your task needs."
-  description="Bring the task and the tools your team uses. We diagnose the problem, check available connections, and agree on access before making changes."
+  title="Connect the tools the job needs."
+  description="Skip the logo wall. Bring the task and the software already open on your team's screens. We diagnose what's sticking, check which connectors fit, and agree on access before touching a single account."
 >
   {#snippet actions()}
     <Button href={agencyCoreMessaging.selfMapHref}>
@@ -138,13 +138,13 @@
   id="tool-fit"
   variant="white"
   eyebrow="Tool fit"
-  title="What each part of the system does."
+  title="Three roles, cleanly divided."
   description="CREATE SOMETHING maintains the system layer for agreed support. Cloudflare provides infrastructure and OpenAI provides intelligence. Your materials and agreed deliverables remain distinct from our reusable tools."
 >
   {#snippet after()}
     <PerformanceCardGrid items={fitCards} columns={3} ariaLabel="Workflow tool fit" />
-    <p class="dots-guide-link">Curious about personal agents? <a href="/openai-dots">Meet Canon in our OpenAI dots guide.</a> Follow a task from first thought to human review.</p>
-    <p class="dots-guide-link">For a practice-specific example, <a href="/dental-ai-agents">see how OpenAI can support a dental front desk.</a> Approved answers, confirmation, and visible records.</p>
+    <p class="dots-guide-link">Curious how a personal agent behaves in practice? <a href="/openai-dots">Follow Canon through our OpenAI dots guide</a> from first prompt to human sign-off.</p>
+    <p class="dots-guide-link">Want an industry example? <a href="/dental-ai-agents">See how OpenAI can assist a dental front desk</a> with approved answers, confirmation steps, and visible records.</p>
     <IntegrationCompatibilityRail surface="partners" />
     <IntegrationCatalog />
   {/snippet}
@@ -154,8 +154,8 @@
   id="tool-deliverables"
   variant="soft"
   eyebrow="What you keep"
-  title="See how the tools work together."
-  description="The plan shows each step, who approves it, when the system stops, and what record is kept."
+  title="What gets written down before launch."
+  description="Before anything runs, you get a plain blueprint showing each step, who approves it, where it stops, and what evidence stays behind."
 >
   {#snippet after()}
     <PerformanceCardGrid
@@ -169,8 +169,8 @@
 <PerformanceConversionHandoff
   expression="editorial"
   eyebrow="Map the workflow"
-  title="Choose the task before choosing the tools."
-  description="Diagnose the task with the person responsible. Agree on the improvement, then build and test it. If you deliver client work, read the service-provider guide."
+  title="Pick the problem before you shop for tools."
+  description="We'll inspect the task with the person who runs it, agree on the fix, and test it in the open. Delivering workflows for clients? Read our service-provider guide."
   steps={ctaItems}
   handoff={{
     owner: 'Workflow owner',
@@ -186,7 +186,7 @@
     <Button href={agencyCoreMessaging.workflowMappingSessionHref} variant="secondary">
       {agencyCoreMessaging.bookMappingSessionLabel}
     </Button>
-    <Button href="/for-service-providers" variant="secondary">Use it with clients</Button>
+    <Button href="/for-service-providers" variant="secondary">Deliver workflows for clients</Button>
   {/snippet}
 </PerformanceConversionHandoff>
 

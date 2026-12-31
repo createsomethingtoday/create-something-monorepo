@@ -16,7 +16,7 @@
 
 <SEO
   title="Discover: {data.concept}"
-  description="Explore {data.concept} across all CREATE SOMETHING properties - from canon definition to practical application."
+  description="Trace {data.concept} across CREATE SOMETHING: operating standards on .ltd, field notes on .io, live tools on .space, and client builds on .agency."
   keywords="{data.concept}, concept discovery, hermeneutic spiral, CREATE SOMETHING"
   propertyName="space"
   breadcrumbs={[
@@ -36,7 +36,7 @@
 
   <!-- Back Navigation -->
   <nav class="discover-nav">
-    <a href="/" class="nav-link">
+    <a href="/discover" class="nav-link">
       <svg
         width="20"
         height="20"
@@ -47,7 +47,7 @@
       >
         <path d="M19 12H5M12 19l-7-7 7-7" />
       </svg>
-      Back to experiments
+      Back to Discover
     </a>
   </nav>
 </main>

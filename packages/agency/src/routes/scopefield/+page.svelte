@@ -8,8 +8,8 @@
 </script>
 
 <SEO
-  title="Scopefield — A browser with room for the work"
-  description="A Mac browser with a collapsible Page workspace and explicit human control. Explore the Scopefield public beta for Apple Silicon, macOS 13 or newer."
+  title="Scopefield | A Browser with Room for the Work | CREATE SOMETHING .agency"
+  description="A Mac browser with a collapsible Page workspace and explicit human control. Try the early Apple Silicon beta for macOS 13 or newer, limits included."
   propertyName="agency"
 />
 
@@ -18,24 +18,24 @@
 <section class="opening" id="opening" aria-labelledby="scopefield-title">
     <div class="edition"><a href="/products">Products</a><span>Mac public beta · 0.1.0-beta.1</span></div>
     <div class="hero-grid">
-      <div><p class="eyebrow">Scopefield / A browser by CREATE SOMETHING</p><h1 id="scopefield-title">Your browser.<br /><em>Your call.</em></h1></div>
+      <div><p class="eyebrow">Scopefield / A browser from CREATE SOMETHING</p><h1 id="scopefield-title">Your browser.<br /><em>Your call.</em></h1></div>
       <div class="hero-aside">
-        <p class="lede">A URL browser with room for the page, the work, and your decisions.</p>
-        <p class="support">Explore the published Mac beta. See separately how we’re testing bounded context sharing with AI agents.</p>
+        <p class="lede">A URL browser with room for the page, the workspace, and the human deciding what leaves the tab.</p>
+        <p class="support">Try the signed Mac beta today. Below, see the separate concept model we’re using to test bounded context sharing with AI agents.</p>
         <a class="primary" href={downloadUrl}>Download the Mac beta <span aria-hidden="true">↘</span></a>
-        <p class="compatibility">0.1.0-beta.1 · Apple Silicon · macOS 13+<br />ZIP · 131 MB · Early beta, not a daily-browser replacement.</p><a class="text-link hero-details" href="#handoff">Requirements, installation &amp; integrity ↓</a>
+        <p class="compatibility">0.1.0-beta.1 · Apple Silicon · macOS 13+<br />ZIP · 131 MB · Early beta, not a replacement for your daily browser.</p><a class="text-link hero-details" href="#handoff">Requirements, install steps &amp; checksum ↓</a>
       </div>
     </div>
-    <div class="opening-footer"><span class="product-name"><img src="/scopefield/mark.svg" width="52" height="52" alt="" />Scopefield</span><a href="#focused-proof">Understand the boundary <span aria-hidden="true">↓</span></a></div>
+    <div class="opening-footer"><span class="product-name"><img src="/scopefield/mark.svg" width="52" height="52" alt="" />Scopefield</span><a href="#focused-proof">See what leaves the tab <span aria-hidden="true">↓</span></a></div>
   </section>
 </AgencyHeroFrame>
 
   <section class="proof" id="focused-proof" aria-labelledby="story-title">
-    <div class="story-heading"><p class="eyebrow">01 / Anatomy of a bounded task</p><h2 id="story-title">What crosses<br /><em>the boundary?</em></h2><p>A conceptual model of context, recipient, approval, interruption, and evidence. The capability record below states what is actually available.</p></div>
+    <div class="story-heading"><p class="eyebrow">01 / Anatomy of a bounded task</p><h2 id="story-title">What leaves<br /><em>the tab?</em></h2><p>Most AI browsers treat every open tab like an unlocked drawer. This diagram maps context, recipient, approval, stop, and receipt. The capability record below states what actually ships in this beta.</p></div>
     <ScopefieldStory />
     <div class="reality">
-      <div><p class="eyebrow">02 / Direction, with a boundary</p><h2>Built toward<br />daily AI work.<br /><em>Starting here.</em></h2></div>
-      <div class="reality-body"><p class="section-lede">The illustration explains the idea. The public beta is a smaller, specific release.</p>
+      <div><p class="eyebrow">02 / Direction, with limits attached</p><h2>Aiming for<br />daily AI work.<br /><em>Starting small.</em></h2></div>
+      <div class="reality-body"><p class="section-lede">The diagram sketches where we’re headed. The download is a much narrower release.</p>
         <dl>
           <div><dt>Available in beta 1</dt><dd>A Mac browser and collapsible Page workspace. Experimental public browsing is an explicit opt-in.</dd></div>
           <div><dt>Verified locally · newer candidate</dt><dd>Codex observation was exercised; its human-approved action loop remains unverified. Claude has only a browser-side check that one page observation was read and the connection was cleaned up. These results do not qualify general agent actions or describe features in this download.</dd></div>
@@ -47,14 +47,14 @@
   </section>
 
   <section class="download" id="handoff" aria-labelledby="download-title">
-    <div class="download-intro"><p class="eyebrow">03 / Try Scopefield</p><h2 id="download-title">A small start.<br /><em>A real beta.</em></h2><p>For exploring the browser and workspace on an Apple Silicon Mac. Read the limits before you install.</p><a class="primary" href={downloadUrl}>Download for Apple Silicon <span aria-hidden="true">↓</span></a><p class="compatibility">0.1.0-beta.1 · macOS 13 or newer · ZIP, 131 MB</p><a class="text-link" href={`${releaseRoot}/SHA256SUMS.txt`}>Verify the download checksum <span aria-hidden="true">↗</span></a><details class="integrity"><summary>SHA-256 · published beta1</summary><code>0289e532714af555c11c4c6be0d701179fb7f2fb52616607ddc775d1412fdca6</code><p>Run <code>shasum -a 256</code> on the downloaded ZIP and compare all 64 characters with this value.</p></details></div>
+    <div class="download-intro"><p class="eyebrow">03 / Try Scopefield</p><h2 id="download-title">Early build.<br /><em>Limits up front.</em></h2><p>Built for trying the browser and workspace on an Apple Silicon Mac. Read the limits before you drag it into Applications.</p><a class="primary" href={downloadUrl}>Download for Apple Silicon <span aria-hidden="true">↓</span></a><p class="compatibility">0.1.0-beta.1 · macOS 13 or newer · ZIP, 131 MB</p><a class="text-link" href={`${releaseRoot}/SHA256SUMS.txt`}>Verify the download checksum <span aria-hidden="true">↗</span></a><details class="integrity"><summary>SHA-256 · published beta1</summary><code>0289e532714af555c11c4c6be0d701179fb7f2fb52616607ddc775d1412fdca6</code><p>Run <code>shasum -a 256</code> on the downloaded ZIP and compare all 64 characters with this value.</p></details></div>
     <div class="install-details">
       <h3>Before you install</h3>
       <ul class="limits"><li>Experimental public HTTPS only: IPv4, port 443.</li><li>Up to eight browser tabs.</li><li>General login and SSO are not qualified for this beta.</li><li>Public agent navigation and native WebMCP execution are unavailable.</li><li>No automatic updates.</li></ul>
       <h3>Install on your Mac</h3>
       <ol class="install-steps"><li><span>Unzip the download.</span></li><li><span>Copy Scopefield.app to Applications. Preserve any existing copy before replacing it.</span></li><li><span>Open Scopefield normally.</span></li></ol>
       <p class="install-note">To browse public sites, enable <strong>Experimental public browsing</strong> in browsing settings. Save for next launch, quit, and reopen normally.</p>
-      <a class="text-link" href={`${releaseRoot}/README.txt`}>Full installation notes <span aria-hidden="true">↗</span></a><p class="install-note">Questions or a problem with the beta?<br /><a href="mailto:support@createsomething.io">support@createsomething.io</a></p>
+      <a class="text-link" href={`${releaseRoot}/README.txt`}>Full installation notes <span aria-hidden="true">↗</span></a><p class="install-note">Questions, or did the beta do something strange?<br /><a href="mailto:support@createsomething.io">support@createsomething.io</a></p>
     </div>
   </section>
 </div>

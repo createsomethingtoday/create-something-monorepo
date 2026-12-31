@@ -21,14 +21,15 @@
 	export let data: PageData;
 
 	const mappingBookingOffer = {
-		seoTitle: 'Discuss AI-native Technical Support | CREATE SOMETHING',
+		seoTitle: 'Book a Workflow Mapping Session | CREATE SOMETHING',
 		seoDescription:
-			'Choose a 30- or 60-minute time to discuss technical support for your tools and workflows.',
+			'Pick a 30- or 60-minute slot to inspect your tools and workflows together. No canned pitch, just the actual work and a clear next step.',
 		eyebrow: 'Workflow mapping session',
 		title: 'Choose a time to talk through the task.',
-		shortDescription: 'Bring one problem or improvement and the person responsible.',
+		shortDescription:
+			"Bring one workflow that keeps stalling, the tools around it, and the owner who signs off. We'll look at the real work, not a sales script.",
 		description:
-			'Bring one problem or improvement and the person responsible. We discuss diagnosis, engineering work, and learning needs. If you already have a workflow map, review it before choosing a time.',
+			'Bring one problem or improvement and the workflow owner. We discuss diagnosis, engineering scope, and what your team needs to learn. If you already built a workflow map, review it before choosing a time.',
 		secondaryHref: '/map',
 		secondaryLabel: 'Map your workflow',
 		iframeTitle: 'Schedule a CREATE SOMETHING mapping session',
@@ -39,12 +40,12 @@
 	const compilerIntegrationBookingOffer = {
 		seoTitle: 'Book a Workflow Compiler Integration Fit Call | CREATE SOMETHING',
 		seoDescription:
-			'Choose a verified 30- or 60-minute opening to assess one fixed-scope Workflow Compiler Integration.',
+			'Pick a 30- or 60-minute slot to see if your repository fits a fixed-scope Workflow Compiler Integration.',
 		eyebrow: 'Workflow Compiler Integration fit call',
-		title: 'Choose a time to discuss the integration.',
-		shortDescription: 'Bring one repository and the workflow you want to connect.',
+		title: 'Choose a time to inspect the integration.',
+		shortDescription: "Bring one repository and the workflow you're tired of hand-holding.",
 		description:
-			'Bring one code repository, the workflow you want to connect, and the tools it needs. We’ll assess the work and whether it fits a defined project.',
+			'Bring one code repository, the workflow you want to connect, and the tools it uses. We check whether it fits a fixed-scope build before we quote the work.',
 		secondaryHref: '/workflow-compiler-integration',
 		secondaryLabel: 'Review the integration offer',
 		iframeTitle: 'Schedule a Workflow Compiler Integration fit call',
@@ -55,12 +56,12 @@
 	const agentFoundationBookingOffer = {
 		seoTitle: 'Book an Agent Foundation Fit Call | CREATE SOMETHING',
 		seoDescription:
-			'Choose a 30- or 60-minute time to discuss an AI project for your business.',
+			'Pick a 30- or 60-minute slot to talk through one real AI task for your team. Direct fit check before any paid scope.',
 		eyebrow: 'Agent Foundation fit call',
-		title: 'Choose a time to talk about your project.',
-		shortDescription: 'Bring one useful AI task and the team it should help.',
+		title: 'Choose a time to talk through your agent idea.',
+		shortDescription: "Bring one useful job you'd like an agent to handle, plus the humans it needs to help.",
 		description:
-			'Bring an idea or a project, the team it should help, and an example of the work. We’ll discuss whether we can help and agree on the first useful task.',
+			'Bring an early idea or a stalled prototype, the team it serves, and one real example of the work. We confirm whether we can help and agree on the first useful job.',
 		secondaryHref: '/agent-foundation',
 		secondaryLabel: 'Review the Agent Foundation offer',
 		iframeTitle: 'Schedule an Agent Foundation fit call',
@@ -69,11 +70,13 @@
 	} as const;
 	const technicalReviewBookingOffer = {
 		seoTitle: 'Discuss Your Existing Project | CREATE SOMETHING',
-		seoDescription: 'Talk through a technical review before your customer pilot. Agree on scope and price before work starts.',
+		seoDescription:
+			'Talk through a technical review before your customer pilot. We agree on scope and price before work starts.',
 		eyebrow: 'Technical review fit call',
-		title: 'Talk through the project you have built.',
-		shortDescription: 'Discuss fit and scope for a paid technical review.',
-		description: 'Bring a demo, the problem you need help with, and any customer requirement or deadline. We will discuss fit and the scope of a paid review. Do not include credentials or private customer records in booking notes.',
+		title: 'Show us the build before your pilot sees it.',
+		shortDescription: "Bring the demo, the parts making you nervous, and any pilot deadline. We'll check fit for a paid review.",
+		description:
+			'Bring a working demo, the specific concern, and any customer deadline. We will discuss fit and the scope of a paid review. Do not include credentials or private customer records in booking notes.',
 		secondaryHref: '/technical-review',
 		secondaryLabel: 'Review the technical review service',
 		iframeTitle: 'Schedule a technical review fit call',
@@ -82,11 +85,13 @@
 	} as const;
 	const supportBookingOffer = {
 		seoTitle: 'Discuss a Software Support Problem | CREATE SOMETHING',
-		seoDescription: 'Choose a time to discuss remote software or workflow support. Agree on fit, scope and price before work begins.',
+		seoDescription:
+			'Choose a time to discuss remote software or workflow support. We agree on fit, scope, and price before work begins.',
 		eyebrow: 'Remote software support discussion',
-		title: 'Choose a time to discuss the failure.',
-		shortDescription: 'Discuss fit and scope for a software problem.',
-		description: 'Bring the tools involved, the last working state and the person who can approve a change. We will discuss fit and scope. Keep credentials and private customer records out of booking notes.',
+		title: 'Choose a time to walk through what broke.',
+		shortDescription: 'Bring the broken tool, the last time it worked cleanly, and whoever can approve a fix.',
+		description:
+			'Bring the tools involved, the last working state, and the person who can approve a change. We will discuss fit and scope before work begins. Keep credentials and private customer records out of booking notes.',
 		secondaryHref: '/dfw-tech-support',
 		secondaryLabel: 'Review remote software support',
 		iframeTitle: 'Schedule a remote software support discussion',
@@ -262,7 +267,7 @@
       </header>
       <iframe bind:this={schedulerFrame} src={schedulerHref} title={bookingOffer.iframeTitle} loading="eager" referrerpolicy="no-referrer" sandbox="allow-forms allow-popups allow-same-origin allow-scripts" onload={sendSchedulerContext}></iframe>
       <p class="scheduler-shell__fallback">If the embedded scheduler is unavailable, <a href={schedulerHref} target="_blank" rel="noopener noreferrer">open the first-party scheduler</a>. Review <a href={bookingOffer.fallbackHref}>{bookingOffer.fallbackLabel}</a> before choosing a time.</p>
-      <p class="booking-privacy-note">Keep passwords, tokens and private customer records out of booking notes.</p>
+      <p class="booking-privacy-note">Keep passwords, tokens, and private customer records out of booking notes.</p>
     </section>
   </div>
 </div>

@@ -46,7 +46,7 @@
 
 <SEO
   title="AI Workflow Field Reports | CREATE SOMETHING .agency"
-  description="Read our test results: what worked, what failed, what was not measured, and which decisions stayed with a person."
+  description="Recorded workflow tests: what worked, what stayed blocked, what was not measured, and which decisions stayed with a human."
   keywords="AI workflow field reports, workflow evidence, agent evaluation results, human approval workflow"
   propertyName="agency"
 />
@@ -54,16 +54,16 @@
 <AgencyIllustratedOpening>
 <PerformanceCampaignOpening
   background={openingScene}
-  eyebrow="Performance Lab / Public evidence"
+  eyebrow="Field Reports / Public evidence"
   expression="editorial"
   title="Read the results, including the limits."
-  lede="Each report shows a test and its evidence. Read what was measured, what failed, and what remains unknown."
+  lede="Case studies look rosy when the denominator goes missing. Each report states what we measured, what failed its gate, and what remains unknown."
   density="compact"
   artifactMobilePlacement="flow"
   proof={[
     { label: 'Measured', value: 'Sourced' },
-    { label: 'Blocked', value: 'Visible' },
-    { label: 'Unknown', value: 'Named' }
+    { label: 'Blocked', value: 'Out in the open' },
+    { label: 'Unknown', value: 'Named plainly' }
   ]}
 >
   {#snippet actions()}
@@ -80,8 +80,8 @@
 <PerformanceEvidenceIndex
   id="reports"
   eyebrow="Report index"
-  title="Start with the workflow under pressure."
-  description="See the workflow, measured results, limits, and decisions that stayed with a person."
+  title="See how a workflow holds up under real friction."
+  description="Each entry lays out the task, the measured result, the known limits, and the decisions that stayed with a human."
   items={reports}
   ariaLabel="CREATE SOMETHING Field Reports"
 />
@@ -89,8 +89,8 @@
 <PerformanceConversionHandoff
   expression="editorial"
   eyebrow="Bring the next field test"
-  title="Test one task before giving AI more to do."
-  description="Bring a repeated task, the person responsible, and an example of how it works today. We’ll assess whether a small test would help."
+  title="Test one small job before handing AI a bigger one."
+  description="Bring a repeated task, the person responsible for it, and one real example from this week. We’ll tell you whether a bounded test makes sense."
   handoff={{
     owner: 'Workflow owner',
     authority: 'Human decision',
@@ -108,6 +108,6 @@
     </Button>
   {/snippet}
   {#snippet aside()}
-    <AgencyWayfindingSign kind="map" label="Explore Map" detail="Define the workflow and the evidence your team needs." href="/map" />
+    <AgencyWayfindingSign kind="map" label="Explore Map" detail="Sketch the workflow and agree on what counts as proof." href="/map" />
   {/snippet}
 </PerformanceConversionHandoff>

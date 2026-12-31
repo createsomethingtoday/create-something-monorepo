@@ -1,30 +1,26 @@
 <script lang="ts">
   import { SEO, type PerformanceCardItem, type PerformanceCtaItem } from '@create-something/canon';
-  import {
-    SIGNAL_DECISION_PROOF_COMPOSITION,
-    getGovernanceProduct
-  } from '@create-something/canon/governance';
+  import { getGovernanceProduct } from '@create-something/canon/governance';
   import GovernanceProductPage from '$lib/components/GovernanceProductPage.svelte';
   import { agencyCoreMessaging } from '$lib/data/marketingCopy';
 
   const product = getGovernanceProduct('proof');
-  const composition = SIGNAL_DECISION_PROOF_COMPOSITION;
 
   const faqItems = [
     {
-      question: 'What is the Proof product?',
+      question: 'What does Proof keep?',
       answer:
-        'Proof is the work history inside Control. It records the evidence, decision, person responsible, result, and recovery notes.'
+        'Proof is the work ledger inside Control. It records the evidence, the approval, the person responsible, the outcome, and how to roll it back.'
     },
     {
-      question: 'Is Proof the same as a ledger?',
+      question: 'Does Proof expose private logs or credentials?',
       answer:
-        'Proof shows what happened and why. It keeps private logs, credentials, and sensitive client data out of the public view.'
+        'No. Proof shows what happened and why, while keeping credentials, raw logs, and sensitive client data off the public view.'
     },
     {
       question: 'How does Proof connect back to Map?',
       answer:
-        'Map links the result to the step that produced it and the evidence supporting it.'
+        'Map links every finished record to the workflow step that created it and the evidence behind the call.'
     }
   ];
 
@@ -32,18 +28,18 @@
     {
       eyebrow: 'Proof graph',
       icon: 'document',
-      title: 'Evidence that survives the action',
+      title: 'Evidence that outlives short memories',
       detail:
-        'Proof keeps the source, decision, owner, outcome, receipt, rollback note, and audit trail attached to the workflow.',
+        'Proof attaches the source, approval, owner, outcome, and rollback note directly to the workflow.',
       points: ['Evidence', 'Outcome', 'Receipt', 'Rollback note']
     },
     {
       eyebrow: 'Map connection',
       icon: 'folder',
-      title: 'Every receipt points back to the map',
+      title: 'Every receipt links back to the map',
       detail:
-        'Map shows where the Proof came from, which Signal and Decision produced it, and what owner should inspect it next.',
-      points: [`Composition: ${composition.id}`, 'Hub: Map']
+        'Map shows where the record landed, which trigger and approval produced it, and who inspects it next.',
+      points: ['Linked to Map', 'Full trigger and approval trail']
     }
   ];
 
@@ -51,22 +47,22 @@
     {
       icon: 'actions' as const,
       value: 'Signal',
-      label: 'The source event and reason for review are saved as the beginning of the record.'
+      label: 'The triggering update and reason for review open the record.'
     },
     {
       icon: 'states' as const,
       value: 'Decision',
-      label: 'The human, agent, or policy judgment explains why the workflow moved, waited, or stopped.'
+      label: 'Human, agent, or policy judgment explains why the run moved, waited, or stopped.'
     },
     {
       icon: 'receipts' as const,
       value: 'Proof',
-      label: 'The proof graph preserves the evidence, outcome, receipt, and rollback note.'
+      label: 'The ledger locks in the evidence, outcome, receipt, audit trail, and rollback note.'
     },
     {
       icon: 'objects' as const,
       value: 'Map',
-      label: 'The map shows where the Proof belongs and what system relationship it affects.'
+      label: 'Map shows where that record lives and which connected systems it touched.'
     }
   ];
 
@@ -74,23 +70,23 @@
     {
       eyebrow: 'Owns',
       icon: 'document',
-      title: 'The durable record',
+      title: 'The durable ledger',
       detail:
-        'Proof owns the evidence, outcome, receipt, rollback note, audit trail, and next owner.'
+        'Every completed step saves the evidence, outcome, rollback note, audit trail, and next human owner.'
     },
     {
       eyebrow: 'Consumes',
       icon: 'plus',
-      title: 'Signal and Decision context',
+      title: 'Trigger and approval history',
       detail:
-        'Proof consumes the incoming Signal and the Decision outcome so the record explains both source and judgment.'
+        'Proof pulls in both the triggering change and the reviewer call so future readers see the cause and the judgment together.'
     },
     {
       eyebrow: 'Protects',
       icon: 'settings',
-      title: 'Public and private boundaries',
+      title: 'Separate public and private views',
       detail:
-        'Proof can show the business-readable record while keeping credentials, raw logs, and sensitive data out of the public surface.'
+        'Keep credentials, raw logs, and sensitive client data private while sharing a readable audit trail.'
     }
   ];
 
@@ -99,21 +95,21 @@
       eyebrow: 'Inbox',
       icon: 'plus',
       title: 'Signal',
-      detail: 'Capture the source context before proof is written.',
+      detail: 'Catch the triggering change before any record is written.',
       href: '/products/signal'
     },
     {
       eyebrow: 'Queue',
       icon: 'check',
       title: 'Decision',
-      detail: 'Name the judgment that produced the record.',
+      detail: 'Record the human or policy call behind the action.',
       href: '/products/decision'
     },
     {
       eyebrow: 'Map',
       icon: 'folder',
       title: 'Map',
-      detail: 'Attach each proof record to the workflow map.',
+      detail: 'Link every finished receipt to the workflow step that produced it.',
       href: '/map'
     }
   ];
@@ -122,20 +118,20 @@
     {
       label: 'Record',
       icon: 'document',
-      title: 'Define the proof record',
-      detail: 'Name the evidence, outcome, owner, receipt, and rollback note the workflow must keep.'
+      title: 'Name what must survive',
+      detail: 'List the evidence, outcome, owner, receipt, and rollback note your team will need during review.'
     },
     {
       label: 'Boundary',
       icon: 'settings',
-      title: 'Separate public from private',
-      detail: 'Show the audit trail without exposing credentials, raw logs, or sensitive client data.'
+      title: 'Keep secrets out of the story',
+      detail: 'Decide which fields belong in the shared audit trail and which stay private.'
     },
     {
       label: 'Map',
       icon: 'folder',
       title: 'Attach the receipt to the map',
-      detail: 'Make the proof record visible in the workflow where the decision happened.'
+      detail: 'Link every proof record directly to the workflow step where the decision happened.'
     }
   ];
 
@@ -149,7 +145,7 @@
 
 <SEO
   title="Proof Graph | Inside CREATE SOMETHING Control"
-  description="Proof is the ledger inside Control. Every decision keeps its evidence, its outcome, and its rollback note in one place."
+  description="Proof is the ledger inside Control. Every decision keeps its evidence, outcome, audit trail, and rollback note in one inspectable place without leaking secrets."
   keywords="app governance proof graph, workflow ledger, decision receipts, audit trail, workflow control proof"
   ogImage="/og-image.png"
   propertyName="agency"
@@ -158,8 +154,8 @@
 
 <GovernanceProductPage
   {product}
-  title="See what happened and why."
-  description="Proof connects the original task, its approval, and the result. Your team can review the record without exposing credentials, raw logs, or sensitive data."
+  title="Know what happened, who signed off, and how to undo it."
+  description="Three weeks later, the context behind an automated change has usually vanished. Proof links the incoming task, the approval, and the outcome in one ledger while keeping credentials and raw logs private."
   {heroCards}
   {pathItems}
   {detailCards}

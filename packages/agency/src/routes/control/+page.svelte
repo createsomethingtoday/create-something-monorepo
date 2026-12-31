@@ -24,26 +24,26 @@
   const controlConditions: PerformanceCondition[] = [
     {
       label: 'Pressure',
-      title: 'Test before you delegate.',
-      detail: 'Work is run against real conditions while a person is still watching it.',
+      title: 'Watch it handle real work first.',
+      detail: 'Every workflow runs under real conditions with a person in the chair before it handles routine tasks.',
       tone: 'pressure'
     },
     {
       label: 'Boundary',
-      title: 'Set clear permissions.',
-      detail: 'Agree on the task, permissions, and reasons to stop before the first run.',
+      title: 'Lock the rules before the first run.',
+      detail: 'We agree on the job, the tool permissions, and the exact reasons to stop before anything goes live.',
       tone: 'signal'
     },
     {
       label: 'Exception',
-      title: 'Ambiguity stops the run.',
-      detail: 'When the work leaves known conditions, Control waits for a named owner.',
+      title: 'Surprises stop the run.',
+      detail: 'When an input falls outside the agreed rules, Control halts the run and alerts the named owner instead of guessing.',
       tone: 'risk'
     },
     {
       label: 'Settlement',
-      title: 'See how each task ended.',
-      detail: 'See whether it completed, stopped, or recovered, with a record and a person responsible for the next step.',
+      title: 'Every run leaves a straight answer.',
+      detail: 'You see whether the task finished, stopped, or rolled back, with a record and a human owner for the next step.',
       tone: 'growth'
     }
   ];
@@ -51,23 +51,23 @@
   const operatorSurfaces: PerformanceCardItem[] = [
     {
       eyebrow: 'Signal',
-      title: 'Watch the change',
-      detail: 'Capture the source, owner, affected system, and reason the work needs attention.',
+      title: 'Catch what changed',
+      detail: 'Captures the source, owner, affected tool, and why the run called for a human.',
       href: '/products/signal',
       points: ['Operator Inbox', 'Source context', 'Named ownership']
     },
     {
       eyebrow: 'Decision',
-      title: 'Review the action',
-      detail: 'Decide whether work can run, must wait for approval, or should stop with a reason.',
+      title: 'Call run, wait, or stop',
+      detail: 'Shows what can proceed, what waits for human approval, and what stopped with a plain reason.',
       href: '/products/decision',
       points: ['Run / wait / stop', 'Approval state', 'Policy reason']
     },
     {
       eyebrow: 'Proof',
-      title: 'Preserve the result',
+      title: 'Keep the receipt and the undo',
       detail:
-        'See the result, who approved it, and how to undo it or recover if something failed.',
+        'Records the outcome, who approved it, and how to roll it back when a live run misfires.',
       href: '/products/proof',
       points: ['Audit trail', 'Recovery context', 'Workflow receipt']
     }
@@ -78,15 +78,15 @@
       eyebrow: 'Monthly',
       title: `Managed live operations. ${PUBLIC_PRICING.managedControl.longLabel}`,
       detail:
-        'For one standard-risk managed production environment. No per-agent fees. Control includes Map.',
+        'Covers one standard-risk managed production environment. No per-agent fees. Control includes Map.',
       href: agencyCoreMessaging.workflowMappingSessionHref,
       points: ['Agreed runtime oversight', 'Agreed incident response', 'Monthly operating review']
     },
     {
       eyebrow: 'Yearly',
-      title: 'Review the operating boundary each year',
+      title: 'Review the operating scope each year',
       detail:
-        'Review changes in risk, workload, and support needs before renewing the service.',
+        'Review risk, workload, and support boundaries before you renew the subscription.',
       href: agencyCoreMessaging.workflowMappingSessionHref,
       points: ['Control includes Map', 'Annual boundary review', 'Higher-risk operation is custom']
     }
@@ -97,9 +97,9 @@
       id: 'inclusion',
       label: 'Boundary',
       summary: 'Control includes Map',
-      title: 'The plan stays with the live work.',
+      title: 'The blueprint stays bolted to the machine.',
       detail:
-        'Control includes Map, so the plan stays connected to the work. It adds incoming tasks, approval checks, work history, and recovery records.',
+        'Most diagrams rot in a shared folder the week after launch. Control includes Map so the plan stays tied to live work, approvals, history, and recovery.',
       tone: 'allow',
       evidence: ['Standalone subscription', 'One governed workflow', 'One shared definition'],
       actions: [{ label: 'See Map', href: mapProduct.route }]
@@ -108,8 +108,8 @@
       id: 'surfaces',
       label: 'Operate',
       summary: 'Signal → decision → proof',
-      title: 'Three views help your team run the work.',
-      detail: 'Signal shows incoming work. Decision shows what needs approval. Proof records the outcome. All three views are included in Control.',
+      title: 'Three views. No rummaging through logs.',
+      detail: 'Signal catches incoming work. Decision holds actions that need a human call. Proof keeps the outcome and undo path. Control includes all three.',
       tone: 'review',
       receipts: ['source context', 'policy reason', 'workflow receipt']
     },
@@ -117,18 +117,18 @@
       id: 'cadence',
       label: 'Cadence',
       summary: 'Pricing and usage',
-      title: 'One management fee, with AI usage reported separately.',
+      title: 'One management fee. Separate AI usage.',
       detail:
-        'AI usage stays in your account when practical or is separately metered and reported. At 75% of forecasted monthly coverage, we schedule a capacity review—not an automatic charge. New workflows and integrations are separately scoped through Build.',
+        'AI usage stays in your account when practical, or we meter and report it separately. At 75% of forecasted monthly coverage, we schedule a capacity review with no automatic charge. New workflows and integrations are scoped separately through Build.',
       tone: 'neutral'
     },
     {
       id: 'context',
       label: 'System context',
       summary: 'Dependencies, authority, change, and proof',
-      title: 'Check access and recent changes.',
+      title: 'See what is connected and what shifted.',
       detail:
-        'See the connected tools, who has access, and what changed. Missing or outdated information remains marked for review.',
+        'Inspect every connected tool, who holds permission, and what changed recently. Stale or missing records stay visibly flagged for review instead of passing unnoticed.',
       tone: 'neutral',
       receipts: ['named owner', 'run / wait / stop', 'dated change', 'recovery path']
     }
@@ -137,7 +137,7 @@
 
 <SEO
   title="CREATE SOMETHING Control | Managed Live Operations"
-  description={`Managed live operations. ${PUBLIC_PRICING.managedControl.longLabel}, with no per-agent fees, transparent AI usage, approvals, evidence, and recovery. Supported public source stays ${PUBLIC_PRICING.publicSource.label}; Control includes Map.`}
+  description={`Post-launch oversight for live AI workflows. ${PUBLIC_PRICING.managedControl.longLabel}, with no per-agent fees, separate AI usage, human approvals, and recovery records. Supported public source stays ${PUBLIC_PRICING.publicSource.label}. Control includes Map.`}
   keywords="AI workflow control, governed execution, human approval workflow, agent audit trail, workflow recovery"
   propertyName="agency"
 />
@@ -147,8 +147,8 @@
   <PerformanceCampaignOpening
     eyebrow="CREATE SOMETHING Control"
     expression="editorial"
-    title="Keep your AI systems working after launch."
-    lede={`Control provides ongoing technical support for one agreed live environment. We monitor it, respond to incidents, and keep approvals and recovery records. ${PUBLIC_PRICING.managedControl.longLabel}. Control includes Map. It is separate from Focused technical support at $900/month; new Builds and AI usage are separate.`}
+    title="Keep your AI systems behaving after launch."
+    lede={`Staging demos behave right up until launch week. Control provides ongoing technical support for one agreed live environment after launch. We monitor it, respond to incidents, and maintain approvals and recovery records. ${PUBLIC_PRICING.managedControl.longLabel}. Control includes Map. Focused technical support at $900/month, new Builds, and AI usage are separate.`}
     density="compact"
     artifactMobilePlacement="flow"
     proof={[
@@ -170,15 +170,15 @@
   </AgencyWayfindingOpening>
   <aside class="review-boundary">
     <div class="review-boundary__inner">
-      <p><strong>Need help before launch?</strong> A <a href="/technical-review">technical review</a> checks an existing project and identifies what to fix before a pilot. Reviews and implementation are quoted separately. The $900/month starting price for Control covers agreed post-launch operations, not open-ended product development. <a href="/services#membership">Focused and Team support</a> are separate technical support memberships for diagnosis, engineering improvements, and learning.</p>
-      <AgencyWayfindingSign kind="control" label="See how Control operates" detail="Watch, hold, record and recover." href="#control-operating-story" direction="down" />
+      <p><strong>Not in production yet?</strong> Start with a <a href="/technical-review">technical review</a> to spot what needs fixing before a pilot. Reviews and implementation are quoted separately. The $900/month starting price for Control covers agreed post-launch operations, not open-ended builds. <a href="/services#membership">Focused and Team support</a> are separate memberships for diagnosis, engineering improvements, and team learning.</p>
+      <AgencyWayfindingSign kind="control" label="See how Control runs day to day" detail="Watch incoming work, hold approvals, and keep the undo path." href="#control-operating-story" direction="down" />
     </div>
   </aside>
 
   <PerformanceThesisConditions
     eyebrow="Operating principle"
-    title="Agree on the rules before the agent acts."
-    description="We record what the system may do, who approves exceptions, and how to recover when a task fails."
+    title="Write the stop rules before the agent starts."
+    description="Permission rules should never be negotiated mid-incident. We record what the system may do, who approves exceptions, and how to roll back a failed run."
     conditions={controlConditions}
     ariaLabel="Control operating principle"
   />
@@ -186,8 +186,8 @@
   <PerformanceNarrativeStage
     id="control-operating-story"
     eyebrow="One governed product"
-    title="See what needs attention and what happened."
-    description="Support keeps the operating context between reviews. Review incoming work, approve actions, and check results within the agreed response and scope boundaries."
+    title="See what needs a decision and what already ran."
+    description="We keep the operating context current between reviews. Inspect incoming work, approve protected steps, and audit results inside your agreed response and scope boundaries."
     scenes={controlScenes}
     ariaLabel="Control operating story"
   >
@@ -196,7 +196,7 @@
         <aside class="control-loop" aria-label="CREATE SOMETHING Control operating loop">
           <div>
             <span>01</span><strong>Signal</strong>
-            <p>Watch the source.</p>
+            <p>Catch incoming change.</p>
           </div>
           <div>
             <span>02</span><strong>Decision</strong>
@@ -204,9 +204,9 @@
           </div>
           <div>
             <span>03</span><strong>Proof</strong>
-            <p>Record the outcome.</p>
+            <p>Log result and undo.</p>
           </div>
-          <footer><span>Shared context</span><strong>{mapProduct.name}</strong></footer>
+          <footer><span>Included map</span><strong>{mapProduct.name}</strong></footer>
         </aside>
       {:else if scene.id === 'surfaces'}
         <PerformanceCardGrid
@@ -229,20 +229,20 @@
   <aside class="route-handoff" aria-label="Control next steps">
     <div class="route-handoff__inner">
       <p class="route-handoff__current">Current path · Control · post-launch operations</p>
-      <p class="route-handoff__context">Next, bring the running workflow to a mapping session. Control includes Map; new workflows and integrations need a separate Build scope.</p>
-      <a class="route-handoff__return" href="/products#choose-product"><span aria-hidden="true">←</span> Compare paths</a>
+      <p class="route-handoff__context">Bring the live workflow you want monitored to a mapping session. Control includes Map. New workflows and integrations require a separate Build scope.</p>
+      <a class="route-handoff__return" href="/products#choose-product"><span aria-hidden="true">←</span> Compare all paths</a>
       <div class="route-handoff__links">
-        <AgencyWayfindingSign kind="map" label="See the included Map" href="/map" detail="Keep the plan connected to the work." />
-        <AgencyWayfindingSign kind="build" label="Explore Agent Foundation" href="/agent-foundation" detail="Explore a separately scoped Build." />
+        <AgencyWayfindingSign kind="map" label="See the included Map" href="/map" detail="Keep the workflow plan attached to live work." />
+        <AgencyWayfindingSign kind="build" label="Explore Agent Foundation" href="/agent-foundation" detail="Scope a separate Build for a new workflow or integration." />
       </div>
     </div>
   </aside>
 
   <PerformanceConversionHandoff
     expression="editorial"
-    eyebrow="Choose the next boundary"
-    title="Define the workflow or bring the one already running."
-    description="Bring a live workflow that needs monitoring and support. If you need a new workflow or integration, we’ll quote that separately through Build."
+    eyebrow="Next boundary"
+    title="Bring the workflow that already makes you nervous."
+    description="Bring a live workflow that needs monitoring, approvals, and a recovery plan. Need a new workflow or integration instead? We quote that separately through Build."
     handoff={{
       owner: 'Workflow operator',
       authority: 'Named approval boundary',

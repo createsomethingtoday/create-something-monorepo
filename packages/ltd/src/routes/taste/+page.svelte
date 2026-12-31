@@ -99,7 +99,7 @@
         { label: 'Agent context', value: 'Active', href: '/llm.txt' },
         { label: 'Context API', value: 'Active', href: '/api/taste/context' },
         { label: 'Performance Lab', value: 'Required', href: '/standards' },
-        { label: 'Self healing', value: 'Partial' }
+        { label: 'Rule updates', value: 'Human-reviewed' }
       ]
     }
   ]);
@@ -116,8 +116,8 @@
       title: 'Review gate',
       items: [
         { label: 'Feed discovery', value: 'Proposal only' },
-        { label: 'Human interface', value: 'Agent and mobile first' },
-        { label: 'Copy rule', value: 'Plain, direct, outcome first' },
+        { label: 'Review surface', value: 'Agent and mobile first' },
+        { label: 'Copy rule', value: 'Plain, direct, takeaway first' },
         { label: 'Design rule', value: 'Light, legible, proof nearby' }
       ]
     }
@@ -134,8 +134,8 @@
     {
       title: 'Output',
       items: [
-        { label: 'Principles', value: 'decision language' },
-        { label: 'Standards', value: 'AI-ready context pack' },
+        { label: 'Principles', value: 'plain decision language' },
+        { label: 'Standards', value: 'agent-ready context pack' },
         { label: 'Implementation', value: 'site, product, workflow' }
       ]
     }
@@ -146,25 +146,25 @@
       eyebrow: '01',
       icon: 'folder',
       title: 'Reference corpus',
-      detail: 'Gather the visual, product, and workflow examples that show what good already means.'
+      detail: 'Gather the visual, product, and workflow examples that already show what good looks like.'
     },
     {
       eyebrow: '02',
       icon: 'search',
       title: 'Taste principles',
-      detail: 'Read the corpus for repeatable judgment: restraint, hierarchy, pacing, and proof.'
+      detail: 'Distill the references into repeatable calls on restraint, hierarchy, pacing, and proof.'
     },
     {
       eyebrow: '03',
       icon: 'document',
       title: 'Reusable standards',
-      detail: 'Turn subjective preference into artifacts an operator, designer, or agent can follow.'
+      detail: 'Turn unwritten intuition into documents a designer, engineer, or model can follow without guessing.'
     },
     {
       eyebrow: '04',
       icon: 'settings',
       title: 'Implementation direction',
-      detail: 'Apply the standards to a page, product surface, content system, or automation workflow.'
+      detail: 'Apply those rules to live pages, product interfaces, copy, and daily delivery.'
     }
   ];
 
@@ -172,28 +172,28 @@
     {
       eyebrow: 'Surface',
       icon: 'folder',
-      title: 'Gallery informs proof',
-      detail: '/taste reads synced D1 examples and resources from the arena-taste corpus.',
+      title: 'Gallery reads live sync',
+      detail: '/taste renders synced D1 examples and resources from the arena-taste corpus.',
       href: '#taste-operating-story-sources'
     },
     {
       eyebrow: 'Context',
       icon: 'document',
-      title: 'Corpus informs agents',
+      title: 'Corpus feeds agents',
       detail: '/llm.txt and /api/taste/context expose principles, source channels, and token mappings.',
       href: '/api/taste/context'
     },
     {
       eyebrow: 'Canon',
       icon: 'settings',
-      title: 'References inform standards',
-      detail: 'The context maps Rams, Swiss design, motion, and minimalism into reusable design language.'
+      title: 'References shape standards',
+      detail: 'The context maps Rams, Swiss design, motion, and restraint into shared Canon rules.'
     },
     {
-      eyebrow: 'Status',
+      eyebrow: 'Limit',
       icon: 'warning',
-      title: 'Self healing is partial',
-      detail: 'Sync can refresh records, but canon and product standards still need operator approval.'
+      title: 'Sync updates records, not rules',
+      detail: 'Scheduled sync refreshes reference records. Operators still approve every change to Canon or product standards.'
     }
   ];
 
@@ -201,45 +201,45 @@
     {
       eyebrow: 'Observe',
       icon: 'search',
-      title: 'Search the feed for Performance Lab signals',
-      detail: 'Use Are.na discovery to propose references with literal offers, quiet surfaces, visible proof, and direct actions.'
+      title: 'Scan the feed for clear signals',
+      detail: 'Use Are.na discovery to flag references with literal offers, calm layouts, visible proof, and clear actions.'
     },
     {
       eyebrow: 'Translate',
       icon: 'settings',
-      title: 'Convert patterns into Canon',
-      detail: 'Use owned tokens and primitives for light surfaces, crisp borders, compact navigation, and readable hierarchy.'
+      title: 'Map patterns into Canon',
+      detail: 'Translate working patterns into Canon tokens for light surfaces, crisp borders, compact navigation, and clear hierarchy.'
     },
     {
       eyebrow: 'Audit',
       icon: 'check',
-      title: 'Review from an operator phone',
-      detail: 'Give the human a mobile-first approve, reject, or redirect interface while the agent carries the full context.'
+      title: 'Review from a phone',
+      detail: 'Approve, reject, or redirect a proposal from a phone while the agent holds the full diff.'
     },
     {
       eyebrow: 'Improve',
       icon: 'arrow-right',
-      title: 'Ship reviewed corrections',
-      detail: 'Let TASTE propose design and language updates, then promote them through normal checks and operator approval.'
+      title: 'Ship only what passes',
+      detail: 'Propose visual and copy edits from reviewed references, then promote changes through normal checks and human approval.'
     }
   ];
 
   const principleCards: PerformanceCardItem[] = [
     {
-      title: 'Negative Space',
-      detail: 'Let elements breathe. Absence is presence.'
+      title: 'Negative space',
+      detail: 'Leave room around the work. Empty space does half the explaining.'
     },
     {
-      title: 'Monochrome First',
-      detail: 'Color as emphasis, not decoration.'
+      title: 'Monochrome first',
+      detail: 'Reserve color for state and signal, never habit.'
     },
     {
-      title: 'Typography as Structure',
-      detail: 'Type creates hierarchy without ornament.'
+      title: 'Typography as structure',
+      detail: 'Let size, weight, and spacing build the hierarchy before reaching for boxes.'
     },
     {
-      title: 'Purposeful Motion',
-      detail: 'Animation reveals state and guides attention.'
+      title: 'Purposeful motion',
+      detail: 'Move elements to clarify state, not for spectacle.'
     }
   ];
 
@@ -247,20 +247,20 @@
     {
       label: 'Audit',
       icon: 'search',
-      title: 'Map the current taste signals',
-      detail: 'Pull the strongest internal, external, and competitor references into one corpus.'
+      title: 'Gather the real signals',
+      detail: 'Pull your strongest internal work, outside references, and competitor benchmarks into one inspectable corpus.'
     },
     {
       label: 'System',
       icon: 'document',
-      title: 'Package the standards',
-      detail: 'Translate the corpus into principles, source rules, and implementation criteria.'
+      title: 'Write down the judgment',
+      detail: 'Turn the corpus into clear principles, source rules, and concrete review criteria.'
     },
     {
       label: 'Deploy',
       icon: 'arrow-right',
-      title: 'Use it where money moves',
-      detail: 'Apply the taste system to web, product, content, and AI-assisted delivery.'
+      title: 'Put it to work',
+      detail: 'Feed the standards into your site, product UI, content, and daily agent context.'
     }
   ];
 
@@ -268,18 +268,18 @@
     {
       id: 'system',
       label: 'System',
-      summary: 'Corpus to correction',
+      summary: 'Corpus to standard',
       title: 'Turn curation into an operating standard.',
-      detail: 'Follow the corpus through the commercial deliverable, the current evidence boundary, and the Performance Lab correction loop.',
+      detail: 'Follow references from a pinned Are.na block to a team deliverable, live agent context, and human-reviewed updates.',
       tone: 'allow',
-      evidence: ['Reference corpus', 'Agent context', 'Reviewed corrections']
+      evidence: ['Reference corpus', 'Agent context', 'Reviewed updates']
     },
     {
       id: 'sources',
       label: 'Sources',
       summary: 'Primary + external',
-      title: 'Inspect where the judgment comes from.',
-      detail: 'The source channels keep the system grounded in human-curated material rather than unexplained preference.',
+      title: 'Show where the judgment comes from.',
+      detail: 'Public source channels keep every design call tied to human-curated work instead of unnamed preference.',
       tone: 'review',
       receipts: ['CREATE SOMETHING channels', 'External discovery channels']
     },
@@ -287,17 +287,17 @@
       id: 'references',
       label: 'References',
       summary: 'Images + resources',
-      title: 'Study the complete corpus in context.',
-      detail: 'Visual examples and supporting resources remain directly inspectable without making every reference compete for the first page view.',
+      title: 'Browse the full archive in context.',
+      detail: 'Saved images and reading links stay one click away without burying the explanation under a wall of thumbnails.',
       tone: 'neutral',
-      receipts: ['Curated images', 'Links', 'Source metadata']
+      receipts: ['Curated images', 'Reading links', 'Source metadata']
     },
     {
       id: 'principles',
       label: 'Principles',
       summary: 'Derived judgment',
       title: 'Name what the corpus teaches.',
-      detail: 'The final scene translates references into reusable decisions about space, color, typography, and motion.',
+      detail: 'Turn a stack of examples into four clear rules for space, color, type, and motion.',
       tone: 'neutral',
       evidence: ['Negative space', 'Monochrome first', 'Typography as structure', 'Purposeful motion']
     }
@@ -305,8 +305,8 @@
 </script>
 
 <SEO
-  title="Taste Pattern"
-  description="Visual references, source channels, and derived principles that make CREATE SOMETHING taste inspectable before it becomes a standard."
+  title="Taste pattern"
+  description="Visual references, source channels, and derived principles that turn CREATE SOMETHING taste from a shrug into an inspectable standard."
   keywords="minimalist design, visual references, design inspiration, Dieter Rams, Swiss design, Canon, Are.na curation"
   propertyName="ltd"
   breadcrumbs={[
@@ -320,20 +320,20 @@
   variant="hero"
   layout="split"
   titleLevel="h1"
-  eyebrow="Visual Reference"
+  eyebrow="Visual reference"
   title="Make taste inspectable."
-  description="Human-curated visual references from Are.na, source channels, and derived principles that show why a design decision earns its place."
+  description="Most teams talk about taste like weather. We collect references on Are.na, list the source channels, and write down the rules so humans and agents can argue from evidence."
 >
   {#snippet actions()}
-    <Button href="/taste/insights">Inspect Pattern</Button>
-    <Button href="#taste-operating-story-sources" variant="secondary">View Sources</Button>
+    <Button href="/taste/insights">Inspect the pattern</Button>
+    <Button href="#taste-operating-story-sources" variant="secondary">View sources</Button>
   {/snippet}
 
   {#snippet aside()}
     <PerformanceMetadataRail
       eyebrow="Proof rail"
       title="Taste reference state"
-      description="Managed as inspectable evidence, not decoration."
+      description="Tracked like a bibliography, not a private hunch."
       groups={tasteMetadataGroups}
       tags={['human curation', 'source channels', 'derived principles']}
       ariaLabel="Taste reference metadata"
@@ -345,7 +345,7 @@
   id="taste-operating-story"
   eyebrow="Taste system"
   title="Collect. Inspect. Translate."
-  description="The corpus, its provenance, its references, and its derived principles now form one focused operating surface instead of eight competing page chapters."
+  description="Follow the chain in one place: where references come from, what sits in the archive, and which rules we derive."
   scenes={tasteScenes}
   ariaLabel="Taste system evidence path"
 >
@@ -357,19 +357,19 @@
   variant="white"
   layout="split"
   eyebrow="Taste system"
-  title="Turn taste into standards a team can execute."
-  description="TASTE is the commercial angle for the Are.na corpus: a way to convert human curation into product standards, creative direction, and AI context that can shape revenue-generating work."
+  title="Turn taste into standards a team can use."
+  description="A folder of screenshots won't keep generated UI on brand. TASTE turns curated references into written standards, creative direction, and machine-readable context for product work."
 >
   {#snippet actions()}
-    <Button href="https://createsomething.agency">Build This For Your Product</Button>
-    <Button href="#taste-operating-story-sources" variant="secondary">Inspect The Corpus</Button>
+    <Button href="https://createsomething.agency/practice?source=ltd&intent=taste-system">Build a taste system</Button>
+    <Button href="#taste-operating-story-sources" variant="secondary">Inspect the corpus</Button>
   {/snippet}
 
   {#snippet aside()}
     <PerformanceMetadataRail
       eyebrow="Deliverable"
       title="Taste system report"
-      description="A practical artifact for founders, teams, and agents."
+      description="Readable by founders, designers, and models."
       groups={sampleTasteSystemGroups}
       tags={['reference corpus', 'decision standards', 'implementation']}
       ariaLabel="Taste system deliverable metadata"
@@ -391,21 +391,21 @@
   variant="soft"
   layout="split"
   eyebrow="Operating evidence"
-  title="How TASTE informs CREATE SOMETHING today."
-  description="TASTE is already feeding the public proof surface, the agent-readable context layer, and the canon vocabulary. It is not complete self-healing yet: the system can ingest and refresh references, but it does not automatically rewrite standards or deploy product changes without review."
+  title="What TASTE actually runs today."
+  description="TASTE feeds this public gallery, the agent context endpoints, and the Canon vocabulary. Scheduled sync refreshes references from Are.na, but it does not rewrite standards or ship code without human review."
 >
   {#snippet actions()}
-    <Button href="/llm.txt">Read Agent Context</Button>
-    <Button href="/api/taste/context" variant="secondary">Inspect Context API</Button>
+    <Button href="/llm.txt">Read agent context</Button>
+    <Button href="/api/taste/context" variant="secondary">Inspect context API</Button>
   {/snippet}
 
   {#snippet aside()}
     <PerformanceMetadataRail
       eyebrow="Observed"
       title="Current system state"
-      description="Evidence from the live corpus and exposed context surfaces."
+      description="Live counts and verified limits from the current corpus."
       groups={tasteEvidenceGroups}
-      tags={['active context', 'partial automation', 'operator gated']}
+      tags={['active context', 'scheduled sync', 'human-reviewed']}
       ariaLabel="Taste system evidence metadata"
     />
   {/snippet}
@@ -424,20 +424,20 @@
   id="performance-loop"
   variant="white"
   layout="split"
-  eyebrow="Continuous improvement"
-  title="Use TASTE to keep Performance Lab sharp."
-  description="The loop is not passive inspiration. TASTE should continuously compare CREATE SOMETHING surfaces against the Performance Lab standard, translate useful references into Canon primitives, and produce reviewed design and language corrections through an agent-first, mobile-first operator interface."
+  eyebrow="Review loop"
+  title="Keep Performance Lab sharp."
+  description="Inspiration boards gather dust unless they meet live pages. This review loop compares CREATE SOMETHING pages against Performance Lab, maps useful patterns into Canon, and routes proposed edits through human approval."
 >
   {#snippet actions()}
-    <Button href="/standards">Read The Standard</Button>
-    <Button href="/taste/insights" variant="secondary">Inspect Signals</Button>
+    <Button href="/standards">Read the standard</Button>
+    <Button href="/taste/insights" variant="secondary">Inspect signals</Button>
   {/snippet}
 
   {#snippet aside()}
     <PerformanceMetadataRail
-      eyebrow="Control loop"
+      eyebrow="Review loop"
       title="Performance Lab benchmark"
-      description="A reusable review path for product, site, and agent-output improvements."
+      description="How references become reviewed edits for pages, products, and agent output."
       groups={performanceLoopGroups}
       tags={['performance language', 'owned canon', 'reviewed corrections']}
       ariaLabel="Performance Lab loop metadata"
@@ -492,7 +492,7 @@
   <section class="gallery-section">
     <div class="max-w-7xl mx-auto px-6">
       <h2 class="section-title">Visual References</h2>
-      <p class="section-subtitle">{data.examples.length} curated images from Are.na</p>
+      <p class="section-subtitle">{data.examples.length} curated images pulled from Are.na</p>
 
       <div class="masonry-grid">
         {#each data.examples as example, index}
@@ -531,7 +531,7 @@
   <section class="resources-section">
     <div class="max-w-4xl mx-auto px-6">
       <h2 class="section-title">Resources</h2>
-      <p class="section-subtitle">Links, articles, and references</p>
+      <p class="section-subtitle">Links, essays, and references that earned a spot on the shelf</p>
 
       <div class="resources-list">
         {#each data.resources as resource}
@@ -547,7 +547,7 @@
             </div>
             {#if resource.url}
               <a href={resource.url} target="_blank" rel="noopener" class="resource-link">
-                Open source
+                Visit source
               </a>
             {/if}
           </div>
@@ -563,7 +563,7 @@
   variant="soft"
   eyebrow="Derived principles"
   title="What the corpus teaches."
-  description="Taste is not imitation. References reveal the aesthetic; implementations express it."
+  description="Taste isn't copying your favorite screenshot. References point at the rule; your own build has to earn it."
 >
   {#snippet after()}
     <PerformanceCardGrid
@@ -582,14 +582,14 @@
 
 <PerformanceConversionHandoff
   eyebrow="Taste system sprint"
-  title="Build a taste system your team and agents can use."
-  description="Use TASTE to turn curation into direction for pages, product surfaces, content systems, and AI-assisted delivery."
+  title="Build a taste system your team and models can follow."
+  description="Turn scattered bookmarks into written rules for pages, product interfaces, copy, and AI-assisted work."
   steps={businessCtaItems}
   handoff={{ owner: 'Design owner', authority: 'Approved taste corpus', proof: 'References + implementation criteria', state: 'review' }}
 >
   {#snippet actions()}
-    <Button href="https://createsomething.agency">Start With A Taste System</Button>
-    <Button href="https://www.are.na/create-something" variant="secondary">Inspect The Source Channel</Button>
+    <Button href="https://createsomething.agency/practice?source=ltd&intent=taste-system">Start a taste system</Button>
+    <Button href="https://www.are.na/create-something" variant="secondary">Browse the source channel</Button>
   {/snippet}
 </PerformanceConversionHandoff>
 

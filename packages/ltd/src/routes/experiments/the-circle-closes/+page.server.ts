@@ -1,12 +1,10 @@
 /**
  * The Circle Closes - Data Loader
  *
- * Loads data for the hermeneutic circle experiment:
+ * Loads live data for the hermeneutic circle experiment:
  * - Triad audit scores (self-audit)
- * - Circle state (connections between properties)
- * - Evidence (practice validating principles)
- *
- * "The tool reveals its own concealment."
+ * - Circle state (connections and gaps between properties)
+ * - Evidence (practice testing principles)
  */
 
 import type { PageServerLoad } from './$types';
@@ -145,12 +143,12 @@ export const load: PageServerLoad = async ({ platform, fetch }) => {
 		id: 'the-circle-closes',
 		slug: 'the-circle-closes',
 		title: 'The Circle Closes',
-		subtitle: 'A Hermeneutic Experiment',
+		subtitle: 'Testing our own standards in public',
 		description:
-			'Demonstrating all three arcs of the hermeneutic circle: self-audit, visibility, and feedback. The system reveals itself through itself.',
-		excerpt_short: 'The hermeneutic circle made operational',
+			'Three live checks on the hermeneutic circle: grading our own code, mapping links across all four properties, and logging whether practice backs up the Canon.',
+		excerpt_short: 'The hermeneutic circle tested against live code',
 		excerpt_long:
-			'This experiment unifies three demonstrations: (1) the codebase auditing itself against its own philosophy, (2) the connections between properties made visible, and (3) evidence from practice informing the canon. Together, they prove the circle can close.',
+			'This experiment connects three live checks. The codebase grades itself against its own rules, maps links and gaps across all four properties, and logs whether practice backs up the Canon.',
 		category: 'meta',
 		tags: ['Hermeneutics', 'Heidegger', 'Self-Reference', 'The Circle'],
 		reading_time_minutes: 7,
