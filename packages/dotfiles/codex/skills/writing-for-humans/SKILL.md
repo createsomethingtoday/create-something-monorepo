@@ -1,6 +1,6 @@
 ---
 name: writing-for-humans
-description: Draft or edit clear nonfiction for real human readers while preserving facts, citations, uncertainty, technical meaning, and CREATE SOMETHING’s Canon voice (precise, capable, human, accountable). Use for operator instructions, runbooks, onboarding, documentation, reports, proposals, arguments, technical explanations, case studies, teaching, public copy, and messages.
+description: Draft or edit clear nonfiction while preserving facts, citations, technical meaning, uncertainty, and CREATE SOMETHING's Canon voice. Routes brand copy to our dry, whimsical, self-aware, helpful voice and operational prose to STE clarity. Use for operator instructions, runbooks, onboarding, documentation, reports, proposals, arguments, technical explanations, case studies, teaching, public copy, and messages.
 ---
 
 # Writing for humans
@@ -11,14 +11,19 @@ Optimize for use, not a detector score. Light writing has low cognitive load: th
 
 ## Apply the voice
 
-Use ASD-STE100 as the writing foundation for all CREATE SOMETHING writing. Follow the shared voice guide's STE rules, terminology process, and conformance boundary. These rules take precedence over conflicting style advice in supporting references, including advice about contractions, metaphors, or sentence variety. Other brands retain their own authorized standards.
+Apply the 2026-12-30 operator-approved **job split** for all CREATE SOMETHING writing:
 
-For CREATE SOMETHING work, read [the approved voice guide](references/create-something-voice.md) before drafting or revising. It is the shared voice source for this skill and the repository’s Voice Canon. Apply its property emphasis without forcing internal vocabulary into unrelated work. For another brand, preserve that brand’s approved voice and use this skill’s clarity workflow.
+- **Brand, editorial, marketing, headlines, intros, newsletters, social, and UI microcopy:** Use our whimsical, dryly sarcastic, self-aware, helpful voice, tilted a touch drier. Aim dry sarcasm upward at AI hype and inward at our own over-engineering, never at the reader. Build on our **precise, capable, human, accountable** foundation. Contractions and concrete dry imagery are welcome. Keep sentences crisp and scannable, stay at 25 words or fewer on STE-checked active `.agency` conversion routes, and earn fresh phrasing from each page's subject.
+- **Procedures, runbooks, approval gates, commercial terms, pricing, ownership, legal copy, and claim boundaries:** Keep ASD-STE100-aligned clarity. Use active voice, exact actors, conditions first, a 20-word procedure limit, and a 25-word description limit. Follow consistent terminology. Omit contractions and figurative language across every STE-governed section.
+
+Wit never delays, hides, or weakens a CTA, boundary, price, owner, or next step. Other brands retain their own authorized standards.
+
+For CREATE SOMETHING work, read [the approved voice guide](references/create-something-voice.md) before drafting or revising. It is the shared voice source for this skill and the repository's Voice Canon. Apply its property registers (`.agency`, `.ltd`, `.io`, `.space`) without forcing internal vocabulary into unrelated work. For another brand, preserve that brand's approved voice and use this skill's clarity workflow.
 
 Use this skill automatically for relevant writing work, or invoke it explicitly:
 
 ```text
-$writing-for-humans Rewrite this for CREATE SOMETHING’s Canon voice. Keep the facts and uncertainty intact: [text]
+$writing-for-humans Rewrite this for CREATE SOMETHING's Canon voice. Keep the facts and uncertainty intact: [text]
 ```
 
 Return the requested writing. Keep internal checks and source retrieval out of the deliverable unless the user asks for a review. If a missing fact prevents an accurate claim, flag the gap without filling it in.
@@ -38,9 +43,9 @@ Keep property voice intact. Explain owned terms in plain language where the read
 3. Build the smallest useful framework stack for the artifact job. Do not apply every framework.
 4. Group two to four supporting ideas beneath the answer. Put evidence, examples, limits, and qualifications under the idea they support.
 5. Give each paragraph one job. Connect the paragraph's claim, evidence or example, meaning, and next point.
-6. Repair difficult sentences: make the main character the subject, express the main action as a verb, begin with familiar context, and place important new information near the end.
-7. Remove throat-clearing, repeated conclusions, inflated phrasing, hidden verbs, and unnecessary choices. For CREATE SOMETHING, check STE sentence limits, word meanings, verb forms, and consistent terminology. Record unresolved terms and preserved source text before making any conformance claim.
-8. Read once for factual integrity, once for reader use, and once aloud for voice and rhythm. For CREATE SOMETHING work, apply the Canon test and check all four pillars in the approved voice guide.
+6. Repair difficult sentences: make the main character the subject and express the main action as a verb. Begin with familiar context, and place important new information near the end.
+7. Remove throat-clearing, repeated conclusions, inflated phrasing, hidden verbs, and unnecessary choices. For procedures, runbooks, approval gates, commercial terms, pricing, ownership, legal copy, and claim boundaries, check STE limits, word meanings, verb forms, and terminology. For brand and editorial copy, keep dry wit grounded in real objects and confirm no metaphor delays or blurs the answer. Keep active `.agency` conversion sentences at 25 words or fewer. Record unresolved terms and preserved source text before making any conformance claim.
+8. Read once for factual integrity, once for reader use, and once aloud for voice and rhythm. For CREATE SOMETHING work, apply the Canon test and verify the job split. Check both the four voice traits and four pillars in the approved voice guide.
 
 ## Draft, edit, and learn
 
@@ -58,14 +63,15 @@ When the user asks to improve an ongoing writing practice, choose one recurring 
 
 Select only the row that matches the artifact's main job. Read its reference before drafting or making a structural edit.
 
-| Artifact job                                           | Required stack                                                          | Reference                                                       |
-| ------------------------------------------------------ | ----------------------------------------------------------------------- | --------------------------------------------------------------- |
-| Operator instructions, runbook, onboarding, navigation | Plain language, answer-first structure, sentence clarity, revision      | [operator-instructions.md](references/operator-instructions.md) |
-| Report or proposal                                     | Answer-first structure, grouped supports, sentence clarity, revision    | [reports-and-arguments.md](references/reports-and-arguments.md) |
-| Argument or research article                           | Existing conversation, response, reasons, counterargument, significance | [reports-and-arguments.md](references/reports-and-arguments.md) |
-| Technical explanation                                  | Topic flow, visible actors and actions, familiar-to-new information     | [sentence-clarity.md](references/sentence-clarity.md)           |
-| Case study or presentation                             | Answer-first structure; add And-But-Therefore when movement helps       | [reports-and-arguments.md](references/reports-and-arguments.md) |
-| Teaching or memorable public prose                     | Core workflow; add a memorability check only after clarity and evidence | [reports-and-arguments.md](references/reports-and-arguments.md) |
+| Artifact job                                                                                 | Required stack                                                           | Reference                                                         |
+| -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ----------------------------------------------------------------- |
+| Brand, editorial, marketing, headlines, intros, newsletters, social, and UI microcopy        | Four voice traits, four pillars, job split, property register, Canon test | [create-something-voice.md](references/create-something-voice.md) |
+| Operator instructions, runbooks, approval gates, terms, legal copy, onboarding, operator nav | STE clarity, plain language, answer-first structure, sentence clarity    | [operator-instructions.md](references/operator-instructions.md)   |
+| Report or proposal                                                                           | Answer-first structure, grouped supports, sentence clarity, revision     | [reports-and-arguments.md](references/reports-and-arguments.md)   |
+| Argument or research article                                                                 | Existing conversation, response, reasons, counterargument, significance  | [reports-and-arguments.md](references/reports-and-arguments.md)   |
+| Technical explanation                                                                        | Topic flow, visible actors and actions, familiar-to-new information      | [sentence-clarity.md](references/sentence-clarity.md)             |
+| Case study or presentation                                                                   | Answer-first structure; add And-But-Therefore when movement helps        | [reports-and-arguments.md](references/reports-and-arguments.md)   |
+| Teaching or memorable public prose                                                           | Core workflow; add a memorability check only after clarity and evidence  | [reports-and-arguments.md](references/reports-and-arguments.md)   |
 
 Use [examples.md](references/examples.md) when the draft is still abstract or the correct transformation is unclear. Calibrate artifact routing against `scripts/prose-quality/evals/writing-tasks.v1.json` for repo work.
 
@@ -109,6 +115,6 @@ Finish consequential publication with a human final read. A green linter proves 
 
 ## Attribution
 
-The workflow combines plain-language usability with answer-first organization, visible characters and actions, reader-expectation information flow, and subtractive revision. It draws on Barbara Minto, Joseph Williams, George Gopen and Judith Swan, William Zinsser, Gerald Graff and Cathy Birkenstein, Randy Olson, and Chip and Dan Heath. It also adapts clear-writing principles from `softaworks/agent-toolkit`'s MIT-licensed `writing-clearly-and-concisely` skill without vendoring its prompt.
+The workflow combines plain-language usability with answer-first organization, visible characters and actions, reader-expectation information flow, and subtractive revision. It draws on Barbara Minto, Joseph Williams, George Gopen, Judith Swan, and William Zinsser. It also draws on Gerald Graff, Cathy Birkenstein, Randy Olson, and Chip and Dan Heath. It adapts clear-writing principles from `softaworks/agent-toolkit`'s MIT-licensed `writing-clearly-and-concisely` skill without vendoring its prompt.
 
 The deliberate practice loop also draws on Gergely Orosz's [Becoming a Better Writer](https://newsletter.pragmaticengineer.com/p/becoming-a-better-writer): separate drafting and editing, ask specific feedback questions, study effective examples, and practice on recurring work.

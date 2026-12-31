@@ -8,16 +8,16 @@
 
   const datasets: PerformanceCardItem[] = [
     {
-      eyebrow: 'Live data',
+      eyebrow: 'Live feed',
       icon: 'settings',
       title: 'NBA Analytics',
       href: '/data/nba',
       detail:
-        'Inspect real-time NBA game data with play-by-play, box scores, shot networks, and pace analysis.',
+        'Basketball is a noisy stress test: play-by-play updates, box scores, shot networks, and pace metrics refreshing while the clock runs.',
       points: [
-        'Worker-backed data with rate limiting and caching',
-        'Historical snapshots for repeatable analysis',
-        'Runtime surface built for inspection, not decoration'
+        'Worker-backed proxy with caching and rate limits',
+        'Historical snapshots so you can compare games after the buzzer',
+        'Built to inspect feed behavior, not hang on a lobby TV'
       ]
     }
   ];
@@ -25,7 +25,7 @@
 
 <SEO
   title="Data Studio"
-  description="Live data dashboards with real-time updates. Explore NBA analytics, player synergies, and league insights."
+  description="Live dashboards tested against polling loops, Worker caches, and rate limits. Start with NBA game feeds, shot networks, and historical snapshots."
   keywords="data studio, live dashboards, NBA analytics, real-time data, Cloudflare Workers"
   propertyName="space"
   breadcrumbs={[
@@ -38,8 +38,8 @@
   variant="hero"
   titleLevel="h1"
   eyebrow="Live data"
-  title="Inspect the runtime data before you trust the pattern."
-  description="Data Studio is the workbench surface for dashboards, historical snapshots, and derived metrics that need to stay useful under refresh and caching conditions."
+  title="Mock data behaves. Live feeds don't."
+  description="Data Studio is where we test dashboards, historical snapshots, and derived stats against live refresh loops, Worker caches, and rate limits."
 >
   {#snippet after()}
     <PerformanceCardGrid items={datasets} columns={1} ariaLabel="Available live data surfaces" />

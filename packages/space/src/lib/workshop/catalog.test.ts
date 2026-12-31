@@ -8,6 +8,10 @@ describe('public workshop discovery', () => {
     expect(filterProjects('workflow', 'Building block').map((p) => p.slug)).toContain(
       'workflow-runtime'
     );
+    expect(filterProjects('database').map((p) => p.slug)).toContain('three-tier-framework');
+    expect(filterProjects('automation').map((p) => p.slug)).toContain('three-tier-framework');
+    expect(filterProjects('judgment').map((p) => p.slug)).toContain('three-tier-framework');
+    expect(filterProjects('design').map((p) => p.slug)).toContain('canon-tokens');
     expect(filterProjects('', 'Skill')).toHaveLength(6);
     expect(filterProjects('no-such-project-958')).toEqual([]);
   });

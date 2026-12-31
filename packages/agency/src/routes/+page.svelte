@@ -4,11 +4,18 @@
   import { PUBLIC_PRICING } from '$lib/data/publicPricing';
 
   const services = [
-    { name: 'AI-native technical support membership', description: 'Recurring diagnosis, engineering improvements and learning support within an agreed scope.', type: 'Membership', price: PUBLIC_PRICING.membership.monthlyUsd, priceDescription: `${PUBLIC_PRICING.membership.label}; ${PUBLIC_PRICING.membership.terms}` },
+    {
+      name: 'AI-native technical support membership',
+      description:
+        'Recurring troubleshooting, engineering fixes, and hands-on team support within an agreed scope.',
+      type: 'Membership',
+      price: PUBLIC_PRICING.membership.monthlyUsd,
+      priceDescription: `${PUBLIC_PRICING.membership.label}; ${PUBLIC_PRICING.membership.terms}`
+    },
     {
       name: 'Map',
       description:
-        'A workflow plan that identifies tasks, people, tools, and possible uses for AI.',
+        'A plain-English workflow map showing tasks, owners, tools, and where AI belongs.',
       type: 'First workflow map',
       price: 0,
       priceDescription: `${PUBLIC_PRICING.map.publicStarterLabel}; ${PUBLIC_PRICING.map.workspaceLabel}`
@@ -16,14 +23,14 @@
     {
       name: 'Agent Foundation',
       description:
-        'Software that uses AI to perform one agreed task. Includes code, instructions, tests, and a handover.',
+        'Working software for one agreed AI task, delivered with code, tests, a runbook, and a handoff.',
       type: 'Fixed-scope Build',
       priceDescription: 'Quoted after fit; production promoted separately'
     },
     {
       name: 'Ongoing Workflow Control',
       description:
-        'Ongoing monitoring, incident response, and regular reviews for AI systems already in use.',
+        'Monitoring, incident response, and scheduled checks for AI workflows running in production.',
       type: 'Operating Plan',
       price: PUBLIC_PRICING.managedControl.startingMonthlyUsd,
       priceDescription: `${PUBLIC_PRICING.managedControl.longLabel}; separately agreed managed Control scope`
@@ -31,7 +38,7 @@
     {
       name: 'Enterprise Extension',
       description:
-        'Custom work for teams with higher volumes, stricter requirements, or several connected systems.',
+        'Custom engineering for teams with higher volume, stricter approval rules, or multiple connected systems.',
       type: 'Project + Managed',
       priceDescription: 'Scoped implementation with optional ongoing support'
     }
@@ -63,8 +70,8 @@
 </script>
 
 <SEO
-  title="Connect AI to your tools | CREATE SOMETHING .agency"
-  description="We connect your tools and make AI systems for your team. You select the tasks and give approval for system changes. We do system tests and show the results. Technical support from $900/month."
+  title="Put AI on the team, not in charge | CREATE SOMETHING .agency"
+  description="We wire AI models into your tools with clear limits, inspectable tests, and human sign-off on changes. Technical support from $900/month."
   keywords="AI-native technical support, workflow support, software engineering, client-owned AI agent, agent foundation"
   ogImage="/og-image.png"
   propertyName="agency"

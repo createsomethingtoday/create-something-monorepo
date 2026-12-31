@@ -7,43 +7,43 @@ export const builtWork = [
     category: 'Developer tooling',
     title: 'Ground',
     description:
-      'A code-analysis tool that checks the evidence before an agent claims code is duplicated, unused or disconnected.',
+      'Before an agent deletes code or flags a duplicate, Ground makes it inspect the files and bring back the receipt.',
     artifact: 'CLI + MCP server',
-    links: [{ label: 'Explore Ground', href: '/products/ground' }]
+    links: [{ label: 'See how Ground works', href: '/products/ground' }]
   },
   {
     id: 'mcps',
     category: 'Agent integrations',
-    title: 'MCP servers that connect agents to real work',
+    title: 'MCP servers that earn their tool access',
     description:
-      'Tools for reading and changing structured data. Our scheduling MCP includes conflict detection, backfill and forecasting.',
+      'Tool connectors for reading and updating structured records. Our scheduling MCP handles conflict detection, backfill, and forecasting instead of doing calendar math in chat.',
     artifact: 'Scheduling MCP source',
     links: [{ label: 'Inspect the scheduling MCP', href: source + 'packages/schedule-mcp' }]
   },
   {
     id: 'review',
     category: 'Review systems',
-    title: 'Evidence before approval',
+    title: 'Collect the evidence, keep the reviewer',
     description:
-      'Template-review workflows that collect evidence for a reviewer. The published field report shows what worked, what failed and why judgment stayed with a person.',
+      'Template-review workflows that gather the facts before a person reviews the submission. Our field report lays out what held up, what broke, and why people still make the call.',
     artifact: 'Published evaluation',
-    links: [{ label: 'Read the review-system results', href: '/field-reports/template-review' }]
+    links: [{ label: 'Read the field report', href: '/field-reports/template-review' }]
   },
   {
     id: 'marketplace',
     category: 'Marketplace frontends',
-    title: 'An interface for the people behind the assets',
+    title: 'A dashboard for the people shipping assets',
     description:
-      'The Webflow Asset Dashboard brings asset management, editing, analytics and submission status into a creator-facing interface.',
+      'The Webflow Asset Dashboard brings asset management, editing, analytics, and submission status into one creator-facing workspace.',
     artifact: 'Dashboard implementation',
     links: [{ label: 'Inspect the dashboard source', href: source + 'packages/webflow-dashboard' }]
   },
   {
     id: 'forms',
     category: 'Dynamic forms',
-    title: 'Catch submission problems at the source',
+    title: 'Catch broken submissions at the door',
     description:
-      'A two-step marketplace submission form with published-URL checks, image uploads and validation feedback before work reaches a reviewer.',
+      'A two-step marketplace submission form with published-URL checks and image uploads. It flags missing pieces before they land on a reviewer’s desk.',
     artifact: 'Form + validation implementation',
     links: [
       {
@@ -55,24 +55,24 @@ export const builtWork = [
   {
     id: 'skills',
     category: 'Agent skills',
-    title: 'Methods another operator can use',
+    title: 'Written methods instead of prompt luck',
     description:
-      'Packaged architecture and debugging skills give agents a repeatable way to classify a system, trace a failure and design an integration.',
+      'Packaged debugging and design skills so agents stop guessing from scratch. They classify the system, trace the failure, and map the integration step by step.',
     artifact: 'Three-Tier Framework skills',
     links: [
-      { label: 'Explore the skill package', href: source + 'packages/pi-three-tier-framework' }
+      { label: 'Inspect the skill package', href: source + 'packages/pi-three-tier-framework' }
     ]
   },
   {
     id: 'webflow',
     category: 'Webflow apps & components',
-    title: 'Checks and interfaces inside the tools people use',
+    title: 'Checks inside the tools people already open',
     description:
-      'A Webflow Designer validation app, plus reusable React components for forms, navigation, approval gates and workflow interfaces.',
+      'Validation works best inside the editor people already have open. We pair a Webflow Designer check app with reusable React components for forms, navigation, and approval gates.',
     artifact: 'Designer extension + component source',
     links: [
       { label: 'Inspect the validator app', href: source + 'packages/webflow-template-validation' },
-      { label: 'Explore Webflow components', href: source + 'packages/webflow-components' }
+      { label: 'Browse Webflow components', href: source + 'packages/webflow-components' }
     ]
   }
 ] as const;

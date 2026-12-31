@@ -12,15 +12,15 @@
   const drawHref = 'https://draw.createsomething.agency/';
   let embeddedCanvasOpen = $state(false);
   const mappingSteps = [
-    { kind: 'map' as const, label: '01 / Sketch', title: 'Start with the work.', detail: 'Name the task, the people involved, and the result you need.' },
-    { kind: 'handoff' as const, label: '02 / Connect', title: 'Make the handoffs visible.', detail: 'Connect the steps and tools. Mark where information moves or work gets stuck.' },
-    { kind: 'approve' as const, label: '03 / Review', title: 'Decide who does what.', detail: 'Mark what AI may do, where a person approves, and how you will check the result.' }
+    { kind: 'map' as const, label: '01 / Sketch', title: 'Name the actual work.', detail: 'Write down the job, the people doing it, and what done looks like. Skip the org-chart version.' },
+    { kind: 'handoff' as const, label: '02 / Connect', title: 'Trace every handoff.', detail: 'Link the tools and steps in order. Mark where files go missing or work stalls in an inbox.' },
+    { kind: 'approve' as const, label: '03 / Review', title: 'Draw the approval lines.', detail: 'Mark what AI may do, where a person must approve, and how you check the output.' }
   ];
 </script>
 
 <SEO
-  title="CREATE SOMETHING Map | Workflow Mapping with Draw"
-  description="Map the work before you automate it. Use Draw, the canvas built by CREATE SOMETHING, to sketch steps, tools, people, and approvals."
+  title="CREATE SOMETHING Map | Draw the Workflow Before Automating"
+  description="Map the real steps, tools, and human approvals before automating. Use Draw, our freeform canvas, to expose hidden handoffs and stop points."
   keywords="workflow mapping, CREATE SOMETHING Draw, mapping session, workflow design"
   propertyName="agency"
 />
@@ -35,14 +35,14 @@
     id="canvas"
     variant="white"
     eyebrow="Draw / Working canvas"
-    title="The canvas we use for mapping."
-    description="Draw is a freeform canvas developed by CREATE SOMETHING. Use notes, shapes, and connectors to make a workflow visible. You can work by hand or connect an agent through Draw."
+    title="Pin the real workflow to the board."
+    description="Draw is a freeform canvas developed by CREATE SOMETHING. Drop in notes, boxes, and arrows until the quiet workarounds show up beside the official steps. Sketch by hand or connect an agent through Draw."
   >
     {#snippet after()}
       {#if initialIntegrationName}
-        <p class="mapping-boundary">Mapping context: {initialIntegrationName}. Add its role and handoffs to your drawing. Account access is agreed separately.</p>
+        <p class="mapping-boundary">Mapping context: {initialIntegrationName}. Add its role and handoffs to your drawing. Account access requires a separate agreement.</p>
       {/if}
-      <p class="mapping-boundary">{PUBLIC_PRICING.map.publicStarterLabel} · Open Draw with room to work, or choose the embedded canvas below. The separate account workspace has pricing at launch; opening it does not purchase a subscription.</p>
+      <p class="mapping-boundary">{PUBLIC_PRICING.map.publicStarterLabel} · Open Draw in a full tab, or use the embedded canvas below. We publish separate account workspace pricing at launch. Opening the workspace does not start a subscription.</p>
 
       <div class="draw-workbench">
         <div class="draw-toolbar">
@@ -50,15 +50,15 @@
           <span class="draw-label">Browser-local draft</span>
         </div>
         <div class="draw-entry">
-          <div><h3>Give the map room to work.</h3><p>Use the full canvas on a phone. Keep the task, tools and approval boundary together.</p></div>
-          <div class="draw-entry-actions"><a class="draw-open" href={drawHref} target="_blank" rel="noreferrer">Open full canvas ↗</a><button type="button" aria-expanded={embeddedCanvasOpen} aria-controls="embedded-draw" onclick={() => { embeddedCanvasOpen = !embeddedCanvasOpen; }}>{embeddedCanvasOpen ? 'Close the embedded canvas' : 'Use the embedded canvas'}</button></div>
+          <div><h3>Spread the drawing out.</h3><p>Open the full tab on smaller screens, or sketch right here. Keep the steps, tools, and approvals in one view.</p></div>
+          <div class="draw-entry-actions"><a class="draw-open" href={drawHref} target="_blank" rel="noreferrer">Open full canvas ↗</a><button type="button" aria-expanded={embeddedCanvasOpen} aria-controls="embedded-draw" onclick={() => { embeddedCanvasOpen = !embeddedCanvasOpen; }}>{embeddedCanvasOpen ? 'Hide embedded canvas' : 'Sketch right here'}</button></div>
         </div>
         {#if embeddedCanvasOpen}
           <iframe id="embedded-draw" src="https://draw.createsomething.agency/?embed=agency" title="Draw — CREATE SOMETHING workflow mapping canvas" allow="clipboard-write"></iframe>
         {/if}
-        <p class="draw-note">Draw saves drafts in this browser. Export a copy to keep it; publishing a view-only link is a separate action in Draw. If the embedded canvas cannot load or save, use <a href={drawHref} target="_blank" rel="noreferrer">Draw in its own tab</a>.</p>
+        <p class="draw-note">Draw saves drafts only in this browser. Export a copy to keep your work. Publishing a view-only link is a separate step inside Draw. If the embedded canvas does not load or save, open <a href={drawHref} target="_blank" rel="noreferrer">Draw in its own tab</a>.</p>
       </div>
-      <details class="mapping-guide"><summary>Three steps to map a workflow</summary>
+      <details class="mapping-guide"><summary>Three steps to map a workflow without overthinking it</summary>
       <ol class="mapping-steps" aria-label="How we map a workflow">
         {#each mappingSteps as step}
           <li>
@@ -69,15 +69,15 @@
         {/each}
       </ol>
       </details>
-      <p class="mapping-boundary">Start with workflow context: name the systems, workflow owner, and approvals. Bring the drawing as booking context when you <a href="/book">book a mapping session</a>. We use it to diagnose the problem and agree on the next improvement. Keep credentials and private customer records out of a public mapping exercise.</p>
+      <p class="mapping-boundary">Start with workflow context: name the systems, the workflow owner, and the approvals. Bring the drawing as booking context when you <a href="/book">book a mapping session</a>. We use it to inspect the real bottleneck and agree on the next step. Keep passwords, API keys, and private customer records out of any public draft.</p>
     {/snippet}
   </PerformancePageSection>
 
   <PerformanceConversionHandoff
     expression="editorial"
-    eyebrow="From map to build"
-    title="Bring the workflow. Decide the next step."
-    description={`Bring an export or a view-only Draw link to a mapping session. Together, we review the handoffs, approvals, and scope before agreeing on what to build. The separate saved Map workspace offers version history and review: ${PUBLIC_PRICING.map.workspaceLabel}.`}
+    eyebrow="From sketch to scope"
+    title="Bring the rough map. We will sort the next step."
+    description={`Bring an export or a view-only Draw link to a mapping session. We trace the handoffs, approvals, and scope before anyone writes code. The separate saved Map workspace adds version history and review: ${PUBLIC_PRICING.map.workspaceLabel}.`}
     density="compact"
     handoff={{ owner: 'Workflow owner', authority: 'Human approval', proof: 'Workflow map', state: 'review' }}
   >

@@ -91,22 +91,22 @@
         {
           label: 'Try the method',
           href: '/practice',
-          description: 'Try planning and reviewing an AI task.'
+          description: 'Plan one AI task and draw the human approval line before touching production.'
         },
         {
           label: 'Map a workflow',
           href: agencyCoreMessaging.selfMapHref,
-          description: 'Plan the steps, tools, and people involved.'
+          description: 'Lay out the real steps, tools, and sign-offs before anyone writes a prompt.'
         },
         {
           label: 'How it works',
           href: '/services',
-          description: 'See how we diagnose problems, engineer improvements, and help your team use them.'
+          description: 'See how we diagnose broken workflows, build the agreed change, and hand it over.'
         },
         {
           label: 'Marketplace field report',
           href: '/field-reports/template-review',
-          description: 'Read what was tested and what stayed with human reviewers.'
+          description: 'Read what completed in testing, why promotion stayed blocked, and where humans decide.'
         }
       ]
     },
@@ -344,7 +344,7 @@
     mode="agency"
     brandContent={usesPublicNavigation ? canonFooterBrand : undefined}
     showNewsletter={false}
-    aboutText="AI-native technical support for your tools and workflows. We diagnose problems, engineer improvements, and help your team use what we deliver."
+    aboutText="AI-native technical support for your tools and workflows. We find what's stuck, build the agreed fix, and make sure your team can run it without calling us."
     quickLinkGroups={usesPublicNavigation ? filmFooterGroups : footerQuickLinkGroups}
     footerCta={routeOwnsPerformanceEnding || usesMeasuredAccountSurface
       ? undefined

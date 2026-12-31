@@ -5,7 +5,7 @@
 
 <SEO
   title="Micah Johnson | CREATE SOMETHING .agency"
-  description="A note from Micah Johnson on CREATE SOMETHING: AI-native technical support, human judgment, and work your team can understand and keep using."
+  description="A note from Micah Johnson on CREATE SOMETHING: AI-native technical support, human judgment, and software your team can inspect and keep running."
   keywords="Micah Johnson, AI-native technical support, CREATE SOMETHING, workflow engineering"
   ogImage="/og-image.png"
   propertyName="agency"
@@ -18,18 +18,18 @@
     <AgencyHeroFrame>
 <header class="letter-heading">
       <p class="letter-kicker">A note from Micah Johnson</p>
-      <h1 id="about-title">Good tools still<br />need people.</h1>
-      <p class="letter-category">AI-native Technical support</p>
+      <h1 id="about-title">Software that guesses<br />still needs people.</h1>
+      <p class="letter-category">AI-native technical support</p>
     </header>
 </AgencyHeroFrame>
     <div id="about-letter" class="letter-body">
-      <p>I help teams fix, improve, and use their tools. Sometimes that means repairing a broken handoff. Sometimes it means connecting software or helping someone make sense of an AI-built project. The starting point is the work you need to do.</p>
-      <p>I played Division III basketball. It taught me to read the whole floor before forcing the next move: who is doing what, where the pressure is, and what happens next. Later, working as an equine veterinary technician made clear records and continuity of care feel concrete. Those habits stay with me in technical work.</p>
-      <p>That is the approach behind CREATE SOMETHING. First, understand the task and the people responsible for it. Remove unnecessary steps. Then build the agreed change and check that it works.</p>
-      <p>AI can take on useful work, but the decisions still need an owner. Before connecting tools, we agree on access, what may run, what needs approval, and when to stop. A connection is useful when your team can understand and trust what it does.</p>
-      <p>The work should remain inspectable afterward: the changes, the checks, the instructions, and a way to recover. Ownership follows our agreement. Support helps your team use what we deliver and carries the context into the next improvement.</p>
-      <p>CREATE SOMETHING connects <a href="https://createsomething.ltd">philosophy</a>, <a href="https://createsomething.io">research</a>, <a href="https://createsomething.space">experiments</a>, and client work. Each gives the others something to learn from. Here at .agency, that learning has a practical purpose: help your tools work better, and help you use them.</p>
-      <p>If you have a task that needs attention, bring the tools involved and an example of the result you need. We can start there.</p>
+      <p>I help teams untangle, repair, and use their tools. Sometimes that means fixing a brittle handoff everyone routes around. Other times it means making sense of an AI-built project that wandered off its brief. Either way, we start with the real work sitting on your desk.</p>
+      <p>My path here looks strange on paper. I played Division III basketball, which teaches you to read the whole floor before forcing a pass. You track who holds what, where pressure gathers, and what slips next. Later I worked as an equine veterinary technician. Clear records and continuity of care stop feeling abstract when the patient is a horse. Both habits followed me into software.</p>
+      <p>That's the quiet idea behind CREATE SOMETHING. Most teams don't need one more app stapled onto a wobbly workflow. First, we look at the real task and the people who own it. Next, we clear out steps surviving purely on habit. Only then do we build the agreed change and prove it behaves.</p>
+      <p>Software that makes educated guesses is handy right up until it guesses in the wrong room. AI can draft, sort, and check useful work, but the decisions still need a human owner. Before connecting tools, we agree on access, what may run, what needs approval, and when to stop. Automation only earns trust when your team can see what it did and why.</p>
+      <p>The work must remain inspectable afterward: the changes, the checks, the instructions, and a clear recovery path. Ownership follows our agreement. Ongoing support helps your team run what we deliver and carries that context into the next improvement.</p>
+      <p>CREATE SOMETHING ties together <a href="https://createsomething.ltd">the operating library</a>, <a href="https://createsomething.io">research</a>, <a href="https://createsomething.space">the public workshop</a>, and client builds. We test our stranger hunches on ourselves first, so your team doesn't inherit our rough drafts. Here at .agency, that workshop stays practical: make your tools cooperate, and make sure your people can steer them.</p>
+      <p>If a task keeps eating someone's afternoon, bring the tools involved and one example of the result you want. We'll start right there.</p>
     </div>
     <footer class="letter-signoff">
       <p>Micah Johnson<span>CREATE SOMETHING</span></p>

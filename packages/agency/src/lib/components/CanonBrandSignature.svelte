@@ -5,9 +5,9 @@
 <div class="signature">
   <CanonCompanion />
   <div class="signature-copy">
-    <p>AI-native technical support for your team’s tools and workflows. We diagnose problems, implement improvements, and help your team use what we deliver.</p>
+    <p>AI-native technical support for your tools and workflows. We find what’s stuck, build the agreed fix, and make sure your team can run it without calling us.</p>
     <button type="button" aria-expanded={open} aria-controls="canon-origin" onclick={() => { open = !open; }}>Meet Canon <span aria-hidden="true">{open ? '−' : '+'}</span></button>
-    {#if open}<p id="canon-origin">Canon is our quietly capable companion. He accompanies workflow guidance, review and completion. <a href="/canon">Read Canon’s design history</a>.</p>{/if}
+    {#if open}<p id="canon-origin">Canon is our workshop companion. It guides teams through workflow mapping, review, and handoff. <a href="/canon">Read Canon’s design history</a>.</p>{/if}
   </div>
 </div>
 <style>

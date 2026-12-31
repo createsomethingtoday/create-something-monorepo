@@ -13,8 +13,8 @@
 </script>
 
 <svelte:head>
-  <title>Browse by Category | CREATE SOMETHING</title>
-  <meta name="description" content="Explore our technical papers organized by topic" />
+  <title>Browse by category | CREATE SOMETHING .io</title>
+  <meta name="description" content="CREATE SOMETHING .io papers and experiments organized by subject." />
   <link rel="canonical" href="https://createsomething.io/categories" />
 </svelte:head>
 
@@ -24,10 +24,10 @@
     <div class="max-w-7xl mx-auto">
       <div class="text-center space-y-4 animate-reveal">
         <h1 class="page-title">
-          Browse by Category
+          Browse by category
         </h1>
         <p class="text-tertiary text-body-lg">
-          Explore our technical papers organized by topic
+          Papers and experiments grouped by subject. Pick the topic you're working on and skip the rest.
         </p>
       </div>
     </div>
@@ -76,7 +76,7 @@
 
       {#if categories.length === 0}
         <div class="text-center py-16">
-          <p class="text-tertiary text-body-lg">No categories available yet.</p>
+          <p class="text-tertiary text-body-lg">No categories indexed yet. The archive is still being cataloged.</p>
         </div>
       {/if}
     </div>

@@ -22,23 +22,23 @@
   const systemConditions: PerformanceCondition[] = [
     {
       label: 'Database',
-      title: 'Is the information correct?',
+      title: 'Is the information right?',
       detail:
-        'Check the records, their dates, and the rules the task is allowed to use.',
+        'Check the records, timestamps, and rules the task saw. Even a sharp model trips over stale inputs.',
       tone: 'signal'
     },
     {
       label: 'Automation',
-      title: 'Did the task run correctly?',
+      title: 'Did the step finish cleanly?',
       detail:
-        'Check the tools, approvals, retries, and results. A completed run does not always mean the result is correct.',
+        'Inspect the tools, approvals, retries, and outputs. A green checkmark only proves something ran, not that it helped.',
       tone: 'pressure'
     },
     {
       label: 'Judgment',
-      title: 'Did it follow the right rules?',
+      title: 'Did it follow the right rule?',
       detail:
-        'Identify who decides, which rule applies, and when the agent should ask for help or stop.',
+        'Name who decides, which rule applies, and when the agent must ask a human or stop.',
       tone: 'growth'
     }
   ];
@@ -49,7 +49,7 @@
       kind: 'Operating claim',
       title: 'Signal → Decision → Proof',
       detail:
-        'The category method stays attached to workflow ownership, policy boundaries, and inspectable evidence.',
+        'The public method keeps workflow ownership, policy limits, and inspectable evidence attached to each claim.',
       state: 'verified',
       date: 'Current public method',
       href: '/methodology'
@@ -59,7 +59,7 @@
       kind: 'Workflow model',
       title: 'Marketplace review queue',
       detail:
-        'A read-only Map story shows the signal, automated preparation, human review, stop condition, and result record.',
+        'A read-only Map example shows the signal, automated preparation, human review, stop condition, and result record.',
       state: 'verified',
       date: 'Representative local map',
       href: '/map'
@@ -69,7 +69,7 @@
       kind: 'Prototype proof',
       title: 'Marketplace workflow compiler',
       detail:
-        'The proof route keeps representative fixtures, active-development status, and the absence of production writes visible.',
+        'The prototype proof keeps representative fixtures, active-development status, and zero production writes clearly visible.',
       state: 'review',
       date: 'Public limits intact',
       href: '/proof/marketplace-workflow'
@@ -79,7 +79,7 @@
       kind: 'Flagship defense',
       title: 'Governed Agent Delivery',
       detail:
-        'The repo-owned case follows a Linear signal through bounded implementation to production proof. It remains a proposed defense until the full evidence packet is examined.',
+        'This repo-owned case follows a Linear signal through bounded implementation to production proof. It remains a proposed defense until the complete evidence packet is examined.',
       state: 'draft',
       date: 'Not yet publicly defended'
     }
@@ -92,16 +92,16 @@
       summary: 'Database → automation → judgment',
       title: 'Diagnose the system before changing the policy.',
       detail:
-        'Check three things in order: the information available, whether the task ran correctly, and whether it followed the right rules.',
+        'When a workflow misfires, the prompt is rarely the first culprit. Check three layers in order: the records, the run, and the rule.',
       tone: 'review'
     },
     {
       id: 'map',
       label: 'Map',
       summary: 'Run, wait, or stop',
-      title: 'See where work may run, wait, or stop.',
+      title: 'Mark where work runs, waits, or stops.',
       detail:
-        'This example shows a Marketplace review queue. It is for learning: it cannot access live systems and is not evidence of client results.',
+        'This example traces a Marketplace review queue. It is for practice only: it cannot touch live systems and is not evidence of client results.',
       tone: 'block',
       receipts: ['named owner', 'governed handoff', 'stop condition', 'result record']
     },
@@ -109,9 +109,9 @@
       id: 'rehearse',
       label: 'Rehearse',
       summary: 'Practice before authority',
-      title: 'Work through ten steps and review each result.',
+      title: 'Ten stages. Ten inspectable artifacts.',
       detail:
-        'Use the workbench to plan a task, set permissions, and review tests and results before considering live access.',
+        'Use the workbench to map one task, set its permissions, and inspect the resulting record before anyone asks for live access.',
       tone: 'allow'
     },
     {
@@ -120,7 +120,7 @@
       summary: 'State and limits stay attached',
       title: 'Claims stay attached to state and limits.',
       detail:
-        'Verified, review, and draft records stay deliberately different. Governed Agent Delivery remains a proposed flagship defense until its artifacts, counterexamples, rollback, and independent verdict are examined.',
+        'Verified, review, and draft records stay strictly separate. Governed Agent Delivery remains a proposed flagship defense until its artifacts, counterexamples, rollback, and independent verdict are examined.',
       tone: 'neutral',
       actions: [{ label: 'Read the test results', href: '/proof/marketplace-workflow' }]
     }
@@ -137,7 +137,7 @@
 
 <SEO
   title="The Delegation Practice | CREATE SOMETHING"
-  description="Practice planning an AI task, setting permissions, testing results, and reviewing what happened."
+  description="Rehearse an AI workflow before you plug it in. Set permissions, test edge cases, and inspect what happened without touching live tools."
   keywords="AI workflow systems, accountable operators, delegated work, workflow governance, proof"
   propertyName="agency"
 />
@@ -147,8 +147,8 @@
   <PerformanceCampaignOpening
   background={openingScene}
     eyebrow="The Delegation Practice"
-    title="Try an AI workflow before connecting your tools."
-    lede="Use a practice workflow to decide what AI can do, when it needs approval, and how to check its work."
+    title="Rehearse the workflow with the cord unplugged."
+    lede="Wiring an agent straight to live tools is an expensive way to discover your unspoken rules. Rehearse one workflow first: decide what AI can touch, when it waits for a human, and how you check the output."
     density="compact"
     expression="editorial"
     artifactMobilePlacement="flow"
@@ -172,8 +172,8 @@
   <PerformanceNarrativeStage
     id="delegation-practice-argument"
     eyebrow="Practice steps"
-    title="Find the problem, then practice the fix."
-    description="Start by checking the information and rules. Then walk through a sample task and review the result."
+    title="Check the wiring before you blame the model."
+    description="Most AI failures start as missing data or blurry rules. Check the system in order, then walk through a dry run."
     scenes={practiceScenes}
     ariaLabel="Delegation Practice argument"
     expression="editorial"
@@ -182,8 +182,8 @@
       {#if scene.id === 'diagnose'}
         <PerformanceThesisConditions
           eyebrow="Delegated Work Control"
-          title="Check the information, the task, and the rules."
-          description="This order helps you find the cause before changing the system."
+          title="Check the records, the run, and the rules."
+          description="Follow this order so you fix the real fault instead of rewriting prompts in circles."
           conditions={systemConditions}
           ariaLabel="Database Automation and Judgment diagnostic order"
         />
@@ -195,7 +195,7 @@
       {:else if scene.id === 'rehearse'}
         <AgencyWayfindingSign kind="map" label="Map one workflow" detail="Practice scenario · no live access or client result." href="#practice-workbench" direction="down" />
       {:else}
-        <AgencyWayfindingSign kind="proof" label="Examine the evidence" detail="Source records · verified, review, and draft remain distinct." href="#evidence" direction="down" />
+        <AgencyWayfindingSign kind="proof" label="Examine the evidence" detail="Source records · verified, review, and draft stay separate." href="#evidence" direction="down" />
       {/if}
     {/snippet}
   </PerformanceNarrativeStage>
@@ -205,8 +205,8 @@
   <section id="evidence" class="practice-evidence" aria-label="Practice source evidence" tabindex="-1">
     <PerformanceEvidenceIndex
       eyebrow="Source evidence"
-      title="Verified, review, and draft are different states."
-      description="Read the source record and its limits before relying on a result."
+      title="Verified, review, and draft stay strictly separate."
+      description="Check the source record and its limits before trusting a claim."
       items={evidenceRecords}
       ariaLabel="Delegation Practice source evidence"
     />
@@ -214,8 +214,8 @@
       <span>Flagship defense · unresolved boundary</span>
       <h3>Governed Agent Delivery: from Linear signal to production proof.</h3>
       <p>
-        This case follows work from a Linear issue to production. At every step, it must keep
-        the owner, allowed actions, required checks, approval points, and rollback evidence
+        This case tracks work from a Linear issue to production. At every step, the owner,
+        allowed actions, required checks, approval points, and rollback evidence must remain
         visible.
       </p>
       <strong>A proposed case is not a passed defense.</strong>
@@ -236,8 +236,8 @@
   <PerformanceConversionHandoff
     expression="editorial"
     eyebrow="Review your practice"
-    title="Leave with a plan and a record of your checks."
-    description="The practice result includes a workflow plan, tested permissions, and review notes. The review may call for changes or show that the approach does not work. When the task and person responsible are clear, bring the plan to a mapping session."
+    title="Leave with a working plan, or an honest no."
+    description="You walk away with a workflow plan, tested permissions, and clear review notes. Sometimes the review shows a workflow shouldn't be automated at all, which beats finding out mid-build. When the task and owner are clear, bring the plan to a mapping session."
     handoff={{
       owner: 'Accountable practitioner',
       authority: 'One named workflow only',

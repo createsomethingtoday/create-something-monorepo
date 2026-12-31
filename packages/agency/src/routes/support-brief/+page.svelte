@@ -23,25 +23,25 @@
 </script>
 
 <svelte:head>
-  <title>Prepare a support brief | CREATE SOMETHING</title>
+  <title>Prepare a support brief | CREATE SOMETHING .agency</title>
   <meta name="robots" content="noindex,nofollow" />
-  <meta name="description" content="Prepare and review a workflow support brief before sharing it." />
+  <meta name="description" content="Write down one messy workflow, check the evidence and limits, and export a clean brief before sharing it." />
 </svelte:head>
 
 <div class="brief-workspace" data-no-track data-analytics-ignore>
   <AgencyHeroFrame compact={true}>
 <header>
     <p class="brief-eyebrow">AI-native technical support · Local preview</p>
-    <h1>Make the problem clear.</h1>
-    <p>Describe one real workflow. Review the evidence, boundaries and unknowns before sharing it with an accountable expert.</p>
-    <p class="boundary">This form keeps your brief in page memory. Reloading clears it. Export requests a file download; it does not open a ticket or authorize work. Omit passwords, tokens and confidential customer details.</p>
+    <h1>Put the problem on one page.</h1>
+    <p>Sketch one real workflow before anyone starts guessing. Check the evidence, the boundaries, and what’s still open before handing it to an engineer.</p>
+    <p class="boundary">This form keeps your brief in browser memory only. Reloading the page clears it. Export starts a local file download; it does not open a ticket or authorize work. Do not enter passwords, tokens, or confidential customer details.</p>
   </header>
 </AgencyHeroFrame>
   <section aria-labelledby="agent-heading">
-    <h2 id="agent-heading">Start with your agent, or write here.</h2>
-    <p>Ask your agent to help describe the workflow using the <a href="/api/support-brief">versioned brief contract</a>. Paste its JSON below and review it. Your agent’s host controls its own data handling and available tools.</p>
+    <h2 id="agent-heading">Let your agent take a first pass, or type it yourself.</h2>
+    <p>Ask your agent to draft the brief against the <a href="/api/support-brief">versioned brief contract</a>. Paste its JSON below and check every field. Your agent host controls its own data handling and available tools.</p>
     <details>
-      <summary>Import a prepared brief</summary>
+      <summary>Import a JSON brief</summary>
       <label for="brief-import">Brief JSON</label>
       <textarea id="brief-import" bind:value={incoming} rows="6" maxlength="40000" spellcheck="false"></textarea>
       <Button variant="secondary" onclick={load}>Import for review</Button>
@@ -63,8 +63,8 @@
   <p role="status" aria-live="polite">{model.notice}</p>
   {#if model.phase === 'prepared'}
     <section aria-labelledby="review-heading">
-      <h2 id="review-heading">Review before sharing</h2>
-      <p>Confirm the evidence and remove anything the recipient should not receive. Arrange the recipient and scope separately; this preview has no submission connection.</p>
+      <h2 id="review-heading">Check every line before sharing</h2>
+      <p>Verify the evidence and remove anything the recipient should not see. Agree on the recipient and scope separately; this preview does not send data anywhere.</p>
       <pre aria-label="Prepared support brief">{model.prepared}</pre>
       <div class="brief-actions">
         <Button onclick={() => download('json')}>Export JSON</Button>

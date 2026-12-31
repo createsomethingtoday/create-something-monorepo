@@ -110,8 +110,11 @@ test('the homepage retains a readable listing independent of scene motion', () =
   assert.match(home, /<AgencySalesHome \/>/);
   assert.match(salesHome, /import rawContent from '\$lib\/content\/agency-story-home\.html\?raw'/);
   assert.match(salesHome, /\{@html content\}/);
-  assert.match(content, /Connect AI to<br>your tools/);
-  assert.match(content, /We connect your tools and make AI systems for your team/);
+  assert.match(content, /Put AI on the team,<br>not in charge\./);
+  assert.match(
+    content,
+    /Software used to sit still until someone clicked it\. Now it improvises\. We connect those restless little models to your real tools and hand them a clipboard instead of the keys\. The final stamp and the paper trail stay in human hands\./
+  );
   assert.match(content, /Focused/);
   assert.match(content, /Team/);
   assert.match(content, /agency-approved-20261116\/05-connected-workflow\.webp/);

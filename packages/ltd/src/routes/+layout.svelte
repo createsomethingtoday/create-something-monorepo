@@ -61,16 +61,16 @@
 
 	// Quick access items for unified search
 	const quickAccessItems = [
-		{ id: 'nav-playbooks', label: 'Playbooks', description: 'Operating decisions and live runbooks', href: '/playbooks', icon: '▶️', keywords: ['workflow', 'runbook', 'operator', 'handoff'] },
-		{ id: 'nav-readiness', label: 'Readiness', description: 'Find the workflow boundary before work runs', href: '/readiness', icon: '✓', keywords: ['assessment', 'owner', 'proof', 'trust'] },
-		{ id: 'nav-canon', label: 'Canon', description: 'The standards behind the operating library', href: '/canon', icon: '📜', keywords: ['philosophy', 'foundation', 'truth'] },
-		{ id: 'nav-masters', label: 'Masters', description: 'Learn from the design lineage', href: '/masters', icon: '🎓', keywords: ['teachers', 'wisdom', 'dieter'] },
-		{ id: 'nav-principles', label: 'Principles', description: 'Core operating principles', href: '/principles', icon: '⚖️', keywords: ['rules', 'guidelines', 'values'] },
-		{ id: 'nav-patterns', label: 'Patterns', description: 'Canonical patterns and constraints', href: '/patterns', icon: '🔷', keywords: ['components', 'templates', 'recipes'] },
-		{ id: 'nav-standards', label: 'Standards', description: 'Concrete implementation standards', href: '/standards', icon: '📏', keywords: ['specs', 'requirements'] },
-		{ id: 'nav-space', label: 'Go to .space', description: 'Interactive experiments', href: 'https://createsomething.space', icon: '🧪', keywords: ['explore', 'try', 'interactive'] },
-		{ id: 'nav-io', label: 'Go to .io', description: 'Research papers and analysis', href: 'https://createsomething.io', icon: '📖', keywords: ['papers', 'research', 'learn'] },
-		{ id: 'nav-agency', label: 'Go to .agency', description: 'Professional services', href: 'https://createsomething.agency', icon: '🔨', keywords: ['services', 'hire', 'work'] },
+		{ id: 'nav-playbooks', label: 'Playbooks', description: 'Who decides, what runs, and how to undo it', href: '/playbooks', icon: '▶️', keywords: ['workflow', 'runbook', 'operator', 'handoff'] },
+		{ id: 'nav-readiness', label: 'Readiness', description: 'Five-question check before you hand a task to AI', href: '/readiness', icon: '✓', keywords: ['assessment', 'owner', 'proof', 'trust'] },
+		{ id: 'nav-canon', label: 'Canon', description: 'The rules and reasoning behind the operating library', href: '/canon', icon: '📜', keywords: ['philosophy', 'foundation', 'truth'] },
+		{ id: 'nav-masters', label: 'Masters', description: 'The designers, architects, and thinkers behind our rules', href: '/masters', icon: '🎓', keywords: ['teachers', 'wisdom', 'dieter'] },
+		{ id: 'nav-principles', label: 'Principles', description: 'Reusable rules for what stays and what gets cut', href: '/principles', icon: '⚖️', keywords: ['rules', 'guidelines', 'values'] },
+		{ id: 'nav-patterns', label: 'Patterns', description: 'Constraints, repairs, and ways to keep tools quiet', href: '/patterns', icon: '🔷', keywords: ['components', 'templates', 'recipes'] },
+		{ id: 'nav-standards', label: 'Standards', description: 'Pre-ship checks a page or workflow has to pass', href: '/standards', icon: '📏', keywords: ['specs', 'requirements'] },
+		{ id: 'nav-space', label: 'Go to .space', description: 'Open workshop for testing live experiments', href: 'https://createsomething.space', icon: '🧪', keywords: ['explore', 'try', 'interactive'] },
+		{ id: 'nav-io', label: 'Go to .io', description: 'Field notes, benchmarks, and claims tested in public', href: 'https://createsomething.io', icon: '📖', keywords: ['papers', 'research', 'learn'] },
+		{ id: 'nav-agency', label: 'Go to .agency', description: 'Custom AI workflows and technical support for real teams', href: 'https://createsomething.agency', icon: '🔨', keywords: ['services', 'hire', 'work'] },
 	];
 
 	// Canon documentation pages have their own layout with DocSidebar.
@@ -129,7 +129,7 @@
 		<Footer
 			mode="ltd"
 			showNewsletter={false}
-			aboutText="The philosophy layer for CREATE SOMETHING: automation infrastructure, controlled delegation, standards, and proof for work that has to hold up."
+			aboutText="The operating library for CREATE SOMETHING. Playbooks, standards, and design rules for AI work that stays inspectable in production."
 			quickLinks={quickLinks}
 			showSocial={true}
 			isAuthenticated={!!data.user}

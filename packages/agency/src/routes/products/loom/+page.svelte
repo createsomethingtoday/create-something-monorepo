@@ -69,20 +69,20 @@
       id: 'boundary',
       label: 'Read the boundary',
       summary: 'Current state',
-      title: 'The lesson remains. The source of truth changed.',
+      title: 'The habits stayed. The tracker moved on.',
       detail:
-        'Loom is historical proof of the coordination problem. Linear is the source of truth for current tracked ownership, status, and evidence.',
+        'Loom is historical proof that chat windows make terrible project managers. Linear owns current tracked work, status, and evidence in this repo.',
       tone: 'review',
-      evidence: ['Loom: historical proof', 'Linear: current tracked work'],
-      receipts: ['Archive', 'Noindex', 'Explicit route forward']
+      evidence: ['Loom: retired archive', 'Linear: current tracked work'],
+      receipts: ['Archive', 'Noindex', 'Moved to Linear']
     },
     {
       id: 'lessons',
       label: 'Inspect the lessons',
-      summary: 'Why it mattered',
-      title: 'Keep task history when tools change.',
+      summary: 'What held up',
+      title: 'Work has to survive when a session drops.',
       detail:
-        'The archive shows three needs: remembering work, assigning tasks, and recording results.',
+        'Three habits survived the retirement: save context between runs, route work on evidence, and store proof outside the chat.',
       tone: 'neutral',
       evidence: ['Continuity matters', 'Routing needs evidence', 'Progress needs receipts'],
       receipts: ['Checkpoints', 'Routing record', 'Completion evidence']
@@ -91,11 +91,11 @@
       id: 'archive',
       label: 'Open the archive',
       summary: 'Legacy reference',
-      title: 'Keep the old surface available without presenting it as the current workflow.',
+      title: 'Keep the archive intact, not active.',
       detail:
-        'Install commands, tool names, and the original comparison remain here for historical MCP users and design evidence.',
+        'Old install commands, tool names, and the original comparison stay parked here for legacy MCP users and historical reference, not new work.',
       tone: 'block',
-      evidence: ['5 install references', '30+ historical tools', 'Original comparison matrix'],
+      evidence: ['5 install references', '30+ archived tools', 'Original comparison table'],
       receipts: ['@createsomething/loom-mcp', 'GitHub archive']
     }
   ];
@@ -112,8 +112,8 @@
 </script>
 
 <SEO
-  title="Loom MCP Archive | Agent Coordination Lessons"
-  description="Historical CREATE SOMETHING proof for agent continuity, checkpoints, routing, and recovery. Current tracked work in this repo now lives in Linear."
+  title="Loom MCP Archive | What We Kept After Retiring Our Tracker"
+  description="Historical CREATE SOMETHING archive for agent checkpoints, routing, and recovery. We retired the tracker; current repo work lives in Linear."
   keywords="MCP, multi-agent coordination archive, Linear coordination, task ownership, checkpoints, evidence, receipts"
   ogImage="/og-image.png"
   propertyName="agency"
@@ -121,28 +121,28 @@
 />
 
 <PerformanceCampaignOpening
-  eyebrow="Historical proof"
+  eyebrow="Retired experiment / Archive"
   expression="editorial"
-  title="How we learned to keep agent work organized."
-  lede="Loom proved that agents need task ownership, checkpoints, routing, and recovery. Current CREATE SOMETHING repo work now uses Linear as the source of truth for tracked ownership, status, and evidence."
+  title="We built an agent tracker, learned the lesson, and retired it."
+  lede="Loom taught us that agents need task ownership, checkpoints, routing, and crash recovery. It also taught us not to maintain a custom tracker when Linear already does the job. Current CREATE SOMETHING repo work now uses Linear as the source of truth for tracked ownership, status, and evidence."
   density="compact"
   media={paperAttachedReceiptMedia}
   proof={[
     { label: 'Loom', value: 'Archive' },
     { label: 'Linear', value: 'Current' },
-    { label: 'Lesson', value: 'Receipts' }
+    { label: 'Kept', value: 'Receipts' }
   ]}
 >
   {#snippet actions()}
-    <Button href="#loom-archive-story">Inspect the archive boundary</Button>
+    <Button href="#loom-archive-story">Read the archive boundary</Button>
   {/snippet}
 </PerformanceCampaignOpening>
 
 <PerformanceNarrativeStage
   id="loom-archive-story"
   eyebrow="Coordination archive"
-  title="Keep the lesson. Name the current owner."
-  description="Read what we learned, why current work uses Linear, and the original technical reference."
+  title="Keep the lesson. Retire the tool."
+  description="What Loom proved, why we moved active tracking to Linear, and the legacy commands kept here for reference."
   {scenes}
   ariaLabel="Loom archive story"
 >
@@ -150,21 +150,21 @@
     {#if index === 0}
       <div class="authority-map" aria-label="Current and historical coordination ownership">
         <article data-state="archived">
-          <span>Historical proof</span>
+          <span>Historical archive</span>
           <h3>Loom</h3>
           <p>
-            Demonstrated persistent context, task routing, recovery checkpoints, and evidence-bound
-            completion.
+            Tested session checkpoints, task routing, crash recovery, and completion records before
+            we stopped maintaining our own issue tracker.
           </p>
           <strong>Archive only</strong>
         </article>
         <div aria-hidden="true">-></div>
         <article data-state="current">
-          <span>Current authority</span>
+          <span>Current owner</span>
           <h3>Linear</h3>
           <p>
-            Owns tracked work, assignment, status, and evidence for the current CREATE SOMETHING
-            repository.
+            Owns tracked work, assignment, status, and completion evidence for the CREATE SOMETHING
+            repository today.
           </p>
           <strong>Source of truth</strong>
         </article>
@@ -174,15 +174,15 @@
         <ol>
           <li>
             <span>01</span><strong>Continuity matters</strong>
-            <p>Context must survive when sessions end or ownership changes.</p>
+            <p>Context shouldn't vanish the moment a terminal closes or another agent picks up the ticket.</p>
           </li>
           <li>
             <span>02</span><strong>Routing needs evidence</strong>
-            <p>Agent choice needs the task, cost, and proof surface.</p>
+            <p>Choose an agent from the task, cost, and verification record, not a coin flip.</p>
           </li>
           <li>
             <span>03</span><strong>Progress needs receipts</strong>
-            <p>Done must survive outside the chat window.</p>
+            <p>"I fixed it" in a chat window isn't proof. Done needs an artifact someone can inspect.</p>
           </li>
         </ol>
         <pre aria-label="Historical Loom workflow"><code
@@ -226,7 +226,7 @@ loom complete lm-abc --evidence "commit abc123"
 
         <div class="comparison-wrap">
           <table>
-            <caption>Original Loom comparison, retained as historical context</caption>
+            <caption>Original Loom comparison, kept here as historical context</caption>
             <thead><tr><th>Feature</th><th>Beads</th><th>Gas Town</th><th>Loom</th></tr></thead>
             <tbody>
               <tr><td>Multi-agent coordination</td><td>No</td><td>No</td><td>Yes</td></tr>
@@ -246,9 +246,9 @@ loom complete lm-abc --evidence "commit abc123"
 
 <PerformanceConversionHandoff
   expression="editorial"
-  eyebrow="Current coordination path"
-  title="Use Linear for current repository work."
-  description="Use this page to understand the coordination lesson. Use Linear-backed workflows for current ownership and evidence, or inspect the archive directly when historical implementation detail matters."
+  eyebrow="Current path"
+  title="Track real work in Linear, not an archive."
+  description="Read this page for the coordination habits we kept. Use Linear for live repo work and evidence, or open the GitHub archive when legacy details matter."
   density="compact"
   handoff={{
     owner: 'Current work owner',
@@ -258,7 +258,7 @@ loom complete lm-abc --evidence "commit abc123"
   }}
 >
   {#snippet actions()}
-    <Button href="/products">Continue to products</Button>
+    <Button href="/products">Explore active products</Button>
     <Button href="/products/ground" variant="secondary">Inspect Ground MCP</Button>
     <Button
       href="https://github.com/createsomethingtoday/create-something-monorepo/tree/main/packages/loom"

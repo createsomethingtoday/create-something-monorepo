@@ -38,11 +38,11 @@
     {
       value: 'system-support',
       label: 'Get software support',
-      description: 'Get remote help with a failing automation, integration, form or AI-built project.',
+      description: 'Remote help when an automation, integration, form, or AI-built project starts acting up.',
       funnelStage: 'decision',
       serviceInterest: 'Remote software and workflow support',
       submitLabel: 'Send support inquiry',
-      successMessage: 'Received. We will review the problem and reply about fit and scope.'
+      successMessage: 'Received. We will read through what broke and reply about fit and scope.'
     },
     {
       value: 'membership',
@@ -53,34 +53,34 @@
       serviceInterest: 'AI-native technical support membership',
       submitLabel: 'Send membership inquiry',
       successMessage:
-        'Received. We will review your goals and reply with fit and onboarding details.'
+        'Received. We will look at your goals and reply with fit and onboarding details.'
     },
     {
       value: 'governance-checklist',
       label: 'Send the control checklist',
-      description: 'Start here if you want a checklist for planning an AI task.',
+      description: 'A short list of questions to settle before an agent touches your real tools.',
       funnelStage: 'awareness',
       serviceInterest: 'AI workflow control checklist',
       submitLabel: 'Request checklist',
-      successMessage: "Sent. I'll send the checklist and the next-step notes."
+      successMessage: 'Received. We will send the checklist and a few practical next-step notes.'
     },
     {
       value: 'workflow-teardown',
       label: 'Request a workflow map',
-      description: 'Ask us to review a task, its tools, and the part that slows you down.',
+      description: 'Have us trace one real task, its tools, and the snag your team keeps working around.',
       funnelStage: 'consideration',
       serviceInterest: 'Workflow Map',
       submitLabel: 'Request map',
-      successMessage: 'Sent. I’ll review the task and reply with a suggested next step.'
+      successMessage: 'Received. We will look over the task and reply with a clear next step.'
     },
     {
       value: 'workflow-mapping',
       label: 'Book a mapping session',
-      description: 'Talk through a task with the person responsible for it.',
+      description: 'Walk through one workflow with the person who actually runs it.',
       funnelStage: 'decision',
       serviceInterest: 'Workflow mapping session',
       submitLabel: 'Send mapping details',
-      successMessage: 'Received. I’ll review the details and reply about the next step.'
+      successMessage: 'Received. We will review your notes and reply with the next step.'
     }
   ];
 
@@ -100,78 +100,85 @@
     }
   > = {
     'system-support': {
-      seoTitle: 'Remote Software Support Inquiry | CREATE SOMETHING',
-      seoDescription: 'Request remote help with a failing automation, integration, form or AI-built project. Agree on scope before work begins.',
+      seoTitle: 'Remote Software Support | CREATE SOMETHING .agency',
+      seoDescription:
+        'Remote help for a broken automation, integration, form, or AI-built project. Scope, price, and access are agreed before work begins.',
       eyebrow: 'Remote software support',
-      title: 'Tell us what stopped working.',
-      description: 'Bring one software or workflow problem. We review fit, then agree on scope, price and access before work begins.',
+      title: 'Tell us what stopped cooperating.',
+      description:
+        'Bring one broken tool or workflow. We check fit first, then agree on scope, price, and access before work begins.',
       formTitle: 'Send a support inquiry',
-      formDescription: 'A short description is enough to start. This form does not book emergency support.',
-      messageLabel: 'What is failing, and what should happen instead?',
-      messageHelper: 'Name the tools, the last working state and who owns the system. Do not include passwords, API keys or private customer records.',
-      messagePlaceholder: 'Our form stopped sending leads to Airtable. It last worked on… The system owner is…'
+      formDescription:
+        'A few rough lines are plenty to start. This form does not book emergency support.',
+      messageLabel: 'What broke, and what should happen instead?',
+      messageHelper:
+        'Name the tools, the last time it worked, and who owns the system. Do not include passwords, API keys, or private customer records.',
+      messagePlaceholder:
+        'Our form stopped sending leads to Airtable. It last worked on… The system owner is…'
     },
     membership: {
-      seoTitle: 'Discuss Technical Support | CREATE SOMETHING',
-      seoDescription: 'Discuss AI-native technical support: Focused at $900/month or Team at $2,500/month. Agree on diagnosis, engineering work, and scope before payment.',
+      seoTitle: 'Discuss Technical Support | CREATE SOMETHING .agency',
+      seoDescription:
+        'Discuss AI-native technical support: Focused at $900/month or Team at $2,500/month. Scope is agreed before payment.',
       eyebrow: 'AI-native technical support',
-      title: 'Start with the work you want to improve.',
+      title: 'Start with what needs fixing or wiring up.',
       description:
-        'A workstream is one agreed area of work, such as improving a product or connecting a workflow. Focused is $900/month for one workstream and one milestone. Team is $2,500/month for up to two workstreams and two milestones. We agree the next useful change, work between check-ins and show what changed. Scope is agreed before payment. Project costs are separate.',
+        'A workstream is one agreed area of work, such as fixing a product or connecting a workflow. Focused is $900/month for one workstream and one milestone. Team is $2,500/month for up to two workstreams and two milestones. We agree on the next useful change, work between check-ins, and show what changed. Scope is agreed before payment. Project costs are separate.',
       formTitle: 'Discuss membership',
-      formDescription: 'Tell us what needs diagnosis or improvement, and what your team needs help learning.',
+      formDescription:
+        'Tell us what needs diagnosis or repair, and what your team wants to learn.',
       messageLabel: 'What would you like help with?',
       messageHelper:
-        'Include your tools, the result you want and whether AI usage is involved. We will agree on any development and runtime budgets before billable work. Do not include API keys, passwords or client secrets.',
+        'Include your tools, the result you want, and whether AI usage is involved. We agree on development and runtime budgets before billable work. Do not include API keys, passwords, or client secrets.',
       messagePlaceholder: 'We want to improve our product or connect a workflow. We currently use…'
     },
     'governance-checklist': {
-      seoTitle: 'Get the Workflow Control Checklist | CREATE SOMETHING .agency',
+      seoTitle: 'Workflow Control Checklist | CREATE SOMETHING .agency',
       seoDescription:
-        'Request the workflow control checklist for approval rules, blocked states, receipts, and recovery questions before AI acts.',
+        'Get the control checklist: what an agent can touch, what needs approval, what must stop, and what proof to keep.',
       eyebrow: 'Control checklist',
-      title: 'Get the questions before you map the workflow.',
+      title: 'Get the questions before the model gets ideas.',
       description:
-        'Use the checklist to name what an agent can do, what needs approval, what must stop, and what evidence your team should keep.',
+        'Use this checklist to decide what an agent can do, what needs approval, what must stop, and what proof your team keeps.',
       formTitle: 'Request the control checklist',
       formDescription:
-        'Send where to reply and one workflow you are considering. A short note is enough.',
-      messageLabel: 'Which workflow should the checklist help you evaluate?',
+        'Tell us where to reply and name one workflow you want to check. Two lines are plenty.',
+      messageLabel: 'Which workflow do you want to pressure-test?',
       messageHelper:
-        'Tell us the tools you use and what you want help with. Do not include credentials or client secrets.',
+        'Name the tools and the part that makes you nervous. Do not include credentials or client secrets.',
       messagePlaceholder:
         'e.g., We want AI to help with support follow-up, but need approval rules, blocked states, and receipts before anything can act.'
     },
     'workflow-teardown': {
       seoTitle: 'Request a Workflow Map | CREATE SOMETHING .agency',
       seoDescription:
-        'Request a workflow map for the stack, bottleneck, risk boundary, owners, action rules, audit trail, and first controlled pilot.',
+        'Ask us to map one task: its tools, bottleneck, owners, approval rules, audit trail, and first controlled test.',
       eyebrow: 'Workflow map',
-      title: 'Tell us which task needs attention.',
+      title: 'Show us the task that keeps piling up.',
       description:
-        'Tell us how the task works today, who handles it, and what slows it down. The first project is a workflow plan with an agreed scope.',
+        'Walk us through how the task runs today, who carries it, and where it stalls. The first project is a workflow plan with an agreed scope.',
       formTitle: 'Request a workflow map',
       formDescription:
-        'Describe the task so we can suggest a first step and assess whether building an agent would help.',
-      messageLabel: 'Which workflow needs attention first?',
+        'Sketch the task in plain English. We will suggest a first step and state plainly if an agent does not belong there.',
+      messageLabel: 'Which workflow should we map first?',
       messageHelper:
-        'List the tools, the problem, who handles it, and what needs approval. Do not include credentials or client secrets.',
+        'List the tools, the bottleneck, who runs it, and what needs approval. Do not include credentials or client secrets.',
       messagePlaceholder:
         'e.g., Zendesk + Shopify + Stripe. Support can draft replies, but credits, refunds, and account changes need approval rules and receipts before anything can act.'
     },
     'workflow-mapping': {
       seoTitle: 'Start a Workflow Mapping Session | CREATE SOMETHING .agency',
       seoDescription:
-        'Send workflow mapping details when the workflow, owner, approval authority, and decision timeline are already clear.',
+        'Send workflow mapping details when the task, owner, approval authority, and timeline are already clear.',
       eyebrow: 'Mapping session',
-      title: 'Start when the workflow and owner are clear.',
+      title: 'Start when the workflow and owner are settled.',
       description:
-        'Send a task you want to improve and who is responsible for it. We’ll discuss what AI could do and what should stay with a person.',
+        'Send the task and who owns it. We will determine what AI should draft and what stays human.',
       formTitle: 'Send mapping details',
-      formDescription: 'Tell us the task, tools, person responsible, and timing.',
-      messageLabel: 'What should we map in the session?',
+      formDescription: 'Share the task, the tools, who is responsible, and when you need a call.',
+      messageLabel: 'What are we mapping together?',
       messageHelper:
-        'Describe the task, the tools, who approves the work, and when you need it. Do not include credentials or client secrets.',
+        'Describe the task, the tools, who approves changes, and your timeline. Do not include credentials or client secrets.',
       messagePlaceholder:
         'e.g., Finance needs an approval path before AI drafts vendor follow-up. The owner is ops, the source systems are QuickBooks and Notion, and we need a decision this month.'
     }
@@ -278,8 +285,8 @@
 <AgencyHeroFrame compact={true}>
 <header class="contact-intro">
   <p class="contact-eyebrow">Start a conversation</p>
-  <h1>Let’s find your next step.</h1>
-  <p>Tell us what needs attention. We’ll review your brief and reply about fit, scope and the next useful step.</p>
+  <h1>Tell us what’s on the desk.</h1>
+  <p>Broken sync, half-built agent, or a copy-paste routine with no clear owner. Send a short note, and a human will read it and reply on fit, scope, and next steps.</p>
 </header>
 </AgencyHeroFrame>
 
@@ -292,15 +299,15 @@
     onsubmit={handleSubmit}
   />
   <div class="contact-other">
-    <p>Already have a workflow and owner in mind?</p>
-    <a href={`/book?${new URLSearchParams({ source: contactSource, intent: selectedIntent, lane: selectedLane })}`}>Review scheduling details <span aria-hidden="true">↗</span></a>
+    <p>Already know the workflow and who owns it?</p>
+    <a href={`/book?${new URLSearchParams({ source: contactSource, intent: selectedIntent, lane: selectedLane })}`}>Skip straight to scheduling <span aria-hidden="true">↗</span></a>
   </div>
 </section>
 
-<details class="contact-alternatives"><summary>Other ways to begin</summary><FunnelLadder /></details>
+<details class="contact-alternatives"><summary>Other ways to start</summary><FunnelLadder /></details>
 
 <section class="email-section">
-  <p>Prefer email? <a href="mailto:support@createsomething.io">support@createsomething.io</a></p>
+  <p>Prefer plain email? <a href="mailto:support@createsomething.io">support@createsomething.io</a></p>
 </section>
 
 <style>

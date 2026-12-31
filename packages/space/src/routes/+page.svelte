@@ -10,7 +10,7 @@
 
 <SEO
   title="The Public Workshop | CREATE SOMETHING .space"
-  description="Tools, workflows, skills, and building blocks from CREATE SOMETHING. Find something useful, inspect the source, and make it your own."
+  description="Open-source tools, workflows, skills, and building blocks from CREATE SOMETHING. Read the source, run the tests, and take what helps."
   ogImage={canonTaskScenes['welcome-bench'].src}
   propertyName="space"
 />
@@ -19,10 +19,10 @@
 <div data-mobile-search-boundary class="opening" aria-labelledby="workshop-title">
     <div class="opening__copy">
       <p class="eyebrow">CREATE SOMETHING / The public workshop</p>
-      <h1 id="workshop-title">Useful tools.<br />Shared openly.</h1>
+      <h1 id="workshop-title">Real tools.<br />Take them apart.</h1>
       <p class="lead">
-        Workflows, systems, skills, and plugins shaped by the work we do. Find something useful.
-        Make it your own.
+        Workflows, skills, plugins, and small utilities that survived real builds. No glued-shut
+        casing, no waitlist. Read the source, run the code, and adapt what fits.
       </p>
       <div class="actions">
         <a class="primary" href="/projects">Explore projects ↗</a><a
@@ -37,8 +37,8 @@
   <section class="section wrap" aria-labelledby="selected-title">
     <div class="section-head">
       <div>
-        <p class="eyebrow">01 / Selected work</p>
-        <h2 id="selected-title">A few good places<br />to begin.</h2>
+        <p class="eyebrow">01 / Bench picks</p>
+        <h2 id="selected-title">What we reach for<br />first.</h2>
       </div>
       <a class="text-link" href="/projects">All {projects.length} projects and building blocks ↗</a>
     </div>
@@ -53,10 +53,10 @@
     <div class="wrap workbench__grid">
       <div>
         <p class="eyebrow">02 / The Workbench</p>
-        <h2 id="workbench-title">Try it.<br />See what happens.</h2>
+        <h2 id="workbench-title">Try it live.<br />See what holds up.</h2>
         <p class="lead">
-          The playground, labs, and data tools are still here. Open a familiar tool or follow your
-          curiosity somewhere new.
+          Five browser tools for testing code mode, integration drills, CSS timing, live feeds, and
+          concept maps without cloning a repo first. Pick one and put real input through it.
         </p>
         <div class="actions">
           <a class="primary" href="/workbench">Open the Workbench ↗</a>
@@ -73,11 +73,11 @@
   </section>
   <div class="wrap"><WorkshopTrace /></div>
   <section class="section wrap closing" aria-labelledby="closing-title">
-    <p class="eyebrow">03 / In good company</p>
-    <h2 id="closing-title">Use the work.<br />Help it get better.</h2>
+    <p class="eyebrow">03 / In the repo</p>
+    <h2 id="closing-title">Use the work.<br />Show us where it breaks.</h2>
     <p class="lead">
-      Read the source, report what breaks, or share what you build. The project repositories are
-      where the work continues.
+      Read the source, file an issue with a working test case, or fork a piece for your codebase.
+      We'd rather get a blunt bug report than polite applause. Every project lives on GitHub.
     </p>
     <div class="actions">
       <a class="primary" href="https://github.com/createsomethingtoday">Find us on GitHub ↗</a><a

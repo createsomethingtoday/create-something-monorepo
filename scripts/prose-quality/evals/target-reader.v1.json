@@ -2,7 +2,7 @@
   "version": 1,
   "reader": "junior-practitioner",
   "readerContract": "The least-tenured credible practitioner in the document's actual field. They know basic field concepts but do not know CREATE SOMETHING vocabulary.",
-  "enjoymentContract": "Useful momentum: concrete stakes, visible progress or discovery, coherent information flow, and respect for the reader. Do not force jokes, slang, or anecdotes.",
+  "enjoymentContract": "Useful momentum: concrete stakes, visible progress or discovery, coherent information flow, dry honesty, and respect for the reader. Grounded workshop wit belongs in brand and editorial prose when it sharpens the point; do not force jokes, slang, fake anecdotes, or hype.",
   "operatorContract": "For actionable prose, simulate orientation, default-path discovery, starting, completion, recovery, and verification.",
   "evaluationBoundary": "These cases test judgment in the complete rendered component or relevant document section. A revise verdict requests human review and is never a deterministic CI failure by itself. Unrelated file-level findings do not change the scoped verdict.",
   "cases": [
@@ -14,11 +14,11 @@
       "reviewScope": "rendered-component",
       "context": "Read the complete campaign opening with its visible actions and proof.",
       "source": {
-        "file": "packages/agency/src/routes/+page.svelte",
-        "line": 246,
-        "anchor": "Make one workflow safe to delegate."
+        "file": "packages/agency/src/routes/services/+page.svelte",
+        "line": 99,
+        "anchor": "We'll trace the fault, build the agreed fix, and show your team how to run it."
       },
-      "reason": "Names one operating problem, grounds the offer in run, wait, stop, and proof behavior, then presents a specific next action."
+      "reason": "Names one operating scope, pairs it with visible ownership, held-action, and evidence boundaries, then presents direct next actions."
     },
     {
       "id": "agency-evidence-with-limits",
@@ -28,9 +28,9 @@
       "reviewScope": "rendered-component",
       "context": "Read the full evidence item, including its state and stated limits.",
       "source": {
-        "file": "packages/agency/src/routes/+page.svelte",
-        "line": 170,
-        "anchor": "Evidence collection finished for 49 of 50 selected cases."
+        "file": "packages/agency/src/routes/field-reports/+page.svelte",
+        "line": 22,
+        "anchor": "Evidence collection completed for 49 of 50 selected cases."
       },
       "reason": "Pairs a concrete result with explicit limits on automated judgment and unmeasured time savings."
     },
@@ -43,8 +43,8 @@
       "context": "Read the complete worked-example opening with its status, mode, fixtures, and prohibited writes.",
       "source": {
         "file": "packages/agency/src/routes/proof/marketplace-workflow/+page.svelte",
-        "line": 183,
-        "anchor": "It runs in shadow mode only"
+        "line": 188,
+        "anchor": "It runs in shadow mode only: nothing is written, published, or approved in production."
       },
       "reason": "Explains the example, its local evidence, and the exact production actions it cannot take."
     },
@@ -57,7 +57,7 @@
       "context": "Read the complete transformation-table row containing the discouraged phrase and its practical replacement.",
       "source": {
         "file": "packages/ltd/src/routes/voice/+page.svelte",
-        "line": 212,
+        "line": 216,
         "anchor": "MCP-enabled trust layer for enterprise automation"
       },
       "reason": "Shows the unclear label beside a concrete translation a practitioner can recognize."
@@ -112,13 +112,13 @@
       "artifactType": "public-copy",
       "expected": "revise",
       "reviewScope": "rendered-component",
-      "context": "Read the supporting proof card with its Ground and Loom evidence labels.",
+      "context": "Read the Map connection hero card alongside its Composition and Hub labels.",
       "source": {
-        "file": "packages/agency/src/routes/products/+page.svelte",
-        "line": 87,
-        "anchor": "Ground and the Loom archive show the same discipline"
+        "file": "packages/agency/src/routes/products/signal/+page.svelte",
+        "line": 44,
+        "anchor": "Map ties every incoming Signal to its workflow, documentation path, reviewer queue, and downstream Proof record."
       },
-      "reason": "Introduces two owned product names and an operating discipline before one concrete result a new practitioner can recognize."
+      "reason": "Introduces three owned product names (Map, Signal, Proof) and an internal composition label before showing one concrete alert-handling result a new practitioner can recognize."
     },
     {
       "id": "agency-enterprise-runtime-jargon",
@@ -126,11 +126,11 @@
       "artifactType": "public-copy",
       "expected": "revise",
       "reviewScope": "rendered-component",
-      "context": "Read the complete enterprise-use-case opening with its actions and proof.",
+      "context": "Read the enterprise-use-case fit card alongside the surrounding reliability section.",
       "source": {
         "file": "packages/agency/src/routes/use-cases/enterprise/+page.svelte",
-        "line": 265,
-        "anchor": "For teams already running MCP-backed or cross-system workflows"
+        "line": 154,
+        "anchor": "MCP-backed or cross-system workflows"
       },
       "reason": "Stacks owned and technical terms before showing one representative workflow consequence."
     },
@@ -143,7 +143,7 @@
       "context": "Read Start here and the first Navigation by task section as the entrypoint for a new operator.",
       "source": {
         "file": "docs/README.md",
-        "line": 9,
+        "line": 15,
         "anchor": "Read in this order when you need broad repo context"
       },
       "reason": "Presents ten broad starting documents and a large inventory before routing a junior operator to one default for a concrete task.",

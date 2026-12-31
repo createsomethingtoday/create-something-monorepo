@@ -6,72 +6,72 @@
   // target the canonical files rather than rebuilding a mark or wordmark at request time.
   const icons = [
     {
-      name: 'Master Mark',
+      name: 'Master mark',
       file: 'create-something-mark-black.svg',
-      description: 'Continuous double-ring master mark for light fields',
+      description: 'Double-ring mark in black for light backgrounds.',
       bg: 'light'
     },
     {
-      name: 'Reversed Master Mark',
+      name: 'Reversed master mark',
       file: 'create-something-mark-white.svg',
-      description: 'Continuous double-ring master mark for dark fields',
+      description: 'Double-ring mark in white for dark backgrounds.',
       bg: 'dark'
     },
     {
-      name: 'Site Icon',
+      name: 'Site icon',
       file: 'create-something-site-icon.svg',
-      description: 'Prepared master ring mark on the owned black app field',
+      description: 'Master ring set on a solid black square for favicons and app tiles.',
       bg: 'dark'
     }
   ];
 
   const wordmarks = [
     {
-      name: 'Wordmark White',
+      name: 'Wordmark white',
       file: 'create-something-wordmark-white.svg',
-      description: 'Outlined Arial Bold wordmark for dark backgrounds',
+      description: 'Outlined Arial Bold wordmark for dark backgrounds. No font install needed.',
       bg: 'dark'
     },
     {
-      name: 'Wordmark Black',
+      name: 'Wordmark black',
       file: 'create-something-wordmark-black.svg',
-      description: 'Outlined Arial Bold wordmark for light backgrounds',
+      description: 'Outlined Arial Bold wordmark for light backgrounds. No font install needed.',
       bg: 'light'
     }
   ];
 
   const lockups = [
     {
-      name: 'Horizontal Light',
+      name: 'Horizontal light',
       file: 'create-something-horizontal-white.svg',
-      description: 'Shared ring geometry for dark backgrounds',
+      description: 'Mark and wordmark side by side for dark backgrounds.',
       bg: 'dark'
     },
     {
-      name: 'Horizontal Dark',
+      name: 'Horizontal dark',
       file: 'create-something-horizontal-black.svg',
-      description: 'Shared ring geometry for light backgrounds',
+      description: 'Mark and wordmark side by side for light backgrounds.',
       bg: 'light'
     },
     {
-      name: 'Stacked Light',
+      name: 'Stacked light',
       file: 'create-something-stacked-white.svg',
-      description: 'Shared ring geometry for dark backgrounds',
+      description: 'Mark above wordmark for dark backgrounds when width is tight.',
       bg: 'dark'
     },
     {
-      name: 'Stacked Dark',
+      name: 'Stacked dark',
       file: 'create-something-stacked-black.svg',
-      description: 'Shared ring geometry for light backgrounds',
+      description: 'Mark above wordmark for light backgrounds when width is tight.',
       bg: 'light'
     }
   ];
 
   const colors = [
-    { name: 'Pure Black', value: '#000000', token: '--color-performance-bg-pure' },
+    { name: 'Pure black', value: '#000000', token: '--color-performance-bg-pure' },
     { name: 'Elevated', value: '#0a0a0a', token: '--color-performance-bg-elevated' },
     { name: 'Surface', value: '#111111', token: '--color-performance-bg-surface' },
-    { name: 'Pure White', value: '#ffffff', token: '--color-performance-fg-primary' }
+    { name: 'Pure white', value: '#ffffff', token: '--color-performance-fg-primary' }
   ];
 
   function copyToClipboard(text: string) {
@@ -94,19 +94,23 @@
 </script>
 
 <SEO
-  title="Brand Assets"
-  description="Official V3 brand assets for CREATE SOMETHING. Download outlined logos, wordmarks, and lockups."
+  title="Brand assets"
+  description="Official V3 marks, wordmarks, lockups, and palette tokens for CREATE SOMETHING. Outlined SVGs ready to download, with zero mystery fonts attached."
   propertyName="ltd"
   breadcrumbs={[
     { name: 'Home', url: 'https://createsomething.ltd' },
-    { name: 'Brand Assets', url: 'https://createsomething.ltd/brand' }
+    { name: 'Brand assets', url: 'https://createsomething.ltd/brand' }
   ]}
 />
 
 <main class="brand-page">
   <header class="brand-header">
-    <h1 class="brand-title">Brand Assets</h1>
-    <p class="brand-subtitle">Official V3 source assets for CREATE SOMETHING. Use responsibly.</p>
+    <h1 class="brand-title">Brand assets</h1>
+    <p class="brand-subtitle">
+      Official V3 marks, lockups, palette tokens, and type specs for CREATE SOMETHING. Click any
+      asset to download the outlined SVG, or any swatch to copy its hex code. Keep the circles
+      round.
+    </p>
   </header>
 
   <!-- Icons Section -->
@@ -172,7 +176,7 @@
           class="color-card"
           onclick={() => copyToClipboard(color.value)}
           type="button"
-          title="Click to copy"
+          title="Click to copy hex value"
         >
           <div class="color-swatch" style="background-color: {color.value}"></div>
           <div class="color-info">
@@ -191,27 +195,27 @@
     <div class="typography-grid">
       <div class="type-card">
         <span class="type-sample sans">Canon Sans</span>
-        <span class="type-meta">Arial / Helvetica / system · Weight 700 · Neutral tracking</span>
+        <span class="type-meta">Arial, Helvetica, or system sans · Weight 700 · Neutral tracking · Already on the machine</span>
       </div>
       <div class="type-card">
         <span class="type-sample mono">Canon Mono</span>
-        <span class="type-meta">Platform monospace · Operational state and technical content</span>
+        <span class="type-meta">Platform monospace · Code, tokens, timestamps, and values that belong in plain sight</span>
       </div>
     </div>
   </section>
 
   <!-- Guidelines Section -->
   <section class="asset-section guidelines-section">
-    <h2 class="section-title">Usage Guidelines</h2>
+    <h2 class="section-title">Usage guidelines</h2>
     <ul class="guidelines-list">
-      <li>Match logo variant to background (light logo on dark, dark on light)</li>
-      <li>Maintain clear space around the master mark equal to at least one ring band width</li>
-      <li>Do not rotate, skew, or apply effects to the logo</li>
-      <li>Do not change the logo colors or opacity values</li>
-      <li>Do not place on busy or patterned backgrounds</li>
+      <li>Use the white mark on dark backgrounds and the black mark on light backgrounds.</li>
+      <li>Keep clear space around the master mark equal to at least one ring width.</li>
+      <li>Do not rotate, skew, stretch, or add shadows or filters to the mark.</li>
+      <li>Do not change the mark colors or opacity values.</li>
+      <li>Do not place the mark on busy photographs or patterned backgrounds.</li>
       <li>
-        Use the prepared site icon for browser and web-clip surfaces; use the full master mark at 40
-        CSS px or larger in page layouts
+        Use the site icon for favicons and app tiles. Use the master mark at 40 CSS px or larger in
+        page layouts.
       </li>
     </ul>
   </section>

@@ -11,27 +11,27 @@
 
 <SEO
   title="CREATE SOMETHING Dispatch | Work, Evidence, and Field Notes"
-  description="Practical lessons from building AI workflows. Read what worked, what failed, and what your team can use."
+  description="Field dispatches from building real AI workflows. What held up, what stayed blocked, and what we have not measured."
   keywords="AI workflow field notes, agent engineering demonstrations, governed automation evidence, CREATE SOMETHING dispatch"
   propertyName="agency"
 />
 
 <div class="dispatch property-performance">
   <PerformanceCampaignOpening
-    eyebrow="Dispatch / Field notes"
+    eyebrow="Dispatch / Build notes"
     expression="editorial"
     title="The work, with evidence."
     lede="What happened, what we learned, and where each result has limits."
     density="compact"
     proof={[
-      { label: 'Work', value: 'Real workflows' },
-      { label: 'Email', value: 'Up to twice monthly' },
-      { label: 'Results', value: 'Evidence and limits' }
+      { label: 'Material', value: 'Real workflows' },
+      { label: 'Cadence', value: 'Up to twice monthly' },
+      { label: 'Standard', value: 'Receipts and limits' }
     ]}
   >
     {#snippet actions()}
       <Button href="#featured-report">Read the featured report</Button>
-      <Button href="https://createsomething.io/newsletters" variant="secondary">Read field notes</Button>
+      <Button href="https://createsomething.io/newsletters" variant="secondary">Browse field notes</Button>
     {/snippet}
   </PerformanceCampaignOpening>
 
@@ -44,23 +44,24 @@
         Automated judgment did not earn promotion, and reviewer time savings remain unmeasured.
       </p>
       <p class="lede">
-        The lesson: test evidence preparation separately from the decision to approve or reject.
+        The takeaway: test evidence gathering separately from the decision to approve or reject.
+        Blurring the two is how demo videos hide real risk.
       </p>
       <div class="reader-actions">
-        <Button href="/field-reports/template-review">Read the result and its limits</Button>
+        <Button href="/field-reports/template-review">Read the numbers and the limits</Button>
         <Button href="/field-reports" variant="secondary">Browse field reports</Button>
       </div>
     </section>
 
     <section class="section" aria-labelledby="reader-title">
       <p class="eyebrow">Read or put it to work</p>
-      <h2 id="reader-title">Choose your next step.</h2>
+      <h2 id="reader-title">Take the notes, or bring us a problem.</h2>
       <div class="reader-grid">
         <article>
           <h3>Field notes by email</h3>
           <p>
-            Sign up on CREATE SOMETHING .io for future field notes, or read a published edition.
-            We send field notes at most twice a month.
+            Subscribe on CREATE SOMETHING .io for new dispatches, or read the archive first.
+            We won’t crowd your inbox: two emails a month is our ceiling.
           </p>
           <div class="reader-actions">
             <Button href="https://createsomething.io/newsletters#subscribe">Get field notes by email</Button>
@@ -68,10 +69,10 @@
           </div>
         </article>
         <article>
-          <h3>Put a lesson to work</h3>
+          <h3>Compare a report against your stack</h3>
           <p>
-            If a report connects to your team’s work, bring the task and tools you use.
-            We’ll map the handoff and identify which decisions need a person.
+            Spot a workflow that resembles yours? Read the full reports to see what failed, then
+            bring your own task when you’re ready.
           </p>
           <div class="reader-actions">
             <Button href="/field-reports">Explore current field reports</Button>
@@ -82,16 +83,16 @@
 
     <section class="section method" aria-labelledby="method-title">
       <p class="eyebrow">How we report the work</p>
-      <h2 id="method-title">The result, with enough context to judge it.</h2>
+      <h2 id="method-title">Enough context to check our work.</h2>
       <p class="lede">
-        Each report names what was tested, what the evidence supports, and what remains unknown.
-        A test result does not establish production performance. Client-private records stay private.
+        Each report states what was tested, what the evidence supports, and what remains unmeasured.
+        A lab result does not prove production behavior. Client-private records stay private.
       </p>
       <details id="schedule">
-        <summary>Editorial status and email frequency</summary>
+        <summary>Editorial status and email ceiling</summary>
         <p>{marketingEditorialStatus.title}</p>
         <p>
-          We publish after reviewing the evidence and approving the content.
+          We publish only after reviewing the evidence and approving the content.
           Email is capped at two validated sends per month. A planned review date does not confirm
           publication or email delivery.
         </p>
@@ -102,8 +103,8 @@
   <PerformanceConversionHandoff
     expression="editorial"
     eyebrow="Bring the next workflow"
-    title="Show us the handoff your team still rebuilds by hand."
-    description="We’ll look at the task, tools, approvals, and expected result before proposing a build."
+    title="Show us a workflow you’d rather test than guess at."
+    description="We’ll inspect the task, the tools, the approvals, and what counts as proof before anyone proposes a build."
     handoff={{
       owner: 'Workflow owner',
       authority: 'Human approval',

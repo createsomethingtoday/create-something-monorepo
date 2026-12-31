@@ -16,29 +16,29 @@
 </script>
 
 <svelte:head>
-	<title>Public MCP Trust Catalog | CREATE SOMETHING</title>
+	<title>Public MCP catalog | CREATE SOMETHING .io</title>
 	<meta
 		name="description"
-		content="Owned public trust cards for CREATE SOMETHING MCP servers, with access model, evidence, observability labels, and install snippets."
+		content="Public spec cards for CREATE SOMETHING MCP servers: permissions, auth, eval status, and install snippets."
 	/>
 	<link rel="canonical" href="https://createsomething.io/mcp" />
 
 	<meta property="og:type" content="website" />
 	<meta property="og:url" content="https://createsomething.io/mcp" />
-	<meta property="og:title" content="Public MCP Trust Catalog | CREATE SOMETHING" />
-	<meta property="og:description" content="Canonical CREATE SOMETHING MCP trust cards." />
+	<meta property="og:title" content="Public MCP catalog | CREATE SOMETHING .io" />
+	<meta property="og:description" content="Spec cards, access boundaries, eval status, and install snippets for CREATE SOMETHING MCP servers." />
 	<meta property="og:image" content="https://createsomething.io/og-image.png" />
 
 	<meta name="twitter:card" content="summary_large_image" />
-	<meta name="twitter:title" content="Public MCP Trust Catalog" />
-	<meta name="twitter:description" content="Canonical CREATE SOMETHING MCP trust cards." />
+	<meta name="twitter:title" content="Public MCP catalog | CREATE SOMETHING .io" />
+	<meta name="twitter:description" content="Spec cards, access boundaries, eval status, and install snippets for CREATE SOMETHING MCP servers." />
 	<meta name="twitter:image" content="https://createsomething.io/og-image.png" />
 
 	{@html `<script type="application/ld+json">${JSON.stringify({
 		'@context': 'https://schema.org',
 		'@type': 'ItemList',
-		name: 'CREATE SOMETHING Public MCP Trust Catalog',
-		description: 'Owned public trust cards for CREATE SOMETHING MCP servers',
+		name: 'CREATE SOMETHING Public MCP Catalog',
+		description: 'Public spec cards for CREATE SOMETHING MCP servers, with access models, eval status, and install snippets',
 		url: 'https://createsomething.io/mcp',
 		numberOfItems: cards.length,
 		itemListElement: cards.map((card, index) => ({
@@ -60,9 +60,9 @@
 	<div class="max-w-6xl mx-auto">
 		<div class="space-y-6 animate-reveal">
 			<div>
-				<h1 class="page-title">MCP Trust Catalog</h1>
+				<h1 class="page-title">Public MCP catalog</h1>
 				<p class="page-description">
-					Owned public trust cards for CREATE SOMETHING MCP servers.
+					Check what an MCP server can reach, not what its README promises. Each card lists the tools, auth model, eval status, and install snippets.
 				</p>
 			</div>
 
@@ -73,10 +73,10 @@
 				</div>
 				<div>
 					<span class="summary-label">Evidence</span>
-					<strong>Sanitized rollups</strong>
+					<strong>Sanitized eval rollups</strong>
 				</div>
 				<div>
-					<span class="summary-label">Canonical</span>
+					<span class="summary-label">Published at</span>
 					<strong>createsomething.io</strong>
 				</div>
 			</div>
@@ -123,7 +123,7 @@
 						<span>{card.authModel} auth</span>
 						<span>Eval {card.evalStatus}</span>
 					</div>
-					<span class="card-link">View trust card</span>
+					<span class="card-link">Inspect server card</span>
 				</a>
 			{/each}
 		</div>

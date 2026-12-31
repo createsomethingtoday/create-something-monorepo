@@ -1,18 +1,18 @@
 export const agencyCoreMessaging = {
   membershipHref: '/services#membership',
-  membershipLabel: 'Explore membership',
+  membershipLabel: 'See membership',
   membershipInquiryHref:
     '/contact?source=membership&intent=membership&lane=workflow_infrastructure',
   teamMembershipInquiryHref:
     '/contact?source=membership&intent=membership&lane=workflow_infrastructure&plan=team',
-  membershipInquiryLabel: 'Discuss membership',
+  membershipInquiryLabel: 'Talk through membership',
   categoryLabel: 'AI-native technical support',
   startWithWorkflowLabel: 'Map your workflow',
   startWithWorkflowHref: '/map',
   tryMapLabel: 'Map your workflow',
   selfMapLabel: 'Map your workflow',
   selfMapHref: '/map',
-  governanceChecklistLabel: 'Get Workflow Checklist',
+  governanceChecklistLabel: 'Get the workflow checklist',
   governanceChecklistHref: '/contact?source=resource&intent=governance-checklist&lane=not_sure',
   workflowTeardownLabel: 'Request a workflow map',
   workflowTeardownHref: '/contact?source=resource&intent=workflow-teardown&lane=not_sure',
@@ -31,14 +31,14 @@ export const agencyCoreMessaging = {
   agentFoundationLabel: 'Agent Foundation',
   agentFoundationHref: '/agent-foundation',
   reviewAgentFoundationLabel: 'See what we build',
-  bookAgentFoundationLabel: 'Talk about your project',
+  bookAgentFoundationLabel: 'Book a fit call',
   agentFoundationBookingHref:
     '/book?source=agent-foundation&intent=agent-foundation&lane=workflow_infrastructure',
   agentReadinessAuditHref: '/agent-readiness',
   agentReadinessAuditBookingHref:
     '/book?source=agent-readiness&intent=ai-readiness-audit&lane=workflow_infrastructure',
-  engagementModelLabel: 'See how it works →',
-  workflowCtaHeading: 'Tell us which task needs too much of your time.',
+  engagementModelLabel: 'See how we work →',
+  workflowCtaHeading: 'Show us the workflow everyone patches by hand.',
   workflowCtaDetail:
-    'We’ll look at how the work happens today, where AI could help, and which decisions need a person.'
+    'We’ll trace how the work moves today, where a model actually helps, and which decisions stay with your team.'
 } as const;

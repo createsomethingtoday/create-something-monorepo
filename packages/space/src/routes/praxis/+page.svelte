@@ -115,8 +115,8 @@
 </script>
 
 <SEO
-	title="Integration Praxis | The Automation Layer"
-	description="Learn automation infrastructure patterns through practice. Build the layer that works while you sleep."
+	title="Integration Praxis | CREATE SOMETHING .space"
+	description="Five short integration drills with a simulated API runner. Fix broken error handling, missing timeouts, retry storms, and unsigned webhooks."
 	keywords="automation infrastructure, WORKWAY, the automation layer, integration patterns, Subtractive Triad, code exercises"
 	propertyName="space"
 	breadcrumbs={[
@@ -131,7 +131,7 @@
 	<header class="header">
 		<div>
 			<h1>Integration Praxis</h1>
-			<p>Learn by doing. Each exercise reveals a pattern you'll use in real projects.</p>
+			<p>Five flawed integrations and a simulated API runner. Fix each failure mode, run the code, and see what the Subtractive Triad tells you to trim.</p>
 		</div>
 		<span class="progress">{progress}</span>
 	</header>
@@ -165,7 +165,7 @@
 		<section class="panel info">
 			<div class="section">
 				<div class="section-header">
-					<span class="label">What to Try</span>
+					<span class="label">What to try</span>
 					<span class="pattern">{exercise.pattern}</span>
 				</div>
 				<div class="section-content">
@@ -179,45 +179,45 @@
 				<div class="section-header">
 					<span class="label">Output</span>
 				</div>
-				<pre class="output">{output.length > 0 ? output.join('\n') : 'Run code to see output'}</pre>
+				<pre class="output">{output.length > 0 ? output.join('\n') : 'Press Run (or Cmd/Ctrl+Enter) to test against the simulated API.'}</pre>
 			</div>
 
 			{#if isValid && !hasReflected}
 				<div class="section reflection">
 					<div class="section-header">
-						<span class="label">{isCanonical ? 'Nice work' : 'Before you continue'}</span>
+						<span class="label">{isCanonical ? 'Clean fix' : 'Review your fix'}</span>
 						{#if grade !== 'bug'}
 							<span class="grade grade-{grade}">{grade.replace('_', ' ')}</span>
 						{/if}
 					</div>
 					<div class="section-content">
 						{#if isCanonical}
-							<p class="triad-success">You found the canonical pattern.</p>
-							<p class="triad-note">Nothing to simplify—this is the approach that works.</p>
+							<p class="triad-success">You landed on the reference pattern.</p>
+							<p class="triad-note">Nothing extra to strip out. That's the version worth keeping.</p>
 						{:else if triadFeedback}
 							<div class="triad-audit">
 								<p class="audit-label">{getTriadLabel(triadFeedback.level)}</p>
 								<p class="audit-feedback">{triadFeedback.feedback}</p>
 							</div>
-							<p class="triad-note">You can try again, or continue to see the canonical pattern.</p>
+							<p class="triad-note">Edit and run again if you want, or continue to compare with the reference pattern.</p>
 						{:else}
-							<p class="triad-intro">Take a moment to look at what you wrote:</p>
+							<p class="triad-intro">Before comparing with the reference pattern, run your fix through three checks:</p>
 							<div class="triad-questions">
-								<p><strong>DRY:</strong> Any repeated code that could be unified?</p>
-								<p><strong>Rams:</strong> Anything to remove?</p>
-								<p><strong>Heidegger:</strong> Does this serve the whole?</p>
+								<p><strong>DRY:</strong> Did you repeat logic that belongs in one place?</p>
+								<p><strong>Rams:</strong> Can you remove anything without breaking the fix?</p>
+								<p><strong>Heidegger:</strong> Does this fit the rest of the system, or only patch this one file?</p>
 							</div>
-							<p class="triad-note">If you used AI, apply these questions to its output too.</p>
+							<p class="triad-note">If an AI drafted this for you, run the same three questions on its work. Models love leaving extra scaffolding behind.</p>
 						{/if}
 						<button class="btn-continue" onclick={confirmReflection}>
-							Continue to Pattern
+							See the pattern
 						</button>
 					</div>
 				</div>
 			{:else if showPattern}
 				<div class="section pattern-reveal">
 					<div class="section-header">
-						<span class="label">Pattern Earned</span>
+						<span class="label">Reference pattern</span>
 					</div>
 					<div class="section-content">
 						<p class="discovery">{exercise.patternReveal.discovery}</p>
@@ -233,21 +233,21 @@
 
 	{#if isLastExercise && showPattern}
 		<footer class="completion">
-			<h2>Nice work</h2>
-			<p>You've practiced the patterns that come up again and again when building with WORKWAY. Here's what you covered:</p>
+			<h2>All five drills done.</h2>
+			<p>You worked through the five failure modes that silently break real integrations:</p>
 			<ul>
-				<li>Structured errors over strings</li>
-				<li>Explicit timeouts over implicit trust</li>
-				<li>Exponential backoff over naive retry</li>
-				<li>Signature verification over payload trust</li>
-				<li>Honest capabilities over optimistic claims</li>
+				<li>Structured errors over opaque strings</li>
+				<li>Explicit timeouts over requests that hang forever</li>
+				<li>Exponential backoff with jitter over retry storms</li>
+				<li>Signature verification over trusting whatever hits your webhook</li>
+				<li>Honest capabilities over claims the code can't back up</li>
 			</ul>
-			<p class="next-step">Next step: Try these patterns in a real project. You'll notice when they apply.</p>
+			<p class="next-step">Next time an integration stalls in production, you'll spot which of these five went missing.</p>
 			<div class="actions">
 				<a href="https://github.com/WORKWAYCO/WORKWAY" class="btn-primary" target="_blank"
 					>Read DEVELOPERS.md</a
 				>
-				<a href="/" class="btn-secondary">Back to Workbench</a>
+				<a href="/" class="btn-secondary">Back to the workshop</a>
 			</div>
 		</footer>
 	{/if}

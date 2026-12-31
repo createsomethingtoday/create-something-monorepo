@@ -6,7 +6,7 @@
 
 ## Purpose
 
-Make agent-authored prose clear and useful to a human reader without turning editorial judgment into an AI detector, a style monoculture, or a brittle CI gate.
+Make agent-authored prose clear and useful to human readers without turning editorial judgment into an AI detector, a style monoculture, or a brittle gate.
 
 The target reader is the least-tenured credible practitioner in the document's actual field. They know the field's basic concepts, but they do not arrive knowing CREATE SOMETHING vocabulary.
 
@@ -33,16 +33,19 @@ The target reader is the least-tenured credible practitioner in the document's a
 1. `prose:check` MUST fail only for deterministic findings in the selected changed files or explicit files.
 2. `prose:audit` MUST report the full tracked backlog without failing because backlog exists.
 3. Exact prohibited phrases, unauthorized claims, schema-declared required fields, and typed content requirements MAY be deterministic failures when their owning policy declares them.
-4. Sentence length, abstraction density, owned-term density, passive voice, grade level, restatement, proof sufficiency, nuance, and desire to continue MUST remain warnings or human judgment unless a later policy supplies reliable typed requirements.
+4. Readability signals MUST remain warnings or human judgment unless a later policy supplies reliable typed requirements. Those signals include sentence length, abstraction density, owned-term density, passive voice, grade level, restatement, proof sufficiency, nuance, and desire to continue.
 5. A reviewer or agent MAY return `hold` to request human review. A hold MUST NOT masquerade as a deterministic CI failure.
 
 ## Reader Contract
 
-The operator approved ASD-STE100 as the shared writing foundation for all CREATE SOMETHING writing on 2026-11-14. The canonical application rules are in `packages/dotfiles/codex/skills/writing-for-humans/references/create-something-voice.md`. They apply across properties, including marketing, research, messages, instructions, and interface text. They supersede conflicting style advice about contractions, figurative language, and sentence variety.
+On 2026-12-30, the operator approved a **job split**. It supersedes the 2026-11-14 blanket "no marketing exemption" and "no contractions anywhere" clauses while keeping ASD-STE100 discipline where operational clarity matters most. The canonical rules live in `packages/dotfiles/codex/skills/writing-for-humans/references/create-something-voice.md`:
 
-Writers MUST review changed text against the standard's rules, dictionary, and applicable technical vocabulary before claiming ASD-STE100 conformance. Record the reviewed scope, standard issue, and unresolved terms or exceptions. Existing prose checks do not verify full STE conformance. This approval changes the writing target; it does not add automated enforcement or establish conformance for existing content.
+- **Brand, editorial, marketing, headlines, intros, newsletters, social, and UI microcopy:** Use our whimsical, dryly sarcastic, self-aware, helpful voice. Aim dry sarcasm upward at AI hype and inward at our own over-engineering, never at the reader. Wit MUST NOT delay, hide, or weaken a CTA, price, boundary, owner, or next step. Contractions and concrete dry imagery are allowed. Active `.agency` description sentences stay at 25 words or fewer under `policy.simplified-technical-english.v1`.
+- **Procedures, runbooks, approval gates, commercial terms, pricing, ownership, legal copy, and claim boundaries:** Keep ASD-STE100-aligned clarity. Use active voice, exact actors, conditions first, a 20-word procedure limit, and a 25-word description limit. Omit contractions and figurative language across all STE-governed sections.
 
-Readable prose should create useful momentum: concrete stakes, visible progress or discovery, coherent information flow, varied rhythm, and respect for the reader. It does not require jokes, slang, fake anecdotes, or forced informality.
+Writers MUST review changed STE-governed text against the standard's rules, dictionary, and applicable technical vocabulary before claiming ASD-STE100 conformance. Brand and editorial copy MUST NOT claim ASD-STE100 conformance. Record the reviewed scope, standard issue, and unresolved terms or exceptions. Existing prose checks do not verify full STE conformance. This job split refines the writing target; it does not weaken deterministic checks or establish conformance for existing content.
+
+Readable prose should create useful momentum: concrete stakes, visible progress or discovery, coherent information flow, dry honesty, and respect for the reader. Grounded workshop wit belongs in brand and editorial prose when it sharpens the point. Forced jokes, slang, fake anecdotes, and hype do not.
 
 Light writing means low cognitive load, not merely short sentences. The reader should be able to find the point, the recommended path, and the next action without reconstructing the author's organization. Present one default before alternatives, introduce the concrete task before optional architecture, and place expected results and recovery beside the actions they qualify.
 
@@ -50,7 +53,11 @@ Writers and reviewers MUST preserve facts, citations, uncertainty, scope limits,
 
 Individual phrases are not evidence that prose was AI-written. Review repeated patterns in context. Do not optimize for detector scores or evade detection systems.
 
-Ambiguous terms such as `leverage` and `solutions` are contextual warnings, not deterministic failures. Their field-specific uses can be precise. Teaching material may wrap intentional negative examples in `<!-- prose-ignore-start: reason -->` and `<!-- prose-ignore-end -->`. Markers MUST be balanced and the start marker MUST state the teaching reason. Use that escape hatch only for quoted or instructional examples, never to hide published claims.
+<!-- prose-ignore-start: Policy documentation names contextual review terms to explain why they remain warnings rather than deterministic failures. -->
+Ambiguous terms such as `leverage` and `solutions` are contextual warnings, not deterministic failures. Their field-specific uses can be precise.
+<!-- prose-ignore-end -->
+
+Teaching material may wrap intentional negative examples in `<!-- prose-ignore-start: reason -->` and `<!-- prose-ignore-end -->`. Markers MUST be balanced and the start marker MUST state the teaching reason. Use that escape hatch only for quoted or instructional examples, never to hide published claims.
 
 ## Rules and Overlays
 
@@ -66,7 +73,8 @@ Use `packages/dotfiles/codex/skills/writing-for-humans/SKILL.md` as the canonica
 
 Route by artifact job:
 
-- operator instructions, runbooks, onboarding, and navigation: plain-language usability, answer-first structure, sentence clarity, and revision
+- brand, editorial, marketing, headlines, intros, newsletters, social, and UI microcopy: the voice guide's whimsical, dryly sarcastic, self-aware, helpful register. Contractions and dry imagery are allowed; active `.agency` descriptions stay at 25 words or fewer.
+- procedures, runbooks, approval gates, onboarding, and operator navigation: apply STE-aligned clarity, answer-first structure, sentence clarity, and revision. Apply the same contraction-free, literal STE discipline to commercial terms, pricing, ownership, legal copy, claim boundaries, and factual proof limits.
 - reports and proposals: answer first, grouped supports, evidence, sentence clarity, and revision
 - arguments: existing conversation, response, reasons, counterargument, and significance
 - technical explanations: visible characters and actions, coherent topic flow, and familiar-to-new information
@@ -112,6 +120,8 @@ The safe rollback is to remove the root `prose:*` command from a promotion gate 
 
 ## Source Anchors
 
+- `packages/dotfiles/codex/skills/writing-for-humans/references/create-something-voice.md`
+- `docs/policies/v1/policy.simplified-technical-english.v1.md`
 - `.claude/rules/voice-canon.md`
 - `.claude/commands/audit-voice.md`
 - `packages/agency/scripts/check-public-copy.mjs`

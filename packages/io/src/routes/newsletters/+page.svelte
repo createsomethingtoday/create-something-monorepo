@@ -16,8 +16,8 @@
 <svelte:head><link rel="stylesheet" href="/styles/newsletters-v1.css" /></svelte:head>
 
 <SEO
-  title="Newsletter Archive"
-  description="Field notes on building legible, governed AI systems. Read the archive and get the next operator edition by email."
+  title="Field notes archive"
+  description="Occasional field notes on building AI workflows that survive real traffic. Read the public archive or get the next note by email."
   keywords="AI systems newsletter, agentic engineering, MCP, governed AI, operator field notes"
   propertyName="io"
   breadcrumbs={[
@@ -27,25 +27,25 @@
 />
 
 <div class="newsletter-editorial">
-<TaskOpening illustration="field-note" scene="review-nook" caption="Canon keeps the working sheet ready for the next review.">
+<TaskOpening illustration="field-note" scene="review-nook" caption="Canon folds the working sheet for the next dispatch.">
 <div class="archive-hero">
   <div class="archive-shell">
-    <p class="eyebrow">Newsletter archive / Field notes</p>
+    <p class="eyebrow">Field notes / Public archive</p>
     <div class="hero-grid">
-      <h1>Read the field notes.<br />Get the next one first.</h1>
+      <h1>Field notes in the open.<br />Next issue by email.</h1>
       <div class="hero-copy">
         <p>
-          Practical writing about the pages, packages, policies, and proof that make agentic systems
-          useful under pressure.
+          What we built, what failed under test, and the rules that kept the automation honest.
+          Published when there's actual evidence to send.
         </p>
-        <a href="#subscribe">Get the operator edition <span aria-hidden="true">→</span></a>
+        <a href="#subscribe">Get the next note by email <span aria-hidden="true">→</span></a>
       </div>
     </div>
 
     <div class="signal-rail" aria-label="Publication contract">
-      <span><strong>Signal</strong> field evidence</span>
-      <span><strong>Decision</strong> operator judgment</span>
-      <span><strong>Proof</strong> public archive</span>
+      <span><strong>Evidence</strong> tested work</span>
+      <span><strong>Cadence</strong> only when ready</span>
+      <span><strong>Archive</strong> open to read</span>
     </div>
   </div>
 </div>
@@ -55,8 +55,8 @@
   <section class="archive-shell" aria-labelledby="archive-heading">
     <div class="section-heading">
       <div>
-        <p class="eyebrow">The archive</p>
-        <h2 id="archive-heading">Published editions</h2>
+        <p class="eyebrow">Published archive</p>
+        <h2 id="archive-heading">Past field notes</h2>
       </div>
       <p>{data.editions.length} {data.editions.length === 1 ? 'field note' : 'field notes'}</p>
     </div>
@@ -79,9 +79,9 @@
         </a>
       {:else}
         <div class="empty-state">
-          <p class="eyebrow">Next release</p>
-          <h3>The first field note is being prepared.</h3>
-          <p>Join the list and it will arrive before it enters the public archive.</p>
+          <p class="eyebrow">In press</p>
+          <h3>The first issue is still drying.</h3>
+          <p>Sign up below and we'll send it to your inbox before it joins the public archive.</p>
         </div>
       {/each}
     </div>

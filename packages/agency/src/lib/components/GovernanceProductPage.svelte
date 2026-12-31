@@ -75,12 +75,20 @@
     return undefined;
   }
 
+  function surfaceHeadline(current: GovernanceProduct): string {
+    if (current.surface === 'proof-graph') {
+      return `${current.name} keeps the proof graph.`;
+    }
+
+    return `${current.name} runs the ${current.surface.replace('-', ' ')}.`;
+  }
+
   const productScenes: PerformanceNarrativeScene[] = $derived([
     {
       id: 'surface',
       label: 'Surface and path',
-      summary: 'See the boundary',
-      title: `${product.name} owns the ${product.surface.replace('-', ' ')}.`,
+      summary: 'Where it sits',
+      title: surfaceHeadline(product),
       detail: product.description,
       tone: 'neutral',
       evidence: pathItems.map((item) => `${item.value}: ${item.label}`),
@@ -89,9 +97,9 @@
     {
       id: 'contract',
       label: 'Production contract',
-      summary: 'Inspect ownership',
-      title: 'See what this view does and which records it keeps.',
-      detail: `In production, ${product.name} is required because it owns ${product.owns.join(', ')}.`,
+      summary: 'Live contract',
+      title: 'What belongs to this view.',
+      detail: `When a workflow runs live, ${product.name} handles ${product.owns.join(', ')}.`,
       tone: 'review',
       evidence: detailCards.map((item) => item.title),
       receipts: product.owns
@@ -99,10 +107,10 @@
     {
       id: 'connected-loop',
       label: 'Connected loop',
-      summary: 'Continue with context',
-      title: 'Map shows how this view connects to the rest of the workflow.',
+      summary: 'How it connects',
+      title: 'A lone dashboard tab helps nobody.',
       detail:
-        'Keep the workflow plan, incoming tasks, approvals, and results connected.',
+        'Map ties incoming changes, human approvals, and finished records to the same workflow.',
       tone: 'allow',
       evidence: relatedCards.map((item) => item.title),
       receipts: relatedLinks.map((link) => link.label),
@@ -137,9 +145,9 @@
 
 <PerformanceNarrativeStage
   id={`${product.id}-operating-boundary`}
-  eyebrow={`${product.name} operating boundary`}
-  title="One surface. Three questions."
-  description="Read what this view shows, how it works, and where to go next."
+  eyebrow={`${product.name} in practice`}
+  title="One view. Three clear answers."
+  description="What this view handles, what it owns in production, and how it connects to the rest of Control."
   scenes={productScenes}
   ariaLabel={`${product.name} operating boundary`}
 >
@@ -183,8 +191,8 @@
     <AgencyWayfindingGroup label={`${product.name} service context`}>
       <AgencyWayfindingSign
         kind="control"
-        label="Explore Control"
-        detail="See how Signal, Decision, and Proof fit together."
+        label="See all of Control"
+        detail="How Signal, Decision, and Proof share the same live workflow."
         href="/control"
       />
     </AgencyWayfindingGroup>
@@ -193,9 +201,9 @@
 
 <PerformanceConversionHandoff
   expression="editorial"
-  eyebrow={`${product.name} implementation`}
-  title="Attach this surface to a real workflow."
-  description="Start with one live task. Agree on who approves it and what record your team needs afterward."
+  eyebrow={`Put ${product.name} to work`}
+  title="Connect this view to one real workflow."
+  description="Start with one live task your team still checks by hand. Name who approves it and what record stays afterward."
   steps={ctaItems}
   handoff={{
     owner: `${product.name} operator`,

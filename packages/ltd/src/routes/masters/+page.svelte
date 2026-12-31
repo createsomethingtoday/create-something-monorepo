@@ -8,7 +8,7 @@
 
 <SEO
 	title="Masters"
-	description="Explore the masters who define 'less, but better' — from Dieter Rams to Mies van der Rohe."
+	description="The industrial designers, architects, statistician, and phenomenologist whose working rules still shape how CREATE SOMETHING builds."
 	propertyName="ltd"
 	breadcrumbs={[
 		{ name: 'Home', url: 'https://createsomething.ltd' },
@@ -22,8 +22,8 @@
 		<p class="text-sm-canon tracking-widest uppercase opacity-60-canon mb-4">The Canon</p>
 		<h1 class="page-title mb-6">Masters</h1>
 		<p class="text-xl-canon opacity-70-canon max-w-3xl leading-relaxed">
-			Curated creators who proved that simplicity is the ultimate sophistication. Their principles
-			guide everything we build.
+			Restraint isn't our invention. The designers, architects, and thinkers collected here spent
+			decades proving that cutting one unnecessary part beats adding ten new ones.
 		</p>
 	</div>
 </section>
@@ -41,8 +41,8 @@
 			</div>
 		{:else}
 			<div class="text-center py-24">
-				<p class="text-lg-canon opacity-60-canon">Masters coming soon...</p>
-				<p class="text-sm-canon opacity-40-canon mt-2">Database migration pending.</p>
+				<p class="text-lg-canon opacity-60-canon">Nobody is on the roster yet.</p>
+				<p class="text-sm-canon opacity-40-canon mt-2">This environment hasn't loaded the masters catalog yet.</p>
 			</div>
 		{/if}
 	</div>

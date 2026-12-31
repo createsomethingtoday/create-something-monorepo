@@ -33,11 +33,11 @@
 
 	// Trigger options
 	const triggerOptions: { value: TriggerType; label: string; needsSelector: boolean }[] = [
-		{ value: 'load', label: 'On Page Load', needsSelector: false },
-		{ value: 'click', label: 'On Click', needsSelector: true },
-		{ value: 'hover', label: 'On Hover', needsSelector: true },
-		{ value: 'scroll', label: 'On Scroll', needsSelector: false },
-		{ value: 'focus', label: 'On Focus', needsSelector: true }
+		{ value: 'load', label: 'On page load', needsSelector: false },
+		{ value: 'click', label: 'On click', needsSelector: true },
+		{ value: 'hover', label: 'On hover', needsSelector: true },
+		{ value: 'scroll', label: 'On scroll', needsSelector: false },
+		{ value: 'focus', label: 'On focus', needsSelector: true }
 	];
 
 	const needsSelector = $derived(
@@ -50,7 +50,9 @@
 	}
 
 	function getModeLabel(mode: OntologicalMode): string {
-		return mode === 'zuhandenheit' ? 'Ready-to-hand (recedes)' : 'Present-at-hand (obstructs)';
+		return mode === 'zuhandenheit'
+			? 'Ready-to-hand (stays out of the way)'
+			: 'Present-at-hand (calls attention to itself)';
 	}
 
 	// Judgment styling
@@ -68,14 +70,14 @@
 	// Analysis function
 	async function analyzeMotion() {
 		if (!url) {
-			error = 'Please enter a URL';
+			error = 'Enter a URL first.';
 			return;
 		}
 
 		try {
 			new URL(url);
 		} catch {
-			error = 'Please enter a valid URL';
+			error = 'Enter a full URL starting with http:// or https://.';
 			return;
 		}
 
@@ -102,13 +104,16 @@
 			};
 
 			if (!data.success) {
-				error = data.error || 'Analysis failed';
+				error = data.error || 'Analysis failed. Check that the URL is publicly reachable.';
 				return;
 			}
 
 			result = data;
 		} catch (e) {
-			error = e instanceof Error ? e.message : 'Unknown error occurred';
+			error =
+				e instanceof Error
+					? e.message
+					: 'The check failed before returning results. Verify the URL and try again.';
 		} finally {
 			isAnalyzing = false;
 		}
@@ -117,7 +122,7 @@
 
 <SEO
 	title="Motion Lab"
-	description="Analyze CSS animations from any URL. Puppeteer-based extraction with timing, easing, and phenomenological analysis."
+	description="Point Puppeteer at any public URL, extract its CSS transitions and keyframes, and test whether the animation explains anything or merely fidgets."
 	keywords="motion analysis, CSS animations, Puppeteer, UI animation, timing analysis, easing"
 	propertyName="space"
 	breadcrumbs={[
@@ -157,12 +162,12 @@
 	<div class="max-w-4xl mx-auto text-center space-y-4">
 		<h1 class="hero-title">Motion Ontology</h1>
 		<p class="hero-subtitle italic">
-			Die Frage nach dem Sein der Animation
+			Die Frage nach dem Sein der Animation: the question of the being of CSS motion
 		</p>
 		<p class="hero-description max-w-2xl mx-auto">
-			Analyze UI motion through Heidegger's phenomenological framework. Does the animation serve
-			<span class="highlight-text">disclosure</span> (revealing meaning) or mere
-			<span class="highlight-text">decoration</span> (visual noise)?
+			Feed a URL to a headless browser and inspect what moves. We extract the timing and easing, then score whether the motion offers
+			<span class="highlight-text">disclosure</span> (shows what changed) or
+			<span class="highlight-text">decoration</span> (burns frames for show).
 		</p>
 	</div>
 </section>
@@ -173,7 +178,7 @@
 		<!-- Input Form -->
 		<div class="form-card p-6 space-y-4">
 			<div class="space-y-2">
-				<label for="url" class="form-label block">URL to Analyze</label>
+				<label for="url" class="form-label block">URL to inspect</label>
 				<input
 					id="url"
 					type="url"
@@ -185,7 +190,7 @@
 
 			<div class="grid md:grid-cols-2 gap-4">
 				<div class="space-y-2">
-					<label for="trigger" class="form-label block">Trigger Event</label>
+					<label for="trigger" class="form-label block">Trigger event</label>
 					<select
 						id="trigger"
 						bind:value={triggerType}
@@ -200,7 +205,7 @@
 				{#if needsSelector}
 					<div class="space-y-2">
 						<label for="selector" class="form-label block"
-							>CSS Selector</label
+							>CSS selector</label
 						>
 						<input
 							id="selector"
@@ -222,7 +227,7 @@
 				disabled={isAnalyzing}
 				class="submit-button w-full px-6 py-3 font-medium"
 			>
-				{isAnalyzing ? 'Analyzing...' : 'Analyze Motion'}
+				{isAnalyzing ? 'Inspecting URL...' : 'Inspect motion'}
 			</button>
 		</div>
 
@@ -232,7 +237,7 @@
 				<!-- Phenomenological Analysis -->
 				<div class="result-card p-6 space-y-6">
 					<div class="flex items-center justify-between">
-						<h2 class="card-title">Phenomenological Analysis</h2>
+						<h2 class="card-title">Phenomenological analysis</h2>
 						<span class="label-text">ALETHEIA</span>
 					</div>
 
@@ -258,14 +263,14 @@
 					<!-- Mode Rationale -->
 					<div class="space-y-2">
 						<h3 class="section-label">
-							Ontological Mode
+							Ontological mode
 						</h3>
 						<p class="body-text-light">{result.phenomenological.modeRationale}</p>
 					</div>
 
 					<!-- Justification -->
 					<div class="space-y-2">
-						<h3 class="section-label">Justification</h3>
+						<h3 class="section-label">Reasoning</h3>
 						<p class="body-text-light">{result.phenomenological.justification}</p>
 					</div>
 
@@ -309,7 +314,7 @@
 				<!-- Technical Analysis -->
 				<div class="form-card p-6 space-y-4">
 					<div class="flex items-center justify-between">
-						<h2 class="card-title">Technical Analysis</h2>
+						<h2 class="card-title">Technical readout</h2>
 						<div class="flex items-center gap-2">
 							{#if result.technical.debug?.puppeteerUsed}
 								<span class="puppeteer-badge">Puppeteer</span>
@@ -323,25 +328,25 @@
 						<div class="debug-box p-3 space-y-2">
 							<div class="grid grid-cols-2 md:grid-cols-4 gap-3">
 								<div>
-									<div class="metric-label">Element Found</div>
+									<div class="metric-label">Element found</div>
 									<div class="metric-value-lg {result.technical.debug.elementFound ? 'status-success' : 'status-error'}">
 										{result.technical.debug.elementFound ? 'Yes' : 'No'}
 									</div>
 								</div>
 								<div>
-									<div class="metric-label">Hover Triggered</div>
+									<div class="metric-label">Hover triggered</div>
 									<div class="metric-value-lg {result.technical.debug.realHoverTriggered ? 'status-success' : 'status-warning'}">
 										{result.technical.debug.realHoverTriggered ? 'Yes' : 'No'}
 									</div>
 								</div>
 								<div>
-									<div class="metric-label">Animations Before</div>
+									<div class="metric-label">Animations before</div>
 									<div class="metric-value-lg">
 										{result.technical.debug.animationsBeforeHover ?? 0}
 									</div>
 								</div>
 								<div>
-									<div class="metric-label">Animations After</div>
+									<div class="metric-label">Animations after</div>
 									<div class="metric-value-lg">
 										{result.technical.debug.animationsAfterHover ?? 0}
 									</div>
@@ -355,19 +360,19 @@
 
 					<div class="grid md:grid-cols-3 gap-4">
 						<div class="metric-box p-3">
-							<div class="code-secondary">Running Animations</div>
+							<div class="code-secondary">Running animations</div>
 							<div class="metric-value-xl">
 								{result.technical.animations.length}
 							</div>
 						</div>
 						<div class="metric-box p-3">
-							<div class="code-secondary">CSS Transitions</div>
+							<div class="code-secondary">CSS transitions</div>
 							<div class="metric-value-xl">
 								{result.technical.transitions.length}
 							</div>
 						</div>
 						<div class="metric-box p-3">
-							<div class="code-secondary">Total Duration</div>
+							<div class="code-secondary">Total duration</div>
 							<div class="metric-value-xl">
 								{result.technical.timing.totalDuration}ms
 							</div>
@@ -377,7 +382,7 @@
 					<!-- Transitions List -->
 					{#if result.technical.transitions.length > 0}
 						<div class="space-y-2">
-							<h3 class="list-heading">CSS Transitions</h3>
+							<h3 class="list-heading">CSS transitions</h3>
 							<div class="grid md:grid-cols-2 gap-2">
 								{#each result.technical.transitions.slice(0, 10) as trans}
 									<div class="code-block p-3 font-mono">
@@ -397,7 +402,7 @@
 					<!-- Running Animations List -->
 					{#if result.technical.animations.length > 0}
 						<div class="space-y-2">
-							<h3 class="list-heading">Running Animations</h3>
+							<h3 class="list-heading">Running animations</h3>
 							<div class="space-y-2">
 								{#each result.technical.animations as anim}
 									<div class="code-block p-3 font-mono">
@@ -417,7 +422,7 @@
 					<!-- CSS Definitions -->
 					{#if result.technical.cssDefinitions && result.technical.cssDefinitions.length > 0}
 						<div class="space-y-2">
-							<h3 class="list-heading">CSS Animation/Transition Definitions</h3>
+							<h3 class="list-heading">CSS animation and transition rules</h3>
 							<div class="space-y-2 max-h-64 overflow-y-auto">
 								{#each result.technical.cssDefinitions.slice(0, 20) as def}
 									<div class="code-block p-3 font-mono">
@@ -445,7 +450,7 @@
 					<!-- Properties -->
 					{#if result.technical.propertiesAnimated.length > 0}
 						<div class="space-y-2">
-							<h3 class="list-heading">Properties Animated</h3>
+							<h3 class="list-heading">Animated properties</h3>
 							<div class="flex flex-wrap gap-2">
 								{#each result.technical.propertiesAnimated as prop}
 									<span class="property-tag px-2 py-1 font-mono">
@@ -459,36 +464,34 @@
 
 				<!-- Metadata -->
 				<div class="metadata-text text-center">
-					Analyzed {result.metadata.url} in {result.metadata.duration}ms
+					Inspected {result.metadata.url} in {result.metadata.duration}ms
 				</div>
 			</div>
 		{/if}
 
 		<!-- Framework Reference -->
 		<div class="framework-card mt-12 p-6">
-			<h2 class="card-title mb-4">Heideggerian Framework</h2>
+			<h2 class="card-title mb-4">How Motion Lab scores an animation</h2>
 			<div class="grid md:grid-cols-2 gap-6">
 				<div class="space-y-3">
-					<h3 class="subsection-title">Ontological Modes</h3>
+					<h3 class="subsection-title">Ontological modes</h3>
 					<div class="framework-text space-y-2">
 						<p>
-							<span class="term-zuhandenheit font-medium">Zuhandenheit</span> — Ready-to-hand. Motion
-							recedes into the background, supporting intention without demanding attention.
+							<span class="term-zuhandenheit font-medium">Zuhandenheit</span> (ready-to-hand): the motion explains a state change and gets out of the way.
 						</p>
 						<p>
-							<span class="term-vorhandenheit font-medium">Vorhandenheit</span> — Present-at-hand.
-							Motion obstructs, forcing awareness of the interface itself.
+							<span class="term-vorhandenheit font-medium">Vorhandenheit</span> (present-at-hand): the motion slows down the interaction and makes you stare at the widget.
 						</p>
 					</div>
 				</div>
 				<div class="space-y-3">
-					<h3 class="subsection-title">Disclosure Types</h3>
+					<h3 class="subsection-title">What useful motion discloses</h3>
 					<ul class="framework-text space-y-1">
-						<li><span class="term-label">state_transition</span> — Loading, expanding, toggling</li>
-						<li><span class="term-label">spatial_relationship</span> — Belonging, source/target</li>
-						<li><span class="term-label">user_confirmation</span> — Input acknowledged</li>
-						<li><span class="term-label">hierarchy_reveal</span> — Primary, secondary, tertiary</li>
-						<li><span class="term-label">temporal_sequence</span> — Order of operations</li>
+						<li><span class="term-label">state_transition</span>: loading, expanding, or toggling an element</li>
+						<li><span class="term-label">spatial_relationship</span>: where an item came from or landed</li>
+						<li><span class="term-label">user_confirmation</span>: proof that your input registered</li>
+						<li><span class="term-label">hierarchy_reveal</span>: what comes first, second, and third</li>
+						<li><span class="term-label">temporal_sequence</span>: which step runs first, and what follows</li>
 					</ul>
 				</div>
 			</div>

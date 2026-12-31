@@ -9,16 +9,16 @@
 </script>
 
 <svelte:head>
-	<title>About | CREATE SOMETHING</title>
-	<meta name="description" content="CREATE SOMETHING is a space for systems thinking — exploring how complex systems work, evolve, and scale through real-world technology implementations." />
+	<title>About | CREATE SOMETHING .io</title>
+	<meta name="description" content="Micah Johnson runs CREATE SOMETHING .io, documenting tracked AI-native builds, measured API costs, and what holds up in automation infrastructure." />
 	<meta name="keywords" content="systems thinking, system architecture, mental models, complexity, design patterns, automation, resilient systems, Micah Johnson" />
 	<!-- Open Graph -->
-	<meta property="og:title" content="About CREATE SOMETHING | Systems Thinking" />
-	<meta property="og:description" content="A space for exploring how complex systems work, evolve, and scale through architecture, automation, and design patterns." />
+	<meta property="og:title" content="About | CREATE SOMETHING .io" />
+	<meta property="og:description" content="Tracked experiments, measured costs, and build notes from Micah Johnson on automation infrastructure and AI-native development." />
 	<meta property="og:url" content="https://createsomething.io/about" />
 	<!-- Twitter -->
-	<meta name="twitter:title" content="About CREATE SOMETHING" />
-	<meta name="twitter:description" content="Exploring systems thinking through real-world technology — architecture, automation, and mental models for complexity." />
+	<meta name="twitter:title" content="About CREATE SOMETHING .io" />
+	<meta name="twitter:description" content="Tracked experiments, measured API costs, and systems architecture notes from Micah Johnson." />
 	<link rel="canonical" href="https://createsomething.io/about" />
 </svelte:head>
 
@@ -26,11 +26,11 @@
 	<TaskOpening scene="review-nook" caption="Canon keeps a working sheet available for the next review.">
   <div>
 <h1>
-					Hi, I'm Micah Johnson
+					Hi, I'm Micah Johnson.
 				</h1>
 <p class="intro-highlight">
-							10 years building systems. 47 tracked experiments. 155 scripts reduced to 13.
-							I document what works in AI-native development—with real data.
+							10 years building systems. 47 tracked experiments. 155 scripts pared down to 13.
+							I log what holds up in AI-native builds, with measured numbers instead of hype.
 						</p>
   </div>
 </TaskOpening>
@@ -47,11 +47,11 @@
 
 
 					<p>
-						By day, I architect systems on the <a href="https://webflow.com" class="text-link">Webflow</a> Marketplace team, building developer experiences that serve thousands of creators. By night, I'm building <a href="https://workway.co" class="text-link" target="_blank" rel="noopener noreferrer">WORKWAY</a>—the automation layer. An open marketplace for TypeScript workflows, running on Cloudflare's edge. Automation infrastructure is my life's work.
+						By day, independently of CREATE SOMETHING, I architect systems on the <a href="https://webflow.com" class="text-link">Webflow</a> Marketplace team, building developer tools for thousands of creators. By night, I build <a href="https://workway.co" class="text-link" target="_blank" rel="noopener noreferrer">WORKWAY</a>, an open marketplace for TypeScript workflows running on Cloudflare's edge. Automation infrastructure is the thread I keep pulling.
 					</p>
 
 						<p>
-							I'm also co-founder of <a href="https://halfdozen.co" class="text-link" target="_blank" rel="noopener noreferrer">Half Dozen</a>, where we build operating systems for the live events industry—venues, promoters, and agencies running on clean system design.
+							I'm also co-founder of <a href="https://halfdozen.co" class="text-link" target="_blank" rel="noopener noreferrer">Half Dozen</a>, where we build operating software for live events. Venues, promoters, and agencies run on tight schedules, which makes sloppy system design hard to hide.
 						</p>
 					</div>
 
@@ -59,17 +59,17 @@
 					<div class="philosophy-card">
 						<h3 class="card-title">What I'm testing</h3>
 						<p class="card-text">
-							Can you build production automation infrastructure with AI as a development partner? CREATE SOMETHING tracks the experiments: 6-hour builds vs 20-hour estimates, $18.50 API costs for full features, 92% script reduction through systematic methodology. The research feeds directly into <a href="https://workway.co" class="text-link">WORKWAY</a> and <a href="https://createsomething.agency" class="text-link">.agency</a>—where theory becomes the automation layer.
+							Can you build real automation infrastructure alongside an AI coding partner without fooling yourself about the math? CREATE SOMETHING logs every run so I don't have to trust memory. The records include 6-hour builds against 20-hour estimates, $18.50 API costs for full features, and a 92% script reduction through systematic pruning. Whatever survives testing feeds into <a href="https://workway.co" class="text-link">WORKWAY</a> and <a href="https://createsomething.agency" class="text-link">.agency</a>.
 						</p>
 					</div>
 
 					<!-- Background -->
 					<div class="space-y-4 background-text">
 						<p>
-							Texas A&M. UI/UX Certification from Boulder Digital Arts. Webflow career: started in support, built an LMS to onboard teammates, got promoted to team manager, scaled it for APAC. Marketplace team noticed, asked me to build their template submission system. Left, got brought back as contractor for that work, then rejoined full-time. Helped launch Webflow University 2.0. Now system architecture. The pattern: building systems that solve problems.
+							Texas A&M grad, with a UI/UX certification from Boulder Digital Arts. My Webflow path took a few detours. I started in support, built an internal learning system for onboarding, became a manager, and helped scale it across APAC. The Marketplace team noticed and asked me to build their template submission system. I left, returned as a contractor for that same system, rejoined full-time, helped launch Webflow University 2.0, and moved into system architecture. The habit stayed the same the whole way: notice where people get stuck, then build a calmer system underneath.
 						</p>
 						<p>
-							Based in Kennedale, Texas. Available on <a href="https://www.linkedin.com/in/micahryanjohnson/" class="text-link" target="_blank" rel="noopener noreferrer">LinkedIn</a> for collaboration.
+							Based in Kennedale, Texas. If you want to trade build notes or talk through a strange system, find me on <a href="https://www.linkedin.com/in/micahryanjohnson/" class="text-link" target="_blank" rel="noopener noreferrer">LinkedIn</a>.
 						</p>
 					</div>
 				</div>
@@ -83,11 +83,11 @@
 		<div class="max-w-4xl mx-auto">
 			<div class="space-y-6 animate-reveal" style="--delay: 2">
 				<h2>
-					What You'll Find Here
+					What you'll find here
 				</h2>
 
 				<p class="section-text">
-					Experiments you can replicate. Papers with methodology and data. Each piece shows what was built, how long it took, what it cost, and whether it worked. No theory without testing. No claims without evidence.
+					Experiments you can rerun yourself, plus papers that show their work. Each write-up logs what we built, how long it took, what it cost, and where the build broke. No theory without a test run. No claims without logs.
 				</p>
 			</div>
 		</div>
@@ -98,26 +98,26 @@
 		<div class="max-w-4xl mx-auto">
 			<div class="space-y-8">
 				<h2>
-					Research Areas
+					Research areas
 				</h2>
 
 				<div class="grid grid-cols-1 md:grid-cols-2 gap-6">
 					{#each [
 						{
-							title: 'Automation Infrastructure',
-							description: 'Building the layer between intention and execution. What makes automation recede into transparent use—and what makes it intrusive.'
+							title: 'Automation infrastructure',
+							description: 'The wiring between human intent and working software. What keeps automation helpful in the background, and what turns it into a noisy chore.'
 						},
 						{
-							title: 'AI-Native Development',
-							description: 'Building with Claude Code, Cursor, and agentic workflows. Tracking what actually speeds up development—and what doesn\'t.'
+							title: 'AI-native development',
+							description: 'Working with Claude Code, Cursor, and agent loops in the open. Measuring what saves hours and what eats them back in cleanup.'
 						},
 						{
-							title: 'System Architecture',
-							description: 'Cloudflare Workers, edge computing, multi-tenant platforms. The infrastructure that powers WORKWAY and .agency.'
+							title: 'System architecture',
+							description: 'Cloudflare Workers, edge runtimes, and multi-tenant platforms. The unglamorous plumbing underneath WORKWAY and .agency.'
 						},
 						{
-							title: 'Methodology',
-							description: 'How we track experiments. How we write papers. How we know when something actually works.'
+							title: 'Research methodology',
+							description: 'How we instrument builds, count human interventions, and decide whether an experiment proved anything.'
 						}
 					] as topic, index}
 						<div

@@ -12,19 +12,19 @@
 
   const faqItems = [
     {
-      question: 'What does Signal collect?',
+      question: 'What does Signal catch?',
       answer:
-        'Signal collects updates from your tools and explains which work they affect.'
+        'Signal gathers updates from connected tools, APIs, messages, and review queues, then names the exact workflow each change affects.'
     },
     {
       question: 'How does Signal connect back to Map?',
       answer:
-        'Map shows where the update came from, the tools it affects, and who should review it.'
+        'Map shows where the update entered, which tools sit downstream, and who should look at it before anything moves.'
     },
     {
-      question: 'Does Signal replace review?',
+      question: 'Does Signal replace human review?',
       answer:
-        'No. Signal makes the right update visible early so human reviewers, agents, and policy rules can decide what should run, wait, or stop.'
+        'No. Signal brings the right change forward early so people, agents, and policy rules decide what runs, waits, or stops.'
     }
   ];
 
@@ -32,17 +32,17 @@
     {
       eyebrow: 'Inbox',
       icon: 'plus',
-      title: 'One queue for important updates',
+      title: 'One tray for changes people usually miss',
       detail:
-        'Signal watches for changes in connected tools, messages, code, support notes, and review queues.',
-      points: ['Source', 'Owner', 'Affected system', 'Reason to review']
+        'Signal watches connected tools, Slack threads, code changes, support notes, and review queues without making you check six tabs.',
+      points: ['Source', 'Owner', 'Affected tool', 'Why it matters']
     },
     {
       eyebrow: 'Map connection',
       icon: 'folder',
-      title: 'Every signal lands on the map',
+      title: 'No stray alerts without a workflow',
       detail:
-        'Map connects the incoming Signal to the workflow, documentation path, reviewer queue, and downstream Proof record.',
+        'Map ties every incoming Signal to its workflow, documentation path, reviewer queue, and downstream Proof record.',
       points: [`Composition: ${composition.id}`, 'Hub: Map']
     }
   ];
@@ -51,22 +51,22 @@
     {
       icon: 'actions' as const,
       value: 'Signal',
-      label: 'API updates, Slack posts, PRs, incidents, and exceptions enter the inbox.'
+      label: 'API updates, Slack threads, PRs, incidents, and exceptions land in one inbox.'
     },
     {
       icon: 'states' as const,
       value: 'Decision',
-      label: 'The queue decides whether the update changes docs, reviewer policy, or product behavior.'
+      label: 'The queue checks whether the change affects docs, reviewer policy, or live behavior.'
     },
     {
       icon: 'objects' as const,
       value: 'Map',
-      label: 'The map shows which systems and owners are affected before action moves downstream.'
+      label: 'Map shows every downstream system and owner before anyone pushes a button.'
     },
     {
       icon: 'receipts' as const,
       value: 'Proof',
-      label: 'The proof graph records the source, decision, action, receipt, and rollback note.'
+      label: 'The record keeps the source, decision, action, receipt, and rollback note together.'
     }
   ];
 
@@ -74,23 +74,23 @@
     {
       eyebrow: 'Owns',
       icon: 'document',
-      title: 'Source context',
+      title: 'Full intake context',
       detail:
-        'Each update includes its source, account owner, affected tool, urgency, permissions, and reason for review.'
+        'Every item arrives with its source, account owner, affected tool, urgency, permissions, and plain reason for review.'
     },
     {
       eyebrow: 'Produces',
       icon: 'check',
-      title: 'A review requirement',
+      title: 'A review trigger',
       detail:
-        'An update goes to review before it can change documentation, app behavior, or review rules.'
+        'Changes go through review before they rewrite docs, alter app behavior, or stretch review rules.'
     },
     {
       eyebrow: 'Records',
       icon: 'settings',
-      title: 'A proof seed',
+      title: 'The starting evidence',
       detail:
-        'Signal gives Proof the starting evidence: who said what changed, where it came from, and what the workflow believed at intake.'
+        'Signal hands Proof the opening facts: what changed, where it came from, and what the workflow knew at intake.'
     }
   ];
 
@@ -99,21 +99,21 @@
       eyebrow: 'Map',
       icon: 'folder',
       title: 'Map',
-      detail: 'Map where the Signal enters and which systems it touches.',
+      detail: 'See where the update enters and which tools sit downstream.',
       href: '/map'
     },
     {
       eyebrow: 'Queue',
       icon: 'check',
       title: 'Decision',
-      detail: 'Route the Signal into human, agent, or policy judgment.',
+      detail: 'Send the update into human, agent, or policy review.',
       href: '/products/decision'
     },
     {
       eyebrow: 'Ledger',
       icon: 'document',
       title: 'Proof',
-      detail: 'Record the source, decision, outcome, and audit trail.',
+      detail: 'Keep the source, decision, outcome, and audit trail in one place.',
       href: '/products/proof'
     }
   ];
@@ -122,20 +122,20 @@
     {
       label: 'Source',
       icon: 'plus',
-      title: 'Name the first watched channel',
-      detail: 'Start with the Slack channel, API feed, PR path, or data source reviewers keep missing.'
+      title: 'Pick the noisiest blind spot',
+      detail: 'Start with the Slack channel, API feed, PR stream, or data source reviewers keep hearing about two days late.'
     },
     {
       label: 'Decision',
       icon: 'check',
-      title: 'Choose the review queue',
-      detail: 'Route the update to docs, product review, policy review, or an owner approval.'
+      title: 'Name who catches it',
+      detail: 'Route the update to docs, product review, policy review, or a named owner.'
     },
     {
       label: 'Proof',
       icon: 'document',
-      title: 'Define the receipt',
-      detail: 'Decide what evidence should be saved after the update is reviewed.'
+      title: 'Decide what stays on file',
+      detail: 'Agree on the exact evidence to save once the team finishes reviewing the change.'
     }
   ];
 
@@ -149,7 +149,7 @@
 
 <SEO
   title="Signal Inbox | Inside CREATE SOMETHING Control"
-  description="Signal is the Control inbox for app governance. Updates from your tools arrive as reviewable context, already attached to the workflow they affect."
+  description="Signal is the Control inbox for catching tool changes before they blindside a team. Each update arrives attached to the workflow and owner it affects."
   keywords="app governance signal inbox, API update review, reviewer notifications, workflow signal, workflow control map"
   ogImage="/og-image.png"
   propertyName="agency"
@@ -158,8 +158,8 @@
 
 <GovernanceProductPage
   {product}
-  title="See the updates your team needs to review."
-  description="Signal is the inbox inside Control. It gathers updates from connected tools and links each one to its source and affected workflow."
+  title="Catch the quiet updates before they break someone's afternoon."
+  description="Important changes rarely send a calendar invite. Signal is the Control inbox that catches tool updates and ties each one to its source and workflow."
   {heroCards}
   {pathItems}
   {detailCards}
