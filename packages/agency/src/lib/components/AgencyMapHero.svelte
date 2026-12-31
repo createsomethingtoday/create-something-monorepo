@@ -7,19 +7,19 @@
   <div class="hero-layout">
     <div class="hero-copy">
       <p class="eyebrow">CREATE SOMETHING Map / Draw</p>
-      <h1 id="map-hero-title">See the work before you automate it.</h1>
-      <p class="lede">We use Draw to complete workflow mapping: sketch the steps, connect the tools, and agree on where people make decisions. Try the canvas we built, then bring your map to a mapping session.</p>
+      <h1 id="map-hero-title">Draw the work before AI guesses.</h1>
+      <p class="lede">Most workflows live in Slack threads and one person's memory. Draw puts the steps, tools, and human approvals on one canvas before you automate a thing. Sketch a rough draft here, then bring it to a mapping session.</p>
       <div class="hero-actions">
-        <a class="primary" href="#canvas">Map in Draw <ArrowDown size={18} aria-hidden="true" /></a>
-        <a href={agencyCoreMessaging.workflowMappingSessionHref}>Talk through the workflow <ArrowUpRight size={18} aria-hidden="true" /></a>
+        <a class="primary" href="#canvas">Sketch in Draw <ArrowDown size={18} aria-hidden="true" /></a>
+        <a href={agencyCoreMessaging.workflowMappingSessionHref}>Book a mapping session <ArrowUpRight size={18} aria-hidden="true" /></a>
       </div>
-      <p class="hero-terms">Draw / built by CREATE SOMETHING. Your draft stays in this browser; export a copy or choose to publish a view-only link.</p>
+      <p class="hero-terms">Draw / built by CREATE SOMETHING. Your draft stays in this browser. Export a copy to keep it, or publish a view-only link when you choose.</p>
     </div>
   </div>
   <div class="hero-bottom">
     <span><PencilLine size={16} aria-hidden="true" /> Draw / Working canvas</span>
     <span><ShieldCheck size={16} aria-hidden="true" /> Human approval</span>
-    <a href="#canvas">Start mapping <ArrowDown size={16} aria-hidden="true" /></a>
+    <a href="#canvas">Jump to the canvas <ArrowDown size={16} aria-hidden="true" /></a>
   </div>
 </section>
 

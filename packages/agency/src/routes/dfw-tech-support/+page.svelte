@@ -16,7 +16,7 @@
 </script>
 
 <SEO title="Remote Software & Workflow Support for DFW | CREATE SOMETHING"
-  description="Remote AI-native technical support for DFW businesses’ software and workflows. Get help with automations, integrations, forms and AI-built projects."
+  description="Remote AI-native technical support for DFW software and workflows. Fix stalled automations, leaky forms, broken integrations, and weekend AI builds with clear scope."
   canonical="https://createsomething.agency/dfw-tech-support" propertyName="agency" />
 
 <div class="dfw-support property-performance" data-performance-mode="proof">
@@ -24,11 +24,11 @@
 <section class="chapter opening" aria-labelledby="support-title">
     <div>
       <p class="eyebrow">DFW · Remote software support</p>
-      <h1 id="support-title">Keep the software your business depends on working.</h1>
-      <p class="lede">Remote AI-native technical support for DFW businesses’ software and workflows.</p>
-      <p>Bring a broken automation, a failing integration, a form that loses leads, or an AI-built project you need help maintaining.</p>
+      <h1 id="support-title">Unstick the software slowing down your week.</h1>
+      <p class="lede">Remote AI-native technical support for Dallas-Fort Worth businesses.</p>
+      <p>Stalled automations, failing integrations, contact forms losing leads, or an AI-built app nobody dares redeploy. Start with one failure.</p>
       <Button href={inquiryHref} onclick={trackInquiry}>Describe the support problem</Button>
-      <p class="boundary">We agree on scope, price and access before work begins. Support is remote; hardware repair and on-site visits are outside this service.</p>
+      <p class="boundary">We agree on scope, price, and access before work begins. Support is remote; hardware repair and on-site visits are outside this service.</p>
     </div>
     <DfwSupportMotion />
   </section>
@@ -36,25 +36,25 @@
 
   <section class="chapter fit" aria-labelledby="fit-title">
     <div class="support-signal"><WorkflowSignalBand showContinuation={false} /></div>
-    <div><p class="eyebrow">Start with one problem</p><h2 id="fit-title">Software help with a clear owner.</h2>
-      <p>You do not need another tool before you understand the failure. Bring the systems involved, their owner and the result you need.</p>
-      <p>AI can help investigate and prepare a change. Your team keeps approval authority over production changes and access.</p>
+    <div><p class="eyebrow">Start with one problem</p><h2 id="fit-title">Software help with a named owner.</h2>
+      <p>You don't need a brand-new platform before finding out why the current one quit. Bring the tools involved, who owns them, and what working looks like.</p>
+      <p>AI helps us trace logs and draft fixes faster. Your team still holds approval authority over every production change and account permission.</p>
     </div>
     <dl class="failure-list">
-      <div><dt>An automation or integration stopped.</dt><dd>Trace the handoff, inspect the failure and agree on a repair with an acceptance check.</dd></div>
-      <div><dt>A form or website workflow loses requests.</dt><dd>Follow the request from submission to receipt. Check errors and duplicate handling before adding more traffic.</dd></div>
-      <div><dt>An AI-built project needs an owner.</dt><dd>Review the source, dependencies and deployment path. Identify what needs repair and how your team can maintain it.</dd></div>
+      <div><dt>An automation walked off the job.</dt><dd>No alert, no error email, only missing records three days later. We trace the handoff, find the break, and verify the repair.</dd></div>
+      <div><dt>A form or website workflow swallows leads.</dt><dd>We trace the submission from click to inbox, fixing broken webhooks, silent validation errors, and duplicate storms before you buy more traffic.</dd></div>
+      <div><dt>An AI-built project outgrew its weekend demo.</dt><dd>It ran smoothly in the demo until real users showed up. We inspect the code, dependencies, and deploy path so your team can maintain it.</dd></div>
     </dl>
   </section>
 
   <section class="chapter proof" aria-labelledby="proof-title">
-    <div><p class="eyebrow">Inspectable engineering work</p><h2 id="proof-title">Look at the evidence behind the approach.</h2>
-      <p>Our published template-review field report shows how software prepares evidence while a person owns the decision.</p>
+    <div><p class="eyebrow">Inspectable engineering work</p><h2 id="proof-title">Check the work before hiring us.</h2>
+      <p>Our published template-review field report shows software preparing evidence while a person keeps the final call.</p>
       <a href="/field-reports/template-review">Read the template-review field report →</a>
-      <p class="boundary">That evaluation covers evidence preparation. It does not establish DFW client results, repair times or business savings.</p>
+      <p class="boundary">That evaluation covers evidence preparation. It does not establish DFW client results, repair times, or business savings.</p>
     </div>
     <div class="handoff-notes"><h3>What an agreed repair leaves behind</h3>
-      <ul><li>The scoped change and its acceptance result</li><li>Source and configuration instructions where applicable</li><li>Known limits, recovery steps and the next owner</li></ul>
+      <ul><li>The scoped change and its acceptance result</li><li>Source and configuration instructions where applicable</li><li>Known limits, recovery steps, and the next owner</li></ul>
       <p>Deliverables depend on the agreed scope. Third-party services and AI usage need an agreed budget.</p>
       <a href="/services">Review engagement and membership terms →</a>
     </div>
@@ -62,15 +62,15 @@
 
   <section class="chapter handoff" aria-labelledby="next-title">
     <div><p class="eyebrow">Before you inquire</p><h2 id="next-title">Bring the failure, not your passwords.</h2>
-      <p>Tell us what should happen, what happens instead, which tools are involved and who can approve the work.</p>
+      <p>Tell us what should happen, what happens instead, which tools are involved, and who approves changes.</p>
       <Button href={inquiryHref} onclick={trackInquiry}>Describe the support problem</Button>
-      <p class="boundary">Keep passwords, API keys and private customer records out of the inquiry.</p>
+      <p class="boundary">Keep passwords, API keys, and private customer records out of the inquiry.</p>
     </div>
     <div class="faq" aria-label="Remote support questions">
-      <details><summary>Is this on-site IT support?</summary><p>No. This service covers remote software and workflow work for Dallas–Fort Worth businesses. It does not include device repair or on-site coverage.</p></details>
-      <details><summary>Can you help with an AI-built project?</summary><p>We can assess a project when you have authorized access to its source and deployment. We agree on a bounded task before making changes.</p></details>
+      <details><summary>Is this on-site IT support?</summary><p>No. This service covers remote software and workflow support for Dallas-Fort Worth businesses. It does not cover printers, device repair, or on-site visits.</p></details>
+      <details><summary>Can you help with an AI-built project?</summary><p>Yes, when you have authorized access to its source code and deployment. We agree on a bounded task before making any changes.</p></details>
       <details><summary>What does support cost?</summary><p>We assess fit and agree on scope and price before work starts. Separately quoted repairs and Builds are distinct from membership.</p><p>Focused membership is $900/month. Team is $2,500/month. <a href="/services#membership">Review the included sessions, milestones and limits.</a></p></details>
-      <details><summary>Who owns the work?</summary><p>You keep the delivered source and instructions for the agreed work. Your team retains account ownership and approval authority.</p></details>
+      <details><summary>Who owns the work?</summary><p>You keep the delivered source code and instructions for the agreed work. Your team retains account ownership and approval authority.</p></details>
       <details><summary>Is emergency coverage included?</summary><p>This inquiry does not book emergency service or 24/7 coverage. We agree on timing and responsibility before work begins.</p></details>
     </div>
   </section>

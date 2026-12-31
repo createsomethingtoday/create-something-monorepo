@@ -13,7 +13,7 @@
 </script>
 
 <SEO title="Airtable Workflow Consulting & Integrations | CREATE SOMETHING"
-  description="Airtable consulting for operational workflows, integrations and approvals. Map the problem, scope the build, and keep the code, tests and recovery instructions."
+  description="Airtable consulting for operational workflows, integrations, and human approvals. We map the fragile base, build the agreed fix, and hand over the code and runbook."
   canonical="https://createsomething.agency/airtable-workflow-consulting" propertyName="agency" />
 
 <div class="airtable-workflow property-performance" data-performance-mode="proof">
@@ -21,18 +21,18 @@
 <section class="chapter opening" aria-labelledby="workflow-title">
     <div>
       <p class="eyebrow">Airtable workflow consulting</p>
-      <h1 id="workflow-title">Make your Airtable workflow reliable enough to run.</h1>
-      <p class="lede">Your team uses Airtable. The work still stalls between records, tools and people. We map one operational workflow, then build the integrations and approval steps it needs.</p>
+      <h1 id="workflow-title">Make your Airtable workflow hold its shape.</h1>
+      <p class="lede">Your base holds the records, yet the real work still stalls between views, tools, and people. We map one workflow and wire the integrations and approvals it's missing.</p>
       <Button href={inquiryHref} onclick={trackInquiry}>Discuss your Airtable workflow</Button>
       <p class="boundary">Implementation is quoted for the agreed scope. You keep the delivered code and approval authority.</p>
     </div>
     <figure class="workflow-map">
       <figcaption>Illustrative workflow · no client data</figcaption>
       <ol aria-label="An example governed Airtable workflow">
-        <li><span class="mark owner" aria-hidden="true">O</span><div><strong>Airtable record</strong><p>Read the request and its source.</p></div></li>
-        <li><span class="mark" aria-hidden="true">→</span><div><strong>Prepare the next action</strong><p>Connect Notion or another tool when the task needs it.</p></div></li>
-        <li><span class="mark gate" aria-hidden="true">⊣</span><div><strong>Owner approves</strong><p>Consequential changes wait for a person.</p></div></li>
-        <li><span class="mark" aria-hidden="true">□</span><div><strong>Keep the receipt</strong><p>Record the result and how to recover.</p></div></li>
+        <li><span class="mark owner" aria-hidden="true">O</span><div><strong>Airtable record</strong><p>Read the incoming request and verify its source.</p></div></li>
+        <li><span class="mark" aria-hidden="true">→</span><div><strong>Prepare the next action</strong><p>Connect Notion or another tool when the task calls for it.</p></div></li>
+        <li><span class="mark gate" aria-hidden="true">⊣</span><div><strong>Owner approves</strong><p>Consequential writes wait for a human sign-off.</p></div></li>
+        <li><span class="mark" aria-hidden="true">□</span><div><strong>Keep the receipt</strong><p>Log what changed and how to undo it.</p></div></li>
       </ol>
       <p class="map-note">One request → one decision → an inspectable result</p>
     </figure>
@@ -40,19 +40,19 @@
 </AgencyHeroFrame>
 
   <section class="chapter fit" aria-labelledby="fit-title">
-    <div><p class="eyebrow">When to bring us in</p><h2 id="fit-title">The problem is bigger than one connector.</h2>
-      <p>Airtable consulting starts with the work your team already does. Bring the owner, the systems involved and the cost of a missed handoff.</p></div>
+    <div><p class="eyebrow">When to bring us in</p><h2 id="fit-title">When one more sync won't save it.</h2>
+      <p>Every company has an Airtable base held together by memory and three mystery automations. Bring the workflow owner, the connected tools, and what breaks when a handoff slips.</p></div>
     <dl class="failure-list">
-      <div><dt>Records disagree across tools.</dt><dd>Define the source of truth, field mapping, duplicate handling and reconciliation before adding another sync.</dd></div>
-      <div><dt>An automation stops without a clear owner.</dt><dd>Make failures visible. Agree on retries, escalation and recovery so your team can tell what happened.</dd></div>
-      <div><dt>AI can change more than it should.</dt><dd>Scope access to the workflow. Hold sensitive actions for approval and retain a record of what ran.</dd></div>
+      <div><dt>Records argue across tools.</dt><dd>Two tables, three status fields, and conflicting rows. We settle the source of truth, field mapping, and duplicate rules before adding another sync.</dd></div>
+      <div><dt>Automations quit without leaving a note.</dt><dd>Silent failures turn your team into accidental detectives. We surface errors plainly and agree on retries, escalation, and recovery steps.</dd></div>
+      <div><dt>AI rewrites live rows unasked.</dt><dd>An agent must not rewrite twenty records when a field looks unusual. We narrow permissions, hold risky writes for human approval, and log every run.</dd></div>
     </dl>
-    <p>Native Airtable automations, existing integrations or its MCP server may be sufficient. Custom code earns its place when your workflow needs behavior those tools do not provide. Notion can be one connected system; you do not need both platforms.</p>
+    <p>Native Airtable automations, standard connectors, or Airtable's MCP server may already cover the job. Custom code only earns a seat when those tools fall short. Notion can be one connected system, though you do not need both platforms.</p>
   </section>
 
   <section class="chapter proof" aria-labelledby="proof-title">
-    <div><p class="eyebrow">Inspectable engineering proof</p><h2 id="proof-title">Evidence before approval.</h2>
-      <p>Our marketplace review implementation connects to Airtable records and prepares evidence for a human reviewer. It demonstrates the boundary we build around delegated work.</p>
+    <div><p class="eyebrow">Inspectable engineering proof</p><h2 id="proof-title">Evidence before the build.</h2>
+      <p>Our marketplace review workflow reads Airtable records and builds an evidence packet for a human reviewer. It shows the exact boundary we put around delegated work.</p>
       <a href="/field-reports/template-review">Read the published template-review field report →</a>
       <p class="proof-limit">This result measures evidence-packet completion. It does not establish decision accuracy, time savings, autonomous approval or business ROI.</p></div>
     <div class="receipt" aria-label="Published field result"><strong>49<span>/50</span></strong><p>Selected shadow cases produced usable evidence packets.</p><dl><div><dt>Decision owner</dt><dd>Human reviewer</dd></div><div><dt>External changes in the evaluation</dt><dd>0</dd></div></dl></div>
@@ -60,9 +60,17 @@
   </section>
 
   <section class="chapter handoff" aria-labelledby="next-title">
-    <div><p class="eyebrow">One scoped implementation</p><h2 id="next-title">Bring the workflow that keeps breaking.</h2><p>Tell us which tools must stay connected, who owns the decision and what needs to improve. We assess fit, map the boundary and agree on scope, price and timing before paid implementation.</p>
+    <div><p class="eyebrow">One scoped implementation</p><h2 id="next-title">Bring the base everyone tiptoes around.</h2><p>Tell us which tools must stay in sync, who approves changes, and what keeps breaking. We check fit, map the boundary, and agree on scope, price, and timing before paid work starts.</p>
       <p>Larger Builds are quoted separately from membership. Project-specific hosting and AI usage need an agreed budget. Ongoing operation is a separate agreement.</p></div>
-    <div><ul><li>Airtable in an active business workflow</li><li>A named owner and approval authority</li><li>A concrete delay, failure or integration requirement</li></ul><Button href={inquiryHref} onclick={trackInquiry}>Discuss your Airtable workflow</Button><p class="boundary">Describe the workflow. Keep credentials and private customer records out of the inquiry.</p></div>
+    <div>
+      <ul>
+        <li>Airtable in an active business workflow</li>
+        <li>A named owner and approval authority</li>
+        <li>A concrete delay, failure, or integration requirement</li>
+      </ul>
+      <Button href={inquiryHref} onclick={trackInquiry}>Discuss your Airtable workflow</Button>
+      <p class="boundary">Describe the workflow. Keep credentials and private customer records out of the inquiry.</p>
+    </div>
   </section>
 </div>
 

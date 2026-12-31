@@ -19,21 +19,21 @@
       icon: 'settings',
       title: 'CREATE SOMETHING Control',
       detail:
-        'Ongoing support for teams with AI agents or automated tasks already running across business tools.'
+        'Ongoing reliability support for live AI agents and workflows connected to real business tools.'
     },
     {
       eyebrow: 'State',
       icon: 'check',
       title: 'Allowed, approval-needed, blocked',
       detail:
-        'Actions are classified before the workflow touches risk, revenue, customer records, or operations.'
+        'Every action has an explicit state before a workflow touches revenue, customer records, or production systems.'
     },
     {
       eyebrow: 'Receipt',
       icon: 'document',
       title: 'Evidence after every handoff',
       detail:
-        'The operator can see what ran, what stopped, who approved it, and what should happen next.'
+        'Operators see what ran, what stopped, who approved it, and how to roll back if needed.'
     }
   ];
 
@@ -43,21 +43,21 @@
       icon: 'warning',
       title: 'Prompt drift',
       detail:
-        'Agent performance degrades as the business changes, edge cases accumulate, and prompts go untuned.'
+        "The business shifts, edge cases stack up, and last quarter's clever prompt drifts off-script."
     },
     {
       eyebrow: '02',
       icon: 'warning',
       title: 'Policy gaps',
       detail:
-        'No clear rules for escalation, ambiguity, or refusal. One bad call can collapse trust in the system.'
+        'The rules never state when the model must pause or refuse. One polished wrong answer undoes months of careful work.'
     },
     {
       eyebrow: '03',
       icon: 'warning',
       title: 'Orphaned connections',
       detail:
-        'APIs change, tokens expire, workflows evolve, and an automation quietly stops doing the right thing.'
+        'APIs change, tokens expire mid-run, and a workflow keeps reporting green while dropping jobs.'
     }
   ];
 
@@ -67,27 +67,28 @@
       icon: 'edit',
       title: 'Optimization loop',
       detail:
-        'Review outputs, revise prompts, and tune behavior as edge cases and business context change.'
+        'Inspect real outputs, tighten instructions, and catch drift as edge cases and business rules evolve.'
     },
     {
       eyebrow: 'Agent',
       icon: 'refresh',
       title: 'Orchestration',
       detail:
-        'Coordinate agents and systems so they do not conflict, duplicate work, or miss handoffs.'
+        "Keep agents and tools out of each other's way so work doesn't collide, double-fire, or vanish."
     },
     {
       eyebrow: 'Policy',
       icon: 'check',
       title: 'Decision rules',
       detail:
-        'Define what can run, what needs approval, what must stop, and when a human owns the decision.'
+        'Write down what runs automatically, what waits for human approval, and what stops cold.'
     },
     {
       eyebrow: 'Evidence',
       icon: 'document',
       title: 'Monitoring and receipts',
-      detail: 'Track uptime, accuracy, cost, response time, alerts, releases, and recovery notes.'
+      detail:
+        'Track uptime, accuracy, cost, latency, alerts, releases, and recovery notes in one inspectable trail.'
     }
   ];
 
@@ -96,19 +97,19 @@
       eyebrow: 'Database',
       icon: 'folder',
       title: 'What your systems know',
-      detail: 'Data, records, content, source accounts, and the information layer.'
+      detail: 'Records, accounts, schemas, and source files. Everything the workflow reads before making a move.'
     },
     {
       eyebrow: 'Automation',
       icon: 'settings',
       title: 'What your workflows do',
-      detail: 'Connect, execute, transform, notify, and move work across systems.'
+      detail: 'Tools, connectors, and execution paths that move, transform, and notify across your stack.'
     },
     {
       eyebrow: 'Judgment',
       icon: 'check',
       title: 'What should happen',
-      detail: 'Policies, oversight, approval rules, blocked states, and operating evidence.'
+      detail: 'Approval rules, blocked states, oversight, and the evidence trail that keeps operators in charge.'
     }
   ];
 
@@ -117,7 +118,7 @@
       eyebrow: '$1,500-$2,000/mo',
       icon: 'settings',
       title: 'Workflow Control Core',
-      detail: 'For one or two workflows already in operation.',
+      detail: 'For one or two live workflows that need steady monitoring and tuning.',
       points: [
         'Operating baseline',
         'Weekly prompt and policy tuning',
@@ -129,7 +130,7 @@
       eyebrow: '$2,000-$3,000/mo',
       icon: 'refresh',
       title: 'Workflow Control Growth',
-      detail: 'For three to five workflows that need shared orchestration.',
+      detail: 'For three to five workflows that share handoffs, approvals, and orchestration.',
       points: [
         'Cross-agent handoffs',
         'Approval operations',
@@ -141,7 +142,7 @@
       eyebrow: 'Custom',
       icon: 'warning',
       title: 'Regulated / Multi-team',
-      detail: 'For complex environments with audit, reporting, and expansion needs.',
+      detail: 'For multi-team or regulated stacks that require audit trails, formal reporting, and scoped expansion.',
       points: ['Advanced controls', 'Dashboards', 'Quarterly review', 'Direct architect access']
     }
   ];
@@ -151,19 +152,20 @@
       eyebrow: 'Systems live',
       icon: 'settings',
       title: 'Connections already run',
-      detail: 'The team has one or more MCP-backed or cross-system workflows in motion.'
+      detail: 'You already have one or more MCP-backed or cross-system workflows running outside a sandbox.'
     },
     {
       eyebrow: 'Risk visible',
       icon: 'warning',
       title: 'Automation touches judgment',
-      detail: 'The workflow can affect customers, money, operations, compliance, or trust.'
+      detail:
+        'A bad output can hit customers, billing, operations, or compliance instead of staying harmlessly in a draft.'
     },
     {
       eyebrow: 'Ownership needed',
       icon: 'user',
       title: 'Operators need clarity',
-      detail: 'Teams need to know what ran, what stopped, and who owns the next decision.'
+      detail: 'Your team needs to see what ran, what paused, and who signs off on the next move.'
     }
   ];
 
@@ -171,20 +173,20 @@
     {
       id: 'risk',
       label: 'Risk',
-      summary: 'Failure begins after launch',
-      title: 'Know who handles exceptions.',
+      summary: 'Entropy shows up after launch',
+      title: 'Decide who owns the failure after launch.',
       detail:
-        'Instructions become outdated and connections fail. Each workflow needs someone responsible, a work history, and a way to stop and recover.',
+        'Prompts age, tokens expire, and upstream APIs move without asking. Live workflows need a named owner, a clear history, and a clean way to pause and recover.',
       tone: 'block',
       evidence: ['prompt drift', 'policy gaps', 'orphaned connections']
     },
     {
       id: 'control',
       label: 'Control',
-      summary: 'Keep work explainable',
-      title: 'Keep permissions in step with the work.',
+      summary: 'Keep live work legible',
+      title: 'Keep permissions in step with reality.',
       detail:
-        'Regular reviews, clear rules, monitoring, and work records help your team understand the system after launch.',
+        'Scheduled reviews, written decision rules, monitoring, and evidence logs keep your team ahead of the system instead of chasing it.',
       tone: 'review',
       receipts: ['prompt loop', 'orchestration', 'policy rules', 'operating evidence']
     },
@@ -192,18 +194,18 @@
       id: 'model',
       label: 'Model',
       summary: 'Three layers, right cadence',
-      title: 'Control only what the operating workflow needs.',
+      title: 'Pay for the oversight the workflow warrants.',
       detail:
-        'The service plan depends on how many workflows you run, the risks of their actions, and how often they need review.',
+        'Your operating plan matches the number of live workflows, the risk of their actions, and the review cadence you need.',
       tone: 'allow'
     },
     {
       id: 'fit',
       label: 'Fit',
       summary: 'Automation is infrastructure',
-      title: 'This is for teams whose live workflows carry real operational consequence.',
+      title: 'Built for live workflows with real operational stakes.',
       detail:
-        'The fit is strongest when connections already run, actions touch risk or trust, and operators need a clear next decision.',
+        'Control makes the most sense once connections are already running, mistakes cost real money, and operators need clear answers fast.',
       tone: 'neutral'
     }
   ];
@@ -212,17 +214,17 @@
     {
       question: 'When does an enterprise need CREATE SOMETHING Control?',
       answer:
-        'CREATE SOMETHING Control fits teams already running automation that now need controlled execution states, approval rules, monitoring, and operating receipts.'
+        'Control fits teams already running live workflows that now need explicit execution states, approval rules, monitoring, and operating receipts.'
     },
     {
-      question: 'What should be added after the first workflow pilot?',
+      question: 'What should follow the first live workflow pilot?',
       answer:
-        'After the first pilot is live, add policy rules, evaluation gates, monitoring, incident loops, release evidence, and a review rhythm.'
+        'Once the first pilot ships, add written policy rules, evaluation checks, monitoring, incident recovery paths, release notes, and a steady review rhythm.'
     },
     {
       question: 'How does enterprise workflow reliability stay auditable?',
       answer:
-        'It stays auditable by attaching evidence, runbooks, release notes, blocked-state reasons, and owner decisions to the operating path.'
+        'Every live run attaches its evidence, runbook reference, release notes, blocked-state reasons, and human approval record directly to the operating path.'
     }
   ];
 
@@ -231,26 +233,26 @@
       label: 'Bring',
       icon: 'folder',
       title: 'One live workflow',
-      detail: 'The workflow, owner, systems, and risk boundary.'
+      detail: 'The workflow, its owner, the connected tools, and the risk boundary.'
     },
     {
       label: 'Define',
       icon: 'check',
       title: 'Control states',
-      detail: 'Allowed, approval-needed, blocked, and recovery paths.'
+      detail: 'Allowed actions, approval steps, blocked states, and recovery paths.'
     },
     {
       label: 'Operate',
       icon: 'document',
       title: 'Receipts',
-      detail: 'Evidence, runbook, release notes, and review rhythm.'
+      detail: 'Evidence, runbook, release notes, and a steady review rhythm.'
     }
   ];
 </script>
 
 <SEO
   title="CREATE SOMETHING Control for Enterprise Workflow Reliability"
-  description="CREATE SOMETHING Control helps teams add controlled execution states, approval rules, monitoring, and operating receipts once the first workflow is live."
+  description="Keep live AI workflows steady after launch. CREATE SOMETHING Control adds approval rules, drift checks, incident response, and inspectable evidence."
   keywords="enterprise automation reliability, workflow controls, policy operations, ai control layer, workflow reliability"
   ogImage="/og/policy-os.png"
   propertyName="agency"
@@ -264,8 +266,8 @@
   titleLevel="h1"
   expression="editorial"
   eyebrow="The Judgment Layer"
-  title="Reliability is what turns automation into operations."
-  description="Control supports AI workflows already running across your tools. It adds monitoring, approval rules, incident response, and records your team can review."
+  title="The pilot shipped. Now it has to behave."
+  description="Launching an AI workflow is the easy afternoon. Living with it six months later takes monitoring, approval rules, incident response, and records your team can inspect."
 >
   {#snippet actions()}
     <Button href={agencyCoreMessaging.selfMapHref}>
@@ -290,8 +292,8 @@
 <PerformanceNarrativeStage
   id="enterprise-control-story"
   eyebrow="One reliability story"
-  title="Choose support that fits the risks."
-  description="Review what could go wrong, who handles it, and the support needed. Agree on the service and review schedule before expanding automation."
+  title="Match the guardrails to the blast radius."
+  description="Look at what can break, who catches it, and how often it needs review. Agree on the plan before giving live workflows wider access."
   scenes={enterpriseScenes}
   ariaLabel="Enterprise workflow reliability story"
 >
@@ -340,8 +342,8 @@
 <PerformanceConversionHandoff
   expression="editorial"
   eyebrow="Start with the workflow"
-  title="Bring the workflow, owner, and first risk boundary."
-  description="We’ll agree on approvals and reasons to stop before giving the system more access."
+  title="Start with the live workflow nobody leaves unattended."
+  description="We agree on approvals, stop conditions, and recovery steps before granting the system broader access."
   steps={ctaItems}
   handoff={{
     owner: 'Decision owner',

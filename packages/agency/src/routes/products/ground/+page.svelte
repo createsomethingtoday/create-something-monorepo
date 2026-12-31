@@ -10,35 +10,35 @@
     {
       title: 'Verify',
       tools: [
-        ['ground_compare', 'See how similar two files actually are'],
-        ['ground_count_uses', 'Count detected uses in the checked scope'],
-        ['ground_check_connections', 'See whether a module is connected'],
-        ['ground_check_environment', 'Catch runtime APIs in the wrong environment']
+        ['ground_compare', 'Measure how similar two files are'],
+        ['ground_count_uses', 'Count detected uses inside the checked scope'],
+        ['ground_check_connections', 'Check whether a module is connected'],
+        ['ground_check_environment', 'Catch browser or server APIs in the wrong runtime']
       ]
     },
     {
       title: 'Find problems',
       tools: [
-        ['ground_find_duplicate_functions', 'Find copy-pasted code'],
-        ['ground_find_orphans', 'Find files with no detected connection'],
-        ['ground_find_dead_exports', 'Find exports with no imports in the checked scope'],
-        ['ground_find_drift', 'Find divergence from an owned pattern']
+        ['ground_find_duplicate_functions', 'Spot copy-pasted functions across files'],
+        ['ground_find_orphans', 'Find files nothing in scope connects to'],
+        ['ground_find_dead_exports', 'Find exports nobody imports in the checked scope'],
+        ['ground_find_drift', 'Spot code drifting away from an owned pattern']
       ]
     },
     {
       title: 'Understand patterns',
       tools: [
-        ['ground_adoption_ratio', 'Measure token or pattern adoption'],
-        ['ground_suggest_pattern', 'Suggest from the code already present'],
-        ['ground_mine_patterns', 'Discover repeated structures']
+        ['ground_adoption_ratio', 'Measure how much of the codebase uses a pattern'],
+        ['ground_suggest_pattern', 'Suggest a pattern from code you already wrote'],
+        ['ground_mine_patterns', 'Find repeated structures already in the repo']
       ]
     },
     {
       title: 'Report findings',
       tools: [
-        ['ground_claim_duplicate', 'Report a verified duplicate'],
-        ['ground_claim_dead_code', 'Report verified dead code'],
-        ['ground_claim_orphan', 'Report a verified orphan']
+        ['ground_claim_duplicate', 'Record a verified duplicate'],
+        ['ground_claim_dead_code', 'Record verified dead code'],
+        ['ground_claim_orphan', 'Record a verified orphan']
       ]
     }
   ];
@@ -66,8 +66,8 @@
 </script>
 
 <SEO
-  title="Ground MCP | Grounded AI Code Analysis"
-  description="Evidence-first TypeScript and JavaScript code analysis for agents, with SvelteKit-aware verification for duplicates, dead code, orphans, and environment boundaries."
+  title="Ground MCP | Evidence-First Code Checks for Agents"
+  description="TypeScript, JavaScript, and SvelteKit code analysis for agents. Ground blocks duplicate, dead-code, and orphan claims until it checks the files."
   keywords="MCP, Model Context Protocol, TypeScript, JavaScript, SvelteKit, agent code analysis, duplicate detection, dead code, evidence"
   ogImage="/og-image.png"
   propertyName="agency"
@@ -79,26 +79,33 @@
 
     <div class="hero-copy">
       <p class="ground-eyebrow">Ground {groundVersion} / Free and open source</p>
-      <h1 id="ground-title">Give the agent evidence.</h1>
+      <h1 id="ground-title">Make the agent prove it.</h1>
       <p class="lede">
-        Check the code before recording a finding. Ground gives your agent evidence for TypeScript,
-        JavaScript, and SvelteKit code claims.
+        Coding agents love declaring code dead after a quick glance. Ground won't record a
+        TypeScript, JavaScript, or SvelteKit claim until it checks the files and returns evidence.
       </p>
       <a class="primary-action" href="#ground-operating-path"
         >Choose your install <span aria-hidden="true">↗</span></a
       >
-      <p class="hero-note">An MCP tool for your existing agent client.</p>
+      <p class="hero-note">An MCP tool for the coding agent you already run.</p>
     </div>
   </section>
 </AgencyHeroFrame>
   <figure class="ground-comparison">
-    <img src="/images/canon-agency-v1/evidence-comparison-r19.webp" width="1536" height="1024" loading="lazy" decoding="async" alt="Concept illustration: felt Canon checks a notched paper piece against its drawn reference before making a claim." />
-    <figcaption>Concept illustration / Compare the pieces with the evidence before making a claim.</figcaption>
+    <img
+      src="/images/canon-agency-v1/evidence-comparison-r19.webp"
+      width="1536"
+      height="1024"
+      loading="lazy"
+      decoding="async"
+      alt="Concept illustration: felt Canon checks a notched paper piece against its drawn reference before making a claim."
+    />
+    <figcaption>Concept illustration / Hold the piece up to the drawing before calling it a match.</figcaption>
   </figure>
   <nav class="ground-rail" aria-label="On this page">
     <a href="#ground-operating-path">01 / Install Ground <span aria-hidden="true">↓</span></a>
-    <a href="#ground-guardrail">02 / Inspect the guardrail <span aria-hidden="true">↓</span></a>
-    <a href="#ground-proof">03 / Review the evidence <span aria-hidden="true">↓</span></a>
+    <a href="#ground-guardrail">02 / See the guardrail <span aria-hidden="true">↓</span></a>
+    <a href="#ground-proof">03 / Check the evidence <span aria-hidden="true">↓</span></a>
   </nav>
 
   <section
@@ -109,12 +116,12 @@
     <header class="chapter-heading">
       <div>
         <p class="ground-eyebrow">01 / Connect</p>
-        <h2 id="ground-operating-title">Put the check<br />beside the agent.</h2>
+        <h2 id="ground-operating-title">Put a caliper<br />beside the agent.</h2>
       </div>
-      <p>Choose one client. Install Ground, check the source, then inspect the finding.</p>
+      <p>Pick one client, install Ground, and make the agent inspect the source before it speaks.</p>
     </header>
     <div id="ground-operating-path" class="install-section">
-      <p class="release-note">{`Version ${groundVersion} · Choose the configuration for your client.`}</p>
+      <p class="release-note">{`Version ${groundVersion} · Copy the setup for your client.`}</p>
       <p class="copy-status" role="status">{copyError ?? (copied ? 'Command copied.' : '')}</p>
       <div class="install-grid" aria-label="Ground MCP install commands">
         {#each installs as install}
@@ -144,21 +151,21 @@
           <p class="ground-eyebrow">02 / Verify</p>
           <h2>Check first.<br />Then claim.</h2>
         </div>
-        <p>Ground requires a check before its claim tools can record a code finding.</p>
+        <p>If the agent skips the check, Ground refuses to record the finding.</p>
       </header>
       <div class="guardrail-artifact">
         <ol>
           <li>
             <span>01</span><strong>Check first</strong>
-            <p>Compare the files or count the uses.</p>
+            <p>Compare the files or count every detected use in scope.</p>
           </li>
           <li>
             <span>02</span><strong>Then claim</strong>
-            <p>Attach the finding to what was checked.</p>
+            <p>Attach the finding to the exact code Ground inspected.</p>
           </li>
           <li>
             <span>03</span><strong>Blocked otherwise</strong>
-            <p>Stop an unsupported conclusion before it spreads.</p>
+            <p>Catch a plausible hunch before it turns into a bad cleanup PR.</p>
           </li>
         </ol>
         <pre aria-label="Ground verification example"><code
@@ -180,13 +187,13 @@ ground compare utils.ts helpers.ts</code
       <header class="chapter-heading">
         <div>
           <p class="ground-eyebrow">03 / Evidence</p>
-          <h2>Inspect what<br />backs the finding.</h2>
+          <h2>See what backs<br />the finding.</h2>
         </div>
-        <p>Code checks, measured performance, and release calibration. Each has a defined scope.</p>
+        <p>Real checks, measured timings, and release calibration. Every number stops at its stated scope.</p>
       </header>
       <details class="tool-disclosure">
         <summary
-          >Explore the tool reference <span>Verification, patterns, and claims</span></summary
+          >Open the tool reference <span>Checks, patterns, and claims</span></summary
         >
         <div class="proof-artifact">
           <div class="tool-groups">
@@ -246,7 +253,7 @@ ground compare utils.ts helpers.ts</code
         </aside>
         <aside class="case-proof">
           <span>Calibration policy</span>
-          <h3>Accuracy is a release gate, not a slogan.</h3>
+          <h3>Accuracy is a release gate, not a billboard.</h3>
           <p>
             The exact-tag fixture suite and checked-in ledger block promotion when analyzer
             execution, precision, completion, or coverage evidence is missing.
@@ -281,10 +288,10 @@ ground compare utils.ts helpers.ts</code
   >
     <div>
       <p class="ground-eyebrow">Your next code claim</p>
-      <h2 id="ground-handoff-title">Put evidence<br />before the answer.</h2>
+      <h2 id="ground-handoff-title">Verify the files<br />before the cleanup.</h2>
       <p>
-        Install Ground in one agent client, run a real verification, and preserve the checked inputs
-        with the finding.
+        Add Ground to one agent client, run a check, and keep the inspected files attached to the
+        finding.
       </p>
       <a class="primary-action" href="https://www.npmjs.com/package/@createsomething/ground-mcp"
         >Install Ground from npm <span aria-hidden="true">↗</span></a

@@ -21,8 +21,8 @@
       question: 'Have we built this before?',
       action: 'Unify',
       description:
-        'I look for duplicate tools, repeated steps, and data entered more than once. We map the work and remove repetition before adding automation.',
-      outcome: 'Less duplication, cleaner data, lower drag.'
+        'We spot duplicate tools, repeated exports, and fields your team retypes three times a week. Unifying the work comes before adding any automation.',
+      outcome: 'Less duplication, cleaner records, less busywork.'
     },
     {
       level: 2,
@@ -31,8 +31,8 @@
       question: 'Does this earn its existence?',
       action: 'Remove',
       description:
-        'Dieter Rams called it “less, but better.” We ask which tools and steps are useful, then remove those the team no longer needs.',
-      outcome: 'A leaner stack where every component earns its keep.'
+        'Dieter Rams summed it up as “less, but better.” We check which steps and tools still carry real weight, then retire the ones hanging on out of habit.',
+      outcome: 'A leaner stack where every piece earns its keep.'
     },
     {
       level: 3,
@@ -41,35 +41,35 @@
       question: 'Does this serve the whole?',
       action: 'Reconnect',
       description:
-        'Check how each remaining part serves the work as a whole. Connect the tools so people do not have to carry information between them.',
-      outcome: 'A connected system where every component serves the mission.'
+        "Yes, we're citing a German philosopher to fix your CRM handoff. The point is practical: connect the remaining tools so people stop playing human copy-paste between them.",
+      outcome: 'Connected tools that fit the real work.'
     }
   ];
 
   const phases = [
     {
       weeks: 'Step 1',
-      name: 'Map the manual coverage burden',
+      name: 'Map the manual work',
       description:
-        'Name the handoff, owner, systems, exceptions, and current human execution or monitoring burden.'
+        'Name the handoff, the operator who owns it, the real tools, and the quiet patches keeping it alive.'
     },
     {
       weeks: 'Step 2',
-      name: 'Subtract the noise',
+      name: 'Clear the noise',
       description:
-        'Remove duplicated work, excess tools, and disconnected records before adding automation.'
+        'Cut duplicate entry, stray tools, and split records before connecting any automation.'
     },
     {
       weeks: 'Step 3',
-      name: 'Classify the decisions',
+      name: 'Sort the decisions',
       description:
-        'Define what can auto-run, what needs approval, and what should block with a reason.'
+        'Spell out what runs automatically, what pauses for human approval, and what stops with a reason.'
     },
     {
       weeks: 'Step 4',
       name: 'Ship the operator path',
       description:
-        'Deliver the first controlled connection, runbook, operating notes, and operator brief surface.'
+        'Deliver one controlled connection with tests, a plain runbook, and an inspectable review screen.'
     }
   ];
 
@@ -80,7 +80,7 @@
       summary: 'Subtract before control',
       title: 'The Core Principle',
       detail:
-        'Extra tools can create more exceptions and handovers to manage. Remove unnecessary steps first, then agree on permissions and checks for the work that remains.',
+        "Every extra tool adds another login to expire and another exception to chase. Strip out unnecessary steps first, then put clear permissions and checks around what's left.",
       tone: 'block',
       receipts: ['less duplication', 'less excess', 'less disconnection']
     },
@@ -90,7 +90,7 @@
       summary: 'Unify → remove → reconnect',
       title: 'The Three Checks',
       detail:
-        'One principle applies at three scales so the workflow becomes simpler before it becomes faster.',
+        'Three questions, asked in order, so a workflow gets simpler before anyone tries to make it faster.',
       tone: 'review',
       evidence: ['DRY / Implementation', 'Rams / Evidence', 'Heidegger / System']
     },
@@ -100,16 +100,16 @@
       summary: 'Map → subtract → classify → ship',
       title: 'The Process Applied',
       detail:
-        'Find the repeated work, remove unnecessary steps, agree on approvals, and build the smallest useful change.',
+        'Find where your team copies the same data twice, cut the dead weight, set approval lines, and ship the smallest useful fix.',
       tone: 'allow'
     },
     {
       id: 'map',
       label: 'Map',
       summary: 'Make the boundary visible',
-      title: 'The method as a map',
+      title: 'See the method on one map',
       detail:
-        'The map shows which tasks can run, which need approval, and what record is kept.',
+        'One view shows which tasks can run, which wait for a human sign-off, and what record stays behind.',
       tone: 'neutral',
       actions: [{ label: agencyCoreMessaging.selfMapLabel, href: agencyCoreMessaging.selfMapHref }]
     }
@@ -118,7 +118,7 @@
 
 <SEO
   title="How It Works | CREATE SOMETHING .agency"
-  description="CREATE SOMETHING removes duplication, excess, and disconnection before turning a workflow into a controlled operating path."
+  description="Automating a mess mostly produces a faster mess. We strip out duplication and dead steps first, then put human-checked rules around what stays."
   keywords="how CREATE SOMETHING works, workflow control layer, controlled workflow, first controlled connection, automation audit, Subtractive Triad"
   ogImage="/og-image.png"
   propertyName="agency"
@@ -138,11 +138,11 @@
         <p class="hero-eyebrow">How It Works</p>
       </BlurFade>
       <BlurFade delay={0.1}>
-        <h1 class="hero-title">Subtract first. Control what remains.</h1>
+        <h1 class="hero-title">Subtract first. Control what survives.</h1>
       </BlurFade>
       <BlurFade delay={0.2}>
         <p class="hero-subtitle">
-          First, remove duplicate steps and tools. Then connect what remains. Agree on what AI may do, what needs approval, and when it must stop.
+          Automating a mess mostly gives you a faster mess. We strip out duplicate steps and unused tools first. Then we decide what AI may run, what needs approval, and when it stops.
         </p>
       </BlurFade>
     </div>
@@ -152,8 +152,8 @@
   <PerformanceNarrativeStage
     id="methodology-argument"
     eyebrow="One subtractive method"
-    title="Remove what obscures, then test what survives."
-    description="Simplify the work, check how the remaining steps fit together, then build and test the first useful change."
+    title="Take away the clutter, then connect what stays."
+    description="Most workflows carry three workarounds left over from an old sprint. We cut the excess, connect the real steps, and test one useful change."
     scenes={methodologyScenes}
     ariaLabel="Subtractive methodology argument"
   >
@@ -161,7 +161,7 @@
       {#if scene.id === 'principle'}
         <div class="principle-card methodology-artifact">
           <p class="principle-body">
-            Adding tools can also add work: more exceptions, more handovers, and more things to watch. Our method, the Subtractive Triad, starts by removing duplication and unnecessary steps. Then we connect what remains.
+            Adding another app rarely rescues a tangled workflow. Usually it adds one more tab to check when something stalls. Our method, the Subtractive Triad, starts by clearing out duplicate steps and leftover tools. Once the clutter is gone, we connect what remains.
           </p>
         </div>
       {:else if scene.id === 'checks'}
@@ -216,8 +216,8 @@
             starterId="revops-lead-handoff"
             storyId="methodology-revops-lead-handoff-story"
             eyebrow="Method canvas"
-            title="A workflow becomes trustworthy when the boundary is visible."
-            description="One owner, one workflow artifact, and one stop rule. Automation stays inside that boundary, and every run leaves something you can inspect."
+            title="A workflow gets easier to check once the lines are drawn."
+            description="One owner, one workflow map, and one clear stop rule. Automation stays inside that line, and every run leaves a record your team can inspect."
             compact
           />
         </div>
@@ -228,16 +228,16 @@
   <div class="methodology-wayfinding">
     <p>Continue from the method</p>
     <AgencyWayfindingGroup label="Apply or inspect the method">
-      <AgencyWayfindingSign kind="map" label="Map one real task" detail="Name its owner, approvals, and checks." href="/map" />
-      <AgencyWayfindingSign kind="proof" label="Read the Template Review report" detail="See the measured result and its limits." href="/field-reports/template-review" />
+      <AgencyWayfindingSign kind="map" label="Map one real task" detail="Name the owner, approvals, and checks." href="/map" />
+      <AgencyWayfindingSign kind="proof" label="Read the Template Review report" detail="See what worked, what stayed blocked, and what we have not measured." href="/field-reports/template-review" />
     </AgencyWayfindingGroup>
   </div>
 
   <PerformanceConversionHandoff
     expression="editorial"
     eyebrow="Apply the method"
-    title="Ready to make the workflow quieter?"
-    description="Every project starts by simplifying the work. Then we build and test one task, with clear rules for when a person needs to step in."
+    title="Ready for a quieter workflow?"
+    description="Every engagement starts by clearing out the extra steps. Then we connect and test one real task, with clear rules for when a human steps in."
     handoff={{
       owner: 'Workflow owner',
       authority: 'One named handoff',
@@ -247,7 +247,7 @@
   >
     {#snippet actions()}
       <Button href="/book">{agencyCoreMessaging.bookMappingSessionLabel}</Button>
-      <Button href="/services" variant="secondary">How I work</Button>
+      <Button href="/services" variant="secondary">See how we work</Button>
     {/snippet}
   </PerformanceConversionHandoff>
 </main>

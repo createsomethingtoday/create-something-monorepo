@@ -57,12 +57,12 @@
       id: 'map',
       label: 'Map the workflow',
       summary: 'Define',
-      title: 'Make the system legible before implementation.',
-      detail: `Map starts with a ${PUBLIC_PRICING.map.publicStarterLabel}. Its account-scoped workspace adds versions, review, sharing, export, and Build handoff under a separate ${PUBLIC_PRICING.map.workspaceLabel.toLowerCase()} boundary.`,
+      title: 'Write down the unspoken steps first.',
+      detail: `Before anyone writes a prompt, map who actually touches the work. Map starts with a ${PUBLIC_PRICING.map.publicStarterLabel}. Its separate account workspace adds versions, review, sharing, export, and Build handoff (${PUBLIC_PRICING.map.workspaceLabel}).`,
       tone: 'neutral',
       evidence: [
         'Living typed definition',
-        'Useful before or after implementation',
+        'Useful before or after build',
         'Included with Control'
       ],
       receipts: [PUBLIC_PRICING.map.publicStarterLabel, getPublicProduct('map').accessLabel],
@@ -72,9 +72,9 @@
       id: 'build',
       label: 'Build the approved system',
       summary: 'Connect',
-      title: 'Turn the agreed map into an owned implementation.',
+      title: 'Ship the agreed plan as software you own.',
       detail:
-        'Build is the scoped service for connecting the approved workflow, its policy boundaries, verification, and handoff.',
+        'Build turns an approved map into working code, connected tools, permission gates, tests, and documentation your team keeps.',
       tone: 'review',
       evidence: ['Approved definition', 'Connected implementation', 'Operating handoff'],
       receipts: ['Scoped service', getPublicProduct('build').accessLabel],
@@ -84,11 +84,11 @@
       id: 'control',
       label: 'Control live operation',
       summary: 'Operate',
-      title: 'Watch the signal. Route the decision. Preserve proof.',
+      title: 'Watch the live run. Hold the risky calls.',
       detail:
-        'Control is the governed operating product. It includes Map and keeps delegated work inside explicit authority, approval, evidence, and recovery boundaries.',
+        'Control is our governed operating product for post-launch work. Control includes Map and keeps delegated runs inside clear authority, approval, evidence, and recovery limits.',
       tone: 'allow',
-      evidence: ['Signal watches change', 'Decision routes judgment', 'Proof preserves the result'],
+      evidence: ['Signal catches change', 'Decision holds approvals', 'Proof keeps the undo'],
       receipts: ['Map included', getPublicProduct('control').accessLabel],
       actions: [{ label: 'Explore Control', href: getPublicProduct('control').route }]
     }
@@ -98,17 +98,17 @@
     {
       question: 'What counts as proof?',
       answer:
-        'Proof means delivery records, tools, connectors, and client builds that show which signal arrived, who decided, what evidence was used, what changed, what stayed private, and what still needs an owner.'
+        'Proof means real delivery records, working tools, and client builds rather than slideware. Each record shows what arrived, who decided, what changed, what stayed private, and what still needs a human owner.'
     },
     {
-      question: 'Why are Ground and Loom MCP included?',
+      question: 'Why are Ground and Loom MCP on this page?',
       answer:
-        'Ground shows the verify-before-claiming discipline, while Loom MCP shows why long-running agent work needs ownership, checkpoints, and handoff evidence.'
+        'Ground refuses to let an agent claim code is duplicate or dead until it checks the files. Loom MCP shows how we tracked checkpoints and handoffs on long agent runs before moving coordination to Linear.'
     },
     {
-      question: 'How does proof become a client workflow?',
+      question: 'How does proof turn into a client workflow?',
       answer:
-        'The paid work turns proof primitives into scoped actions, approval states, blocked-state receipts, and an operating path the client can inspect.'
+        'Paid work brings those same habits to your tools. You get narrow permissions, explicit approval states, blocked-run receipts, and a view your team can audit.'
     }
   ];
 
@@ -130,9 +130,9 @@
   }
 
   function surfaceTitle(product: GovernanceProduct): string {
-    if (product.id === 'signal') return 'Watch the source';
-    if (product.id === 'decision') return 'Route the judgment';
-    return 'Preserve the record';
+    if (product.id === 'signal') return 'Catch incoming change';
+    if (product.id === 'decision') return 'Route human judgment';
+    return 'Keep the record';
   }
 
   function familyPoints(index: number) {
@@ -149,7 +149,7 @@
 
 <SEO
   title="Services & tools | CREATE SOMETHING .agency"
-  description="Tools and services for AI-native technical support. Plan with Map, implement with Build, and support agreed live work with separate managed Control."
+  description="Three clear ways to work with us instead of an opaque retainer. Sketch workflows with Map, ship agreed software with Build, and manage live runs with Control."
   keywords="workflow mapping subscription, AI workflow control, governed execution, workflow implementation service, operator surfaces"
   ogImage="/og-image.png"
   propertyName="agency"
@@ -162,7 +162,7 @@
   eyebrow="Services & tools"
   expression="editorial"
   title="Three ways to work together."
-  lede="Map defines the workflow. Build creates or improves agreed software. Control operates agreed live systems with approvals and records. Deliverable ownership follows your agreement; reusable provider tools are licensed for continued use. Your team keeps approval authority."
+  lede="Most AI projects start by wiring cables and hoping the fuse holds. Map draws the circuit first. Build ships the agreed software. Control oversees the live system with approvals and records. Deliverable ownership follows your agreement, and reusable provider tools remain licensed for continued use. Your team keeps approval authority."
   density="compact"
 >
   {#snippet actions()}
@@ -176,23 +176,23 @@
 
 <div class="products-paths"><AgencyPathChoices label="Choose a product path" /></div>
 <section id="capabilities" class="capabilities" aria-labelledby="capabilities-title">
-  <p>Apps, workflows & agents</p><h2 id="capabilities-title">Inspect what your team will keep.</h2>
-  <p>Review the linked implementations and clearly labeled scenarios below. For your Build, agree on the source, instructions, tests and handoff your team will own, plus what agents may do and what needs human approval. Production launch is agreed separately.</p>
-  <details class="capacity-note"><summary>Membership capacity and separate costs</summary><p>Membership supports agreed improvements between check-ins. Focused is {PUBLIC_PRICING.membership.focused.label} for one workstream and one milestone each billing month. Team is {PUBLIC_PRICING.membership.team.label} for up to two workstreams and two milestones. Both include two 30-minute check-ins. Focused has two 60-minute remote sessions available; Team has four. Use remote sessions when helpful for onboarding, pairing or troubleshooting. Larger Builds, managed Control and project costs are separate.</p></details>
+  <p>Apps, workflows & agents</p><h2 id="capabilities-title">Look inside what your team actually keeps.</h2>
+  <p>Real builds and clearly labeled storyboards sit below so you can judge the work directly. For your Build, we agree upfront on the code, instructions, tests, and handoff your team will own. We also define what agents may do and where a person approves. Production launch is agreed separately.</p>
+  <details class="capacity-note"><summary>Membership capacity and separate costs</summary><p>Membership covers agreed improvements between check-ins. Focused is {PUBLIC_PRICING.membership.focused.label} for one workstream and one milestone each billing month. Team is {PUBLIC_PRICING.membership.team.label} for up to two workstreams and two milestones. Both include two 30-minute check-ins each month. Focused includes two 60-minute remote sessions; Team includes four. Use remote sessions for onboarding, pairing, or troubleshooting. Larger Builds, managed Control, and project costs are separate.</p></details>
   <CatoProjectTour />
   {#each filmStories as story}
     <article><div><h3>{story.name}</h3><p>{story.desc}</p><p class="deliverable">What you keep: {story.deliver}</p><p class="evidence-status">{story.status}</p><p class="evidence-proof">{story.proof}</p></div>
       <div class="capability-links"><a href={story.id === 'webflow' ? '#cato-tour' : `/?film=${story.id}#work`}>{story.id === 'webflow' ? 'Explore the annotated tour →' : 'Watch the story →'}</a><a href={story.source}>{story.sourceLabel} ↗</a><a href={agencyCoreMessaging.membershipInquiryHref}>Discuss this work →</a></div>
     </article>
   {/each}
-  <AgencyWayfindingSign kind="map" label="Compare ways to work together" href="#choose-product" direction="down" />
+  <AgencyWayfindingSign kind="map" label="Compare Map, Build, and Control" href="#choose-product" direction="down" />
 </section>
 
 <PerformanceNarrativeStage
   id="choose-product"
   eyebrow="Ways to work together"
   title="How we work together."
-  description="Our technical support membership helps with scoped improvements and learning. Map and Control are subscriptions. Build is quoted for the agreed project. Control includes Map and the views for incoming work, approvals, and results."
+  description="Technical support membership covers scoped improvements and team learning. Map and Control are subscriptions. Build is quoted for the agreed project. Control includes Map plus the views for incoming work, approvals, and results."
   scenes={productScenes}
   ariaLabel="Choose a CREATE SOMETHING product path"
 >
@@ -211,11 +211,11 @@
         <p>{product.customerJob}</p>
         <small>{product.accessLabel}</small>
         {#if product.id === 'map'}
-          <p><strong>Availability:</strong> Explore the browser-local starter now. The separate account workspace has pricing at launch; this is not a paid workspace checkout.</p>
+          <p><strong>Availability:</strong> Try the browser-local starter now. We publish separate account workspace pricing at launch. Opening the workspace does not start a subscription.</p>
         {:else if product.id === 'build'}
-          <p><strong>Requirements:</strong> Build is a service scoped and quoted separately. Agree on the workflow, deliverables and acceptance checks before work begins. Production launch is agreed separately.</p>
+          <p><strong>Requirements:</strong> Build is scoped and quoted separately. Agree on the workflow, deliverables, and acceptance checks before work begins. Production launch is agreed separately.</p>
         {:else}
-          <p><strong>Requirements:</strong> Managed Control starts after launch for an agreed live environment. Scope, access, response times and activation require a separate agreement.</p>
+          <p><strong>Requirements:</strong> Managed Control starts after launch for one agreed live environment. Scope, access, response times, and activation require a separate agreement.</p>
         {/if}
       </div>
       <ul>
@@ -248,11 +248,12 @@
   <div class="product-proof-shelf__heading">
     <div>
       <span>Technical proof</span>
-      <h2 id="product-proof-title">Tools we use to check the work.</h2>
+      <h2 id="product-proof-title">Tools we run on our own work.</h2>
     </div>
     <p>
-      Historical and open tools are evidence, not additional commercial products. Ground and the
-      Loom archive show the discipline beneath Map, Build, and Control.
+      These open and archived tools are evidence, not extra products to buy. Ground forces agents to
+      check real files before claiming code is dead or duplicated. The Loom archive records how we
+      logged checkpoints on long runs. Same shop habits, built into Map, Build, and Control.
     </p>
   </div>
   <div class="public-pricing-contract" aria-label="Public source and managed Control pricing">
@@ -271,7 +272,7 @@
     <a href="/scopefield">
       <span>Mac public beta</span>
       <strong>Scopefield</strong>
-      <p>A browser with a collapsible Page workspace and explicit human control.</p>
+      <p>A Mac browser with a collapsible Page workspace built around explicit human control, not invisible automation.</p>
       <small>Apple Silicon · macOS 13+ · Review beta limits</small>
     </a>
     {#each featured.map(productCard) as item}
@@ -287,9 +288,9 @@
 
 <PerformanceConversionHandoff
   expression="editorial"
-  eyebrow="Apply the system"
-  title="Start with a task your team still checks manually."
-  description="Use Map to define it, Build to connect it, or Control to operate it with approvals and proof. Control includes Map."
+  eyebrow="Pick one stubborn task"
+  title="Start with the job someone still double-checks by hand."
+  description="Use Map to sketch it, Build to ship it, or Control to run it live with human approvals and records. Control includes Map."
   handoff={{
     owner: 'Workflow owner',
     authority: 'Human approval',

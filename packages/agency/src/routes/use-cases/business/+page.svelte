@@ -18,20 +18,19 @@
       eyebrow: 'Start',
       icon: 'search',
       title: 'One painful workflow',
-      detail: 'Name the handoff that steals the most time before adding more automation.'
+      detail: 'Name the repeated handoff eating up the calendar before automating anything else.'
     },
     {
       eyebrow: 'Build',
       icon: 'settings',
       title: 'A scoped workflow pilot',
-      detail: 'Connect the source systems, write the rules, and keep authority constrained.'
+      detail: 'Connect the real tools, write explicit rules, and limit what the agent can change.'
     },
     {
       eyebrow: 'Keep',
       icon: 'document',
       title: 'Code, policy, and runbook',
-      detail:
-        'Your team keeps the plan, permissions, and test results.'
+      detail: 'Your team keeps the code, permissions, test notes, and operating instructions.'
     }
   ];
 
@@ -41,27 +40,27 @@
       icon: 'folder',
       title: 'Map the manual bridge',
       detail:
-        'Identify the team member, tool, record, and decision that currently hold the workflow together.'
+        'Find the person, spreadsheet, and inbox habit currently holding the workflow together.'
     },
     {
       eyebrow: '02',
       icon: 'plus',
       title: 'Connect only the first handoff',
-      detail: 'Use the smallest useful connection point instead of rebuilding every system at once.'
+      detail: 'Build the smallest useful bridge instead of ripping out five tools that mostly behave.'
     },
     {
       eyebrow: '03',
       icon: 'check',
       title: 'Add decision states',
       detail:
-        'Separate allowed actions, approval-needed actions, and blocked states before delegation.'
+        'Separate what runs, what waits for human approval, and what stops before delegating anything.'
     },
     {
       eyebrow: '04',
       icon: 'refresh',
       title: 'Operate with receipts',
       detail:
-        'Leave a runbook, recovery path, and evidence trail so the workflow can survive handoff.'
+        'Leave a runbook, a recovery path, and an evidence trail so the workflow survives vacations.'
     }
   ];
 
@@ -86,7 +85,7 @@
       icon: 'check',
       title: 'Ongoing control layer',
       detail:
-        'Prompt tuning, policy updates, monitoring, and edge-case handling once the workflow is in operation.',
+        'Prompt tuning, policy updates, monitoring, and edge-case handling once the workflow runs in production.',
       points: ['Drift checks', 'Approval rules', 'Performance review', 'Recovery notes']
     }
   ];
@@ -97,7 +96,7 @@
       icon: 'plus',
       title: 'HubSpot pipeline pilot',
       detail:
-        'MCP endpoint, Codex setup, approval policy, and runbook for a professional-services workflow.',
+        'MCP endpoint, Codex setup, approval policy, and runbook for an illustrative services workflow.',
       points: ['Saves 5 hrs/week', '$3,000 build']
     },
     {
@@ -105,15 +104,14 @@
       icon: 'search',
       title: 'System audit',
       detail:
-        'Found three disconnected systems and roughly twenty hours per week of manual data movement.',
+        'Mapped three disconnected tools and roughly twenty hours per week of manual data transfer.',
       points: ['Prioritized roadmap', '$7,500 audit']
     },
     {
       eyebrow: 'Month 4',
       icon: 'refresh',
       title: 'Second connection',
-      detail:
-        'Connected Notion project tracking and added a shared control layer across both workflows.',
+      detail: 'Connected Notion project tracking under the same control layer.',
       points: ['15 hrs/week automated', '$2,500/mo operation']
     }
   ];
@@ -123,20 +121,22 @@
       eyebrow: 'Operator gap',
       icon: 'user',
       title: 'Your team is the integration layer',
-      detail: 'People move context between HubSpot, Notion, Slack, spreadsheets, and inboxes.'
+      detail:
+        'Capable people spend their mornings ferrying updates between HubSpot, Notion, Slack, spreadsheets, and inboxes.'
     },
     {
       eyebrow: 'AI gap',
       icon: 'settings',
       title: 'AI is not near the real work',
-      detail: 'The agent can draft, but it cannot safely act against the systems that matter.'
+      detail:
+        'The model drafts neat summaries in a sidebar while someone still updates the real records by hand.'
     },
     {
       eyebrow: 'Scale gap',
       icon: 'warning',
       title: 'Zapier-style glue hit the wall',
       detail:
-        'The workflow now needs ownership, approval rules, and recovery paths, not another trigger.'
+        "Another webhook won't invent an owner, an approval rule, or a recovery path when a sync drops."
     }
   ];
 
@@ -144,39 +144,39 @@
     {
       id: 'path',
       label: 'Path',
-      summary: 'Remove one manual bridge',
-      title: 'Connect the tools your team already uses.',
+      summary: 'Retire one manual relay',
+      title: 'Connect the tools your team already lives in.',
       detail:
-        'Find the step people repeat, connect the tools it needs, and agree on approvals. Keep a record of the result.',
+        'Start with the step people repeat by hand. Connect the tools it needs, set the approval rules, and keep evidence of what ran.',
       tone: 'allow',
       receipts: ['workflow map', 'first connection', 'decision states', 'runbook']
     },
     {
       id: 'offer',
       label: 'Offer',
-      summary: 'Expand after proof',
-      title: 'Test one task before expanding.',
+      summary: 'Expand only after proof',
+      title: 'Prove one workflow before buying a grand plan.',
       detail:
-        'Use the first test to decide whether a broader plan or ongoing support would help.',
+        'Run a small pilot first. Use real results to decide whether a wider map or ongoing support is worth paying for.',
       tone: 'review'
     },
     {
       id: 'example',
       label: 'Example',
-      summary: 'Feel the difference early',
-      title: 'One pipeline handoff can prove value without changing every tool.',
+      summary: 'An illustrative ramp',
+      title: 'One pipeline handoff can earn its keep without replacing your stack.',
       detail:
-        'A professional-services team can begin with HubSpot, use measured time savings to map the wider system, then add the next connection under the same control layer.',
+        'In an illustrative sequence, a services team starts with one HubSpot handoff. Once it proves useful, they map wider gaps and connect Notion.',
       tone: 'allow',
       evidence: ['5 hours per week', 'three disconnected systems', '15 hours per week automated']
     },
     {
       id: 'fit',
       label: 'Fit',
-      summary: 'People carry the workflow',
-      title: 'This is for teams rebuilding context by hand.',
+      summary: 'People carry the glue',
+      title: 'Built for teams whose fastest integration is still a person.',
       detail:
-        'The right starting team can name the repeated handoff, the person carrying it, and the business consequence when it breaks.',
+        'Start where the friction is obvious: one repeated handoff, one person carrying it, and a real cost when it slips.',
       tone: 'neutral'
     }
   ];
@@ -185,17 +185,17 @@
     {
       question: 'How should a small team start with workflow automation?',
       answer:
-        'Choose one repeated task. Plan the steps, build and test a first version, then hand over the code, rules, and operating instructions.'
+        'Pick one repeated task your team still handles by hand. We map the steps, build and test a scoped pilot, and hand over the code, policy, and runbook.'
     },
     {
       question: 'What makes a workflow safe to delegate?',
       answer:
-        'Agree on who is responsible, which tools the agent can use, when it needs approval, and how to check the result.'
+        'Name the person in charge and narrow which tools the agent can reach. Decide what waits for approval and what evidence proves the result.'
     },
     {
-      question: 'Does the first pilot need full platform migration?',
+      question: 'Does the first pilot mean replacing our current tools?',
       answer:
-        'No. The first pilot should preserve existing systems and add only the smallest reliable control path around the current handoff.'
+        'No. The first pilot works with the tools you already pay for and puts clear rules around one repeated handoff.'
     }
   ];
 
@@ -204,26 +204,26 @@
       label: 'Bring',
       icon: 'folder',
       title: 'One workflow',
-      detail: 'The handoff, owner, source tools, and failure point.'
+      detail: 'The handoff, the owner, the tools involved, and where it breaks.'
     },
     {
       label: 'Map',
       icon: 'search',
       title: 'First controlled pilot',
-      detail: 'The smallest useful delegation boundary.'
+      detail: 'The narrowest useful slice worth testing first.'
     },
     {
       label: 'Leave with',
       icon: 'document',
       title: 'A control path',
-      detail: 'Allowed, approval-needed, blocked, and receipt states.'
+      detail: 'Allowed actions, approval steps, stop conditions, and receipts.'
     }
   ];
 </script>
 
 <SEO
   title="Automate One Workflow for a Small Team | CREATE SOMETHING Build"
-  description="Turn one painful workflow into a reliable system. CREATE SOMETHING maps the manual bridge and builds the first controlled pilot. You keep the code, the policy, and the runbook."
+  description="Stop asking your team to re-enter updates between disconnected tools. We map one repeated workflow, build a scoped pilot, and hand over the code, policy, and runbook."
   keywords="small business automation, workflow integration, custom MCP, HubSpot automation, Notion integration, ops automation, SMB AI"
   ogImage="/og-image.png"
   propertyName="agency"
@@ -237,8 +237,8 @@
   titleLevel="h1"
   expression="editorial"
   eyebrow="For teams of 5-50"
-  title="Your tools do not talk to each other. Your team fills the gap."
-  description="Start with a task that wastes time. We plan how it should work, build and test a first version, and leave your team with the code and instructions."
+  title="Your tools don't talk. Your team runs the relay."
+  description="People keep moving the same updates from inbox to CRM to spreadsheet by hand. Pick one repeated handoff. We'll map it, build a scoped pilot, and hand over the code and runbook."
 >
   {#snippet actions()}
     <Button href={agencyCoreMessaging.selfMapHref}>
@@ -263,8 +263,8 @@
 <PerformanceNarrativeStage
   id="business-pilot-story"
   eyebrow="One pilot story"
-  title="Choose the first task carefully."
-  description="Compare the task, likely cost, and checks needed before starting. A small first project helps you decide whether to expand."
+  title="Prove one handoff before connecting the whole office."
+  description="Compare the work, likely cost, and checks before anyone writes code. A small pilot tells you whether going further is worth the budget."
   scenes={businessScenes}
   ariaLabel="Small-team workflow pilot story"
 >
@@ -296,8 +296,8 @@
 <PerformanceConversionHandoff
   expression="editorial"
   eyebrow="Start with one workflow"
-  title="Bring the workflow that wastes the most time."
-  description="We’ll plan the first test before agreeing to more work or spending."
+  title="Bring the process every new hire dreads learning."
+  description="We'll map the first test together before anyone commits to a bigger build or budget."
   steps={ctaItems}
   handoff={{
     owner: 'Business operator',

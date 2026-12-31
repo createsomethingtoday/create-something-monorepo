@@ -14,9 +14,9 @@
     <div class="performance-handoff__scene" role="img" aria-label={agencyInvitationScene.description}></div>
     <div class="performance-handoff__copy">
     <span class="performance-handoff__eyebrow">AI workflow system</span>
-    <h2 id="performance-handoff-title">Find the task where AI could help.</h2>
+    <h2 id="performance-handoff-title">Pick the chore worth handing off.</h2>
     <p>
-      Start with one repeated task. Agree on what AI can do, who checks its work, and how to measure the result.
+      Start with one repeated handoff. Spell out what AI can draft, who approves the action, and how you verify what ran.
     </p>
     <div class="performance-handoff__actions">
       <a class="performance-handoff__primary" href={agencyCoreMessaging.selfMapHref}
@@ -32,16 +32,16 @@
 
   <ol class="performance-handoff__steps" aria-label="How a controlled workflow improves">
     <li>
-      <strong>Map the friction</strong><span>List the tools, steps, and person responsible.</span>
+      <strong>Map the friction</strong><span>Name the tools, the owner, and where the handoff stalls.</span>
     </li>
     <li>
       <strong>Test one path</strong><span
-        >Test the routine work and check that approvals still work.</span
+        >Run routine steps under test and verify every human approval gate.</span
       >
     </li>
     <li>
       <strong>Keep the proof</strong><span
-        >Review what ran, what stopped, and what needs recovery.</span
+        >Inspect what ran, what stopped, and how to roll it back.</span
       >
     </li>
   </ol>
