@@ -41,6 +41,9 @@
 /shivworks/*.glb
   Cache-Control: public, max-age=86400, stale-while-revalidate=604800
 
+/shivworks/*.jpg
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
 /shivworks/characters/*
   Cache-Control: public, max-age=86400, stale-while-revalidate=604800
 

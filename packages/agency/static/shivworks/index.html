@@ -2,28 +2,24 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
-<title>SHIVWORKS // ZERO-TO-FIVE — CREATE SOMETHING</title>
-<link rel="modulepreload" href="./host.js?v=963b38606443">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>SHIVWORKS // ZERO-TO-FIVE</title>
+<link rel="preload" as="image" href="./loader-bg-desktop.jpg" media="(min-width:761px)" fetchpriority="high">
+<link rel="preload" as="image" href="./loader-bg-mobile.jpg" media="(max-width:760px)" fetchpriority="high">
+<link rel="modulepreload" href="./host.js?v=3c1086b89fe9">
 <script>
-/* Live non-invasive boot telemetry: NEVER wraps game.wasm's Response stream so Chrome's
-   WebAssembly.compileStreaming bytecode cache stays 100% intact. Tracks real bytes for
-   streaming assets (urban.bgi, .glb, .scene) via a lightweight pass-through TransformStream. */
+window.__swPreview = new URLSearchParams(location.search).get('preview');
 window.__swLoad = {
   t0: performance.now(),
-  phase: 'engine',
-  wasmStarted: true,
   wasmHeaders: false,
-  wasmReady: false,
-  gpuReady: false,
   bytesLoaded: 0,
-  bytesExpected: 21500000,
+  bytesExpected: 18500000,
   filesDone: 0,
   filesActive: 0,
-  currentFile: 'game.wasm',
+  sceneStartedAt: 0,
   done: false
 };
-{
+if (!window.__swPreview) {
   const S = window.__swLoad;
   const origFetch = window.fetch.bind(window);
   window.fetch = function(input, init) {
@@ -31,30 +27,23 @@ window.__swLoad = {
     const clean = raw.split('?')[0].split('/').pop() || '';
     const isWasm = clean.endsWith('.wasm') && !clean.includes('wgsl');
     if (isWasm) {
-      S.currentFile = 'game.wasm';
       const p = origFetch(input, init);
       p.then(r => {
         S.wasmHeaders = true;
         const cl = +(r.headers.get('content-length') || 0);
         S.bytesLoaded += cl > 0 ? Math.min(cl, 4500000) : 4023041;
-        S.phase = 'compile';
       }, () => {});
       return p;
     }
     const isAsset = /\.(scene|bgi|glb|mat|txt|ttf|bvh|wasm)$/i.test(clean);
     if (!isAsset) return origFetch(input, init);
     S.filesActive++;
-    S.currentFile = clean;
-    if (S.phase === 'engine' || S.phase === 'compile') S.phase = 'world';
     return origFetch(input, init).then(res => {
       const cl = +(res.headers.get('content-length') || 0);
       if ((cl > 100000 || /\.(bgi|glb)$/i.test(clean)) && res.body && typeof TransformStream !== 'undefined') {
-        let counted = 0;
         const ts = new TransformStream({
           transform(chunk, ctrl) {
-            counted += chunk.byteLength;
             S.bytesLoaded += chunk.byteLength;
-            S.currentFile = clean;
             ctrl.enqueue(chunk);
           },
           flush() {
@@ -77,232 +66,432 @@ window.__swLoad = {
       throw err;
     });
   };
-}
-/* Start fetching game.wasm in parallel with host.js (kept untouched for compileStreaming cache). */
-{
-  const THREADS = false,
-    n = +(new URLSearchParams(location.search).get('BONES_THREADS') || NaN),
-    many = THREADS && globalThis.crossOriginIsolated && typeof Worker != 'undefined' && (Number.isInteger(n) ? n > 1 : navigator.hardwareConcurrency > 2),
-    url = many ? './game.wasm?v=963b38606443'.replace('.wasm', '.threads.wasm') : './game.wasm?v=963b38606443',
-    stop = new AbortController(),
-    got = fetch(url, { signal: stop.signal });
-  got.catch(() => {});
-  window.bonesGame = { url, stop, got };
-}
-/* Pre-warm the worker and WebGPU adapter immediately. */
-if (navigator.gpu && navigator.vendor != 'Apple Computer, Inc.' && 'transferControlToOffscreen' in HTMLCanvasElement.prototype && !/[?&](BONES_WORKER|BONES_GPU|gpu)=/.test(location.search)) {
-  try {
-    const src = URL.createObjectURL(new Blob([`const q=[];onmessage=e=>q.push(e);self.bonesCard=navigator.gpu?.requestAdapter({powerPreference:'high-performance'}).catch(()=>null);import(${JSON.stringify(new URL('./host.js?v=963b38606443', document.baseURI).href)}).then(m=>{m.serve();q.forEach(e=>onmessage(e))}).catch(e=>postMessage(['cannot',String(e)]))`], { type: 'text/javascript' })),
-      w = new Worker(src, { type: 'module' }),
-      q = [];
-    w.onmessage = w.onerror = e => { e.preventDefault(); q.push(e); };
-    window.bonesHand = { w, src, q };
-  } catch {}
+  {
+    const THREADS = false,
+      n = +(new URLSearchParams(location.search).get('BONES_THREADS') || NaN),
+      many = THREADS && globalThis.crossOriginIsolated && typeof Worker != 'undefined' && (Number.isInteger(n) ? n > 1 : navigator.hardwareConcurrency > 2),
+      url = many ? './game.wasm?v=3c1086b89fe9'.replace('.wasm', '.threads.wasm') : './game.wasm?v=3c1086b89fe9',
+      stop = new AbortController(),
+      got = fetch(url, { signal: stop.signal });
+    got.catch(() => {});
+    window.bonesGame = { url, stop, got };
+  }
+  if (navigator.gpu && navigator.vendor != 'Apple Computer, Inc.' && 'transferControlToOffscreen' in HTMLCanvasElement.prototype && !/[?&](BONES_WORKER|BONES_GPU|gpu)=/.test(location.search)) {
+    try {
+      const src = URL.createObjectURL(new Blob([`const q=[];onmessage=e=>q.push(e);self.bonesCard=navigator.gpu?.requestAdapter({powerPreference:'high-performance'}).catch(()=>null);import(${JSON.stringify(new URL('./host.js?v=3c1086b89fe9', document.baseURI).href)}).then(m=>{m.serve();q.forEach(e=>onmessage(e))}).catch(e=>postMessage(['cannot',String(e)]))`], { type: 'text/javascript' })),
+        w = new Worker(src, { type: 'module' }),
+        q = [];
+      w.onmessage = w.onerror = e => { e.preventDefault(); q.push(e); };
+      window.bonesHand = { w, src, q };
+    } catch {}
+  }
 }
 </script>
 <style>
   *,*::before,*::after{box-sizing:border-box}
-  html,body{margin:0;height:100%;background:#070a10;overflow:hidden;color:#e6edf5;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+  html,body{margin:0;width:100%;height:100%;background:#05070b;overflow:hidden;color:#f4f6fa;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","Segoe UI",Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
   #c{width:100vw;height:100vh;height:100dvh;display:block;touch-action:none;outline:none}
-  #m{position:fixed;inset:0;display:none;place-items:center;color:#e6edf5;font:15px/1.5 system-ui,sans-serif;padding:24px;text-align:center;z-index:30}
-  /* Keep 0.4% canvas visibility so Chrome compiles the compositor shader ahead of fade-out. */
-  #w{position:fixed;inset:0;overflow:hidden;pointer-events:none;opacity:.996;transition:opacity .24s ease;z-index:20;display:grid;place-items:center;padding:24px}
-  #w canvas{position:absolute;inset:0;width:100%;height:100%;z-index:0}
-  .sw-vignette{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 42%,rgba(10,16,28,.32) 0%,rgba(5,8,14,.86) 72%,rgba(4,6,10,.96) 100%);z-index:1}
-  .sw-card{position:relative;z-index:2;width:min(460px,100%);background:rgba(10,14,22,.78);border:1px solid rgba(255,255,255,.10);border-top:2px solid #e63946;border-radius:6px;padding:26px 26px 22px;box-shadow:0 24px 64px rgba(0,0,0,.62);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
-  .sw-kicker{font-size:10px;font-weight:700;letter-spacing:.22em;text-transform:uppercase;color:#93a4bc;margin:0 0 6px}
-  .sw-title{font-size:20px;font-weight:700;letter-spacing:.08em;color:#f5f8fc;margin:0 0 18px}
-  .sw-title span{color:#e63946}
-  .sw-row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:8px}
-  .sw-stage{font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#dbe6f5}
-  .sw-pct{font-size:13px;font-weight:700;font-variant-numeric:tabular-nums;color:#f5f8fc}
-  .sw-track{position:relative;height:4px;border-radius:2px;background:rgba(255,255,255,.10);overflow:hidden;margin-bottom:12px}
-  .sw-fill{height:100%;width:4%;border-radius:2px;background:linear-gradient(90deg,#c92a37 0%,#e63946 58%,#ff9f5a 100%);box-shadow:0 0 14px rgba(230,57,70,.55);transition:width .18s ease-out}
-  .sw-meta{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:11px;color:#8fa0b8;font-variant-numeric:tabular-nums;margin-bottom:16px;min-height:15px}
-  .sw-file{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:68%}
-  .sw-steps{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:16px}
-  .sw-step{font-size:10px;letter-spacing:.12em;text-transform:uppercase;text-align:center;padding:5px 4px;border-radius:3px;border:1px solid rgba(255,255,255,.07);color:#667891;background:rgba(255,255,255,.02);transition:all .2s ease}
-  .sw-step.active{color:#f5f8fc;border-color:rgba(230,57,70,.55);background:rgba(230,57,70,.12)}
-  .sw-step.done{color:#9fd9b6;border-color:rgba(116,204,154,.30);background:rgba(116,204,154,.08)}
-  .sw-keys{border-top:1px solid rgba(255,255,255,.08);padding-top:12px;font-size:11px;line-height:1.55;color:#7e90aa;text-align:center}
-  .sw-keys b{color:#cfd9e8;font-weight:600}
+  #m{position:fixed;inset:0;display:none;place-items:center;color:#f4f6fa;font:15px/1.55 system-ui,sans-serif;padding:24px;text-align:center;z-index:30}
+
+  /* Full-bleed PS5 theatrical loader. Keeps 0.4% canvas alpha so Chrome pre-compiles compositor shaders before dissolve. */
+  #w{position:fixed;inset:0;width:100%;height:100%;overflow:hidden;pointer-events:none;opacity:.996;transition:opacity .32s ease;z-index:20;background:#05070b}
+
+  /* 0 ms instant inline LQIP + canonical photorealistic OPEN 24H wet-night key art (shared across desktop & mobile) */
+  .sw-bg-wrap{position:absolute;inset:0;overflow:hidden;z-index:0;background:#05070b url("data:image/jpeg;base64,/9j/4AAQSkZJRgABAgAAAQABAAD//gAPTGF2YzYzLjEuMTAyAP/bAEMACBAQExATFhYWFhYWGhgaGxsbGhoaGhsbGx0dHSIiIh0dHRsbHR0gICIiJSYlIyMiIyYmKCgoMDAuLjg4OkVFU//EAGgAAAMBAQEAAAAAAAAAAAAAAAUDBAYCBwEAAwEBAAAAAAAAAAAAAAAAAAMEAQIQAAICAgEDBAMBAAAAAAAAAAEAAhEDITESQQQyFKFhcRNRIhEBAQEBAQAAAAAAAAAAAAAAAQACIUH/wAARCAAkAEADASIAAhEAAxEA/9oADAMBAAIRAxEAPwDwuMOo0uliINLARaXj6Sa5R5cnYTiwdZe/b/aZhCQloNUozvUPhStTkPbOe3vu85cH6y6SEZ36PhmnCRlsIMaDyz0cRkVUodJpPy9I1wiiRe152meUwtPRy1jAR9glpOh2edWkdw5Tp0EfIOtOZ8Ygl1nXAV/WRqs0/uTv/KDzZySdJ6E4SMvy5vyiBIoQw6WW8ZH2gzZS0djspBALZmlYMCWgyNMy48ONpEMMiC3TySvlG4uWyfKlnEzHklfLHmkSeV0OWXNyhDLiTSmzayPCnuuJLf/Z") center 44%/cover no-repeat}
+  .sw-bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 44%;transform:scale(1.03);filter:blur(1.1px) brightness(.78) contrast(1.08);transition:filter .35s ease-out,transform .45s ease-out;will-change:filter,transform}
+  .sw-preview .sw-bg{transition:none}
+
+  /* Subtle 35mm monochrome cinema grain layered ABOVE scrims so obsidian fades have tactile film texture */
+  .sw-grain{position:absolute;inset:0;z-index:2;opacity:.052;pointer-events:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)'/%3E%3C/svg%3E")}
+
+  /* Layered cinema scrim: smooth deep top feather (zero canopy-roof seam) + gentle flank shadow */
+  .sw-scrim{position:absolute;inset:0;z-index:1;background:
+    radial-gradient(ellipse 44% 30% at 92% 6%, rgba(5,7,11,.88) 0%, rgba(5,7,11,.42) 58%, transparent 100%),
+    radial-gradient(ellipse 44% 30% at 8% 6%, rgba(5,7,11,.86) 0%, rgba(5,7,11,.36) 58%, transparent 100%),
+    linear-gradient(90deg, rgba(5,7,11,.62) 0%, rgba(5,7,11,.08) 22%, rgba(5,7,11,0) 50%, rgba(5,7,11,.08) 78%, rgba(5,7,11,.62) 100%),
+    linear-gradient(180deg, #05070b 0%, rgba(5,7,11,.94) 11%, rgba(5,7,11,.48) 20%, rgba(5,7,11,0) 32%, rgba(5,7,11,0) 48%, rgba(5,7,11,.80) 74%, rgba(5,7,11,.98) 100%),
+    radial-gradient(ellipse 90% 74% at 50% 46%, rgba(5,7,11,0) 44%, rgba(5,7,11,.56) 100%)}
+
+  .sw-shell{position:relative;z-index:3;width:100%;max-width:100%;height:100%;display:flex;flex-direction:column;justify-content:space-between;padding:clamp(24px,3.2vw,42px) clamp(20px,4.2vw,54px) clamp(22px,2.8vw,34px);overflow-x:hidden}
+
+  /* Top bar: top-aligned both columns, P00_menu.png verbatim tactical taxonomy */
+  .sw-top{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;width:100%;min-width:0}
+  .sw-brand{display:flex;align-items:center;gap:13px;min-width:0;padding-top:0}
+  .sw-mark{width:3px;height:22px;background:#dc2626;border-radius:1px;flex-shrink:0}
+  .sw-wordmark{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;min-width:0}
+  .sw-name{font-size:clamp(18px,1.9vw,23px);font-weight:800;letter-spacing:.12em;color:#f6f8fc;line-height:1}
+  .sw-brand-dot{color:#7a889d;font-weight:600;line-height:1}
+  .sw-sub{font-size:clamp(12px,1.05vw,13.5px);font-weight:600;letter-spacing:.16em;color:#c6d1df;line-height:1}
+
+  .sw-scenario{text-align:right;flex-shrink:0}
+  .sw-sc-pillar{font-size:11.5px;font-weight:700;letter-spacing:.14em;color:#e0a844;line-height:1.15}
+  .sw-sc-name{font-size:14px;font-weight:700;letter-spacing:.07em;color:#f6f8fc;line-height:1.3;margin-top:4px}
+  .sw-sc-idx{color:#9eabbe;font-weight:600;font-variant-numeric:tabular-nums}
+  .sw-sc-loc{font-size:12px;font-weight:500;color:#bcc8d8;line-height:1.3;margin-top:2px}
+
+  /* Bottom editorial cinema band (generous 22px breathing between doctrine & progress rail) */
+  .sw-bottom{display:flex;flex-direction:column;gap:20px;width:100%;min-width:0}
+  .sw-grid{display:grid;grid-template-columns:minmax(0,1.38fr) minmax(240px,.62fr);gap:20px 48px;align-items:end;width:100%;min-width:0}
+
+  /* Left: Gestalt doctrine block — cap-to-baseline vertical crimson bar + inline keycap pill & tip counter */
+  .sw-doctrine{position:relative;max-width:580px;min-width:0;padding-left:16px}
+  .sw-doctrine::before{content:"";position:absolute;left:0;top:3px;bottom:3px;width:2.5px;background:#dc2626;border-radius:1px}
+  .sw-doc-head{display:flex;align-items:center;justify-content:flex-start;gap:10px;margin-bottom:6px;flex-wrap:wrap;transition:opacity .25s ease}
+  .sw-doc-left{display:inline-flex;align-items:center;gap:9px;min-width:0;flex-wrap:wrap}
+  .sw-doc-title{font-size:19px;font-weight:700;letter-spacing:-.015em;color:#f6f8fc;margin:0;line-height:1.2}
+  .sw-doc-kbd{display:inline-flex;align-items:center;justify-content:center;min-width:26px;height:21px;padding:0 7px;border-radius:3px;border:1px solid rgba(255,255,255,.46);background:linear-gradient(180deg,#e02828 0%,#9b1b1b 100%);color:#ffffff;font-size:10.5px;font-weight:700;letter-spacing:.05em;line-height:1;box-shadow:inset 0 1px 0 rgba(255,255,255,.26)}
+  .sw-doc-sep{color:#9eabbe;font-weight:600;user-select:none}
+  .sw-doc-count{font-size:12px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:#cdd7e4;font-variant-numeric:tabular-nums;white-space:nowrap;flex-shrink:0}
+  .sw-doc-body{font-size:14px;line-height:1.52;color:#ced7e4;margin:0;overflow-wrap:break-word;transition:opacity .25s ease}
+  .sw-doc-fade{opacity:0}
+
+  /* Right: Honest live telemetry with scaled % suffix & crisp tabular tech treatment */
+  .sw-status{display:flex;flex-direction:column;align-items:flex-end;text-align:right;gap:3px;min-width:0}
+  .sw-pct{display:inline-flex;align-items:baseline;font-size:clamp(34px,3.3vw,44px);font-weight:600;line-height:1;letter-spacing:-.03em;font-variant-numeric:tabular-nums;color:#f6f8fc}
+  .sw-pct-unit{font-size:.60em;font-weight:500;opacity:.68;margin-left:2px}
+  .sw-phase{font-size:13.5px;font-weight:600;letter-spacing:.01em;color:#f0f4fa;margin-top:3px}
+  .sw-detail{font-size:12px;color:#cdd7e5;font-variant-numeric:tabular-nums;letter-spacing:.01em}
+
+  /* True 4-segment progress track (6px gaps, 3px height) + tracked uppercase HUD stage labels with >=6:1 AA contrast */
+  .sw-progress-group{display:flex;flex-direction:column;gap:8px;width:100%}
+  .sw-segs{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;width:100%}
+  .sw-seg{position:relative;height:3px;background:rgba(255,255,255,.19);border-radius:1.5px;overflow:visible}
+  .sw-seg-fill{position:absolute;inset:0;width:100%;height:100%;border-radius:1.5px;transform-origin:left center;transform:scaleX(0);transition:transform 90ms linear,background-color .2s ease}
+  .sw-preview .sw-seg-fill{transition:none}
+  .sw-seg.done .sw-seg-fill{background:#9e2b31}
+  .sw-seg.active .sw-seg-fill{background:linear-gradient(90deg,#cc1f26 0%,#ef4444 100%)}
+  .sw-seg-pip{position:absolute;top:-1px;width:2px;height:5px;border-radius:1px;background:#fff4f4;box-shadow:0 0 8px rgba(239,68,68,.90);transform:translateX(-1px);opacity:0;transition:left 90ms linear,opacity .15s ease;pointer-events:none}
+  .sw-preview .sw-seg-pip{transition:none}
+  .sw-seg.active .sw-seg-pip{opacity:1}
+
+  .sw-stages{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;font-size:10.5px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:#9eaac0}
+  .sw-st{display:inline-flex;align-items:center;gap:6px;transition:color .2s ease}
+  .sw-st::before{content:"";width:5px;height:5px;border-radius:50%;border:1.25px solid #96a4b8;background:transparent;flex-shrink:0;transition:all .2s ease}
+  .sw-st.done{color:#b6c2d3}
+  .sw-st.done::before{border-color:#9ca8ba;background:#9ca8ba}
+  .sw-st.active{color:#ffffff;font-weight:700}
+  .sw-st.active::before{border-color:#f87171;background:#ef4444;box-shadow:0 0 7px rgba(239,68,68,.85)}
+
+  /* Desktop footer: P00_menu.png elevated charcoal keycaps, AA+ contrast, clean WEBGPU label */
+  .sw-controls{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 20px;width:100%;min-width:0;padding-top:12px;border-top:1px solid rgba(255,255,255,.12)}
+  .sw-keys{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;font-size:12px;color:#e0e7f0}
+  .sw-keypair{display:inline-flex;align-items:center;gap:7px;white-space:nowrap;transition:color .2s ease}
+  .sw-dot{color:#aab7ca;font-weight:700;user-select:none}
+  .sw-kbd{display:inline-flex;align-items:center;justify-content:center;min-width:28px;height:22px;padding:0 8px;border-radius:3px;border:1px solid rgba(255,255,255,.34);background:linear-gradient(180deg,rgba(36,42,54,.94) 0%,rgba(22,27,36,.96) 100%);color:#f6f8fc;font-size:11px;font-weight:700;letter-spacing:.04em;line-height:1;box-shadow:inset 0 1px 0 rgba(255,255,255,.12);transition:border-color .2s ease,background .2s ease,color .2s ease}
+  .sw-keypair.lit{color:#ffffff;font-weight:600}
+  .sw-keypair.lit .sw-kbd{border-color:rgba(255,255,255,.55);background:linear-gradient(180deg,#e02828 0%,#9b1b1b 100%);color:#ffffff;box-shadow:inset 0 1px 0 rgba(255,255,255,.28),0 2px 10px rgba(220,38,38,.44)}
+  .sw-engine-meta{font-size:11.5px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:#c8d3e2;font-variant-numeric:tabular-nums;white-space:nowrap}
+
+  /* Unboxed single-line mobile hairline footer */
+  .sw-mobile-foot{display:none;align-items:center;gap:8px;width:100%;padding-top:10px;border-top:1px solid rgba(255,255,255,.12);font-size:12px;color:#c2cedd;line-height:1.35;white-space:nowrap}
+  .sw-mobile-foot svg{width:14px;height:14px;flex-shrink:0;color:#9eabbe}
+
+  @media (max-width:760px){
+    .sw-bg-wrap{background-image:url("data:image/jpeg;base64,/9j/4AAQSkZJRgABAgAnoCelAAD//gAPTGF2YzYzLjEuMTAyAP/bAEMACBAQExATFhYWFhYWGhgaGxsbGhoaGhsbGx0dHSIiIh0dHRsbHR0gICIiJSYlIyMiIyYmKCgoMDAuLjg4OkVFU//EAG4AAAIDAQEAAAAAAAAAAAAAAAUCAwYEAQcBAQEBAQEAAAAAAAAAAAAAAAMCAQQAEAACAgEDAwIHAQAAAAAAAAABAgARAyESBDFRExQFYXFSQkEyI6ERAQEBAQEBAQAAAAAAAAAAAAABEQIhQTH/wAARCABAACQDASIAAhEAAxEA/9oADAMBAAIRAxEAPwDxZOMzg1+IngMN8dq07ydxjDHrBtro4kv6r3gMkTis91C/8+5mxSqJY6zNpOuefipHEROeMwgTZi6S9cq2Y+KgNFoTb29TrugTC5bWFg+bprOe6eGPtqCqaO3AQD9/8kOR8wYSPI+Urrcz1Qd6NT9076JfqmA5GU1cXyt3iei8GOL8paSyBfjKDx8209Zty8g31k2ElWV8i71kuXbtNSknOWIswp6glauZirQxqs6SPTtMbNrE3RMBpsM5kYXIMWTYDMrtZl4yVOGhRTayvXC2LJtBnsVaztd9ZHr3isdYlyhP/9k=");background-position:center 42%}
+    .sw-bg{object-position:50% 42%}
+    /* Seamless full-bleed portrait vignette: keeps OPEN 24H vibrant while framing header & edges */
+    .sw-scrim{background:
+      linear-gradient(90deg, rgba(5,7,11,.74) 0%, rgba(5,7,11,.14) 16%, rgba(5,7,11,0) 50%, rgba(5,7,11,.14) 84%, rgba(5,7,11,.74) 100%),
+      linear-gradient(180deg, #05070b 0%, rgba(5,7,11,.88) 11%, rgba(5,7,11,.24) 20%, rgba(5,7,11,0) 29%, rgba(5,7,11,0) 54%, rgba(5,7,11,.82) 70%, rgba(5,7,11,.98) 84%, #05070b 100%)}
+    .sw-shell{padding:22px 20px max(28px, env(safe-area-inset-bottom))}
+    .sw-top{flex-direction:column;align-items:flex-start;gap:12px}
+    .sw-brand{gap:10px;padding:0}
+    .sw-mark{height:19px}
+    /* Flush-left on exact 20px outer grid rail matching top/bottom crimson bars, progress bar & footer */
+    .sw-scenario{text-align:left;padding-top:0;padding-left:0}
+    .sw-sc-name{font-size:13px}
+    .sw-bottom{gap:14px}
+    .sw-grid{grid-template-columns:1fr;gap:22px}
+    .sw-doctrine{max-width:100%;padding-left:13px}
+    .sw-doc-head{justify-content:space-between}
+    .sw-doc-title{font-size:16px}
+    /* Never leak desktop keyboard caps onto mobile touch viewports */
+    .sw-doc-kbd,.sw-doc-sep{display:none}
+    .sw-doc-body{font-size:13px;line-height:1.44}
+    .sw-status{display:grid;grid-template-columns:1fr auto;grid-template-rows:auto auto;align-items:end;text-align:left;column-gap:16px;row-gap:2px}
+    .sw-phase{grid-column:1;grid-row:1;margin-top:0;font-size:13px;padding-right:8px}
+    .sw-detail{grid-column:1;grid-row:2;font-size:12px;padding-right:8px}
+    .sw-pct{grid-column:2;grid-row:1 / span 2;font-size:32px;align-self:end;text-align:right}
+    .sw-segs{gap:6px}
+    .sw-stages{font-size:10.5px;letter-spacing:.06em;gap:6px}
+    .sw-st{gap:4px}
+    .sw-controls{padding-top:0;border-top:none}
+    .sw-keys,.sw-engine-meta{display:none}
+    .sw-mobile-foot{display:flex}
+  }
 </style>
 </head>
 <body>
 <canvas id="c" tabindex="0"></canvas>
 <div id="w" role="progressbar" aria-label="Loading ShivWorks" aria-valuemin="0" aria-valuemax="100" aria-valuenow="4">
-  <canvas></canvas>
-  <div class="sw-vignette"></div>
-  <div class="sw-card">
-    <p class="sw-kicker">BLOOD ENGINE · WEBGPU SIMULATOR</p>
-    <h1 class="sw-title">SHIVWORKS <span>//</span> ZERO-TO-FIVE</h1>
-    <div class="sw-row">
-      <div class="sw-stage" id="sw-stage">01 / Downloading Blood Engine</div>
-      <div class="sw-pct" id="sw-pct">4%</div>
-    </div>
-    <div class="sw-track"><div class="sw-fill" id="sw-fill"></div></div>
-    <div class="sw-meta">
-      <span class="sw-file" id="sw-file">Fetching game.wasm…</span>
-      <span id="sw-stats">0.0 MB · 0.0s</span>
-    </div>
-    <div class="sw-steps">
-      <div class="sw-step active" id="st-engine">Engine</div>
-      <div class="sw-step" id="st-world">World</div>
-      <div class="sw-step" id="st-shaders">Shaders</div>
-      <div class="sw-step" id="st-ready">Ready</div>
-    </div>
-    <div class="sw-keys"><b>WASD</b> Move · <b>Hold Q/E</b> Peek · <b>RMB/Space</b> Guard · <b>LMB</b> Frame/Disrupt · <b>F</b> Voice · <b>Scroll</b> Tool</div>
+  <div class="sw-bg-wrap">
+    <picture>
+      <source media="(max-width:760px)" srcset="./loader-bg-mobile.jpg">
+      <img class="sw-bg" src="./loader-bg-desktop.jpg" alt="" decoding="async">
+    </picture>
+  </div>
+  <div class="sw-grain" aria-hidden="true"></div>
+  <div class="sw-scrim" aria-hidden="true"></div>
+  <div class="sw-shell">
+    <header class="sw-top">
+      <div class="sw-brand">
+        <div class="sw-mark" aria-hidden="true"></div>
+        <div class="sw-wordmark">
+          <span class="sw-name">SHIVWORKS</span>
+          <span class="sw-brand-dot" aria-hidden="true">·</span>
+          <span class="sw-sub">ZERO-TO-FIVE</span>
+        </div>
+      </div>
+      <div class="sw-scenario">
+        <div class="sw-sc-pillar">PILLAR 01 · SEE IT COMING</div>
+        <div class="sw-sc-name"><span class="sw-sc-idx">01 / 07 · </span>THE GAS STATION INTERVIEW</div>
+        <div class="sw-sc-loc">Seattle · Wet Night</div>
+      </div>
+    </header>
+
+    <footer class="sw-bottom">
+      <div class="sw-grid">
+        <div class="sw-doctrine">
+          <div class="sw-doc-head" id="sw-doc-head">
+            <div class="sw-doc-left">
+              <h2 class="sw-doc-title" id="sw-doc-title">Managing Unknown Contacts</h2>
+              <kbd class="sw-doc-kbd" id="sw-doc-kbd">1–3</kbd>
+            </div>
+            <span class="sw-doc-sep" aria-hidden="true">·</span>
+            <span class="sw-doc-count" id="sw-doc-count">TIP 01 / 04</span>
+          </div>
+          <p class="sw-doc-body" id="sw-doc-body">Establish clear verbal boundaries while you still have distance. Move off the centerline before an approach closes inside twenty-one feet.</p>
+        </div>
+        <div class="sw-status">
+          <div class="sw-pct" id="sw-pct"><span id="sw-pct-num">4</span><span class="sw-pct-unit">%</span></div>
+          <div class="sw-phase" id="sw-phase">Loading core runtime</div>
+          <div class="sw-detail" id="sw-detail">0.0 / 18.5 MB · 0.0s</div>
+        </div>
+      </div>
+
+      <div class="sw-progress-group">
+        <div class="sw-segs" id="sw-segs">
+          <div class="sw-seg active"><div class="sw-seg-fill"></div><div class="sw-seg-pip"></div></div>
+          <div class="sw-seg"><div class="sw-seg-fill"></div><div class="sw-seg-pip"></div></div>
+          <div class="sw-seg"><div class="sw-seg-fill"></div><div class="sw-seg-pip"></div></div>
+          <div class="sw-seg"><div class="sw-seg-fill"></div><div class="sw-seg-pip"></div></div>
+        </div>
+        <div class="sw-stages" aria-hidden="true">
+          <span class="sw-st active" id="sw-st-0">Engine</span>
+          <span class="sw-st" id="sw-st-1">World</span>
+          <span class="sw-st" id="sw-st-2">Actors</span>
+          <span class="sw-st" id="sw-st-3">Shaders</span>
+        </div>
+      </div>
+
+      <div class="sw-controls">
+        <div class="sw-keys">
+          <span class="sw-keypair" data-key="move"><kbd class="sw-kbd">WASD</kbd> Move</span>
+          <span class="sw-dot" aria-hidden="true">·</span>
+          <span class="sw-keypair" data-key="verbal"><kbd class="sw-kbd">1–3</kbd> Verbal</span>
+          <span class="sw-dot" aria-hidden="true">·</span>
+          <span class="sw-keypair" data-key="fence"><kbd class="sw-kbd">F</kbd> Fence</span>
+          <span class="sw-dot" aria-hidden="true">·</span>
+          <span class="sw-keypair" data-key="guard"><kbd class="sw-kbd">SPACE</kbd> Guard</span>
+          <span class="sw-dot" aria-hidden="true">·</span>
+          <span class="sw-keypair" data-key="view"><kbd class="sw-kbd">V</kbd> Side View</span>
+          <span class="sw-dot" aria-hidden="true">·</span>
+          <span class="sw-keypair" data-key="menu"><kbd class="sw-kbd">ESC</kbd> Menu</span>
+        </div>
+        <div class="sw-engine-meta">WebGPU</div>
+        <div class="sw-mobile-foot">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2.5" y="3.5" width="15" height="10" rx="1.5"/><path d="M7 16.5h6M10 13.5v3"/></svg>
+          <span>Preview mode · Full controls on desktop</span>
+        </div>
+      </div>
+    </footer>
   </div>
 </div>
 <div id="m"></div>
-<script>
-if (!window.bonesHand) navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' }).catch(() => {});
-/* Lightweight CPU-painted evening sky backdrop (zero extra GPU shader cost before game boot). */
-{
-  const P = '060a16 0d1730 1b2a4a 2b3b5c dbe6ff 6f8fd0 070b12 0c131f 090f19 b3'.split(' ').map(v => '#' + v),
-    L = P[9].slice(1),
-    c = document.querySelector('#w canvas'),
-    W = c.width = Math.max(1, innerWidth >> 2),
-    H = c.height = Math.max(1, innerHeight >> 2),
-    M = Math.max(W, H),
-    g = c.getContext('2d', { willReadFrequently: true }),
-    all = [-9, -9, 18, 18],
-    fill = (f, l, r) => { l.forEach(([k, v]) => f.addColorStop(k, v)); g.fillStyle = f; g.fillRect(...r); },
-    at = (x, y, a, b, f) => { g.save(); g.translate(x * W, y * H); g.scale(a, b); f(); g.restore(); },
-    glow = l => fill(g.createRadialGradient(0, 0, 0, 0, 0, 1), l, all),
-    hill = (x, y, a, b, f) => at(x, y, a * M, b * M, () => { g.fillStyle = f; g.beginPath(); g.arc(0, 0, 1, 0, 7); g.fill(); });
-  fill(g.createLinearGradient(0, 0, 0, H), [[0, P[0]], [.34, P[1]], [.62, P[2]], [.8, P[3]]], [0, 0, W, H]);
-  at(.24, .66, .6 * M, .34 * M, () => glow([[0, P[4] + 'cc'], [.45, P[5] + '55'], [1, P[5] + '00']]));
-  g.fillStyle = P[6];
-  g.fillRect(0, .79 * H, W, H);
-  hill(.12, .9, .48, .156, P[7]);
-  hill(.78, .92, .54, .18, P[8]);
-  const r = .31 * Math.min(W, H);
-  if (L !== '00') at(.5, .8, r, r, () => glow([[0, '#ffe2a8' + L], [.09, '#ffb3505f'], [.38, '#ff8c3018'], [.68, '#ff8c3000']]));
-}
-</script>
 <script type="module">
+const TIPS = [
+  ['Managing Unknown Contacts', 'Establish clear verbal boundaries while you still have distance. Move off the centerline before an approach closes inside twenty-one feet.', 'verbal', '1–3'],
+  ['The Fence', 'Hands raised naturally between you and the contact form an unobtrusive physical barrier that intercepts a sudden strike without escalating posture.', 'fence', 'F'],
+  ['Default Position', 'When struck at bad-breath distance, tuck the chin, helmet the jaw with your forearms, and drive forward to smother follow-up blows.', 'guard', 'SPACE'],
+  ['2-on-1 Control', 'In entangled blade defense, isolate the weapon wrist with both hands before creating space or accessing a defensive tool.', 'move', 'WASD']
+];
+
 const S = window.__swLoad;
-const sky = document.getElementById('w');
-const elStage = document.getElementById('sw-stage');
-const elPct = document.getElementById('sw-pct');
-const elFill = document.getElementById('sw-fill');
-const elFile = document.getElementById('sw-file');
-const elStats = document.getElementById('sw-stats');
-const stEngine = document.getElementById('st-engine');
-const stWorld = document.getElementById('st-world');
-const stShaders = document.getElementById('st-shaders');
-const stReady = document.getElementById('st-ready');
-let shownPct = 4;
+const overlay = document.getElementById('w');
+const elBg = overlay.querySelector('.sw-bg');
+const elPctNum = document.getElementById('sw-pct-num');
+const elPhase = document.getElementById('sw-phase');
+const elDetail = document.getElementById('sw-detail');
+const elDocHead = document.getElementById('sw-doc-head');
+const elDocTitle = document.getElementById('sw-doc-title');
+const elDocKbd = document.getElementById('sw-doc-kbd');
+const elDocCount = document.getElementById('sw-doc-count');
+const elDocBody = document.getElementById('sw-doc-body');
+const segEls = [...document.querySelectorAll('#sw-segs .sw-seg')];
+const stageEls = [0, 1, 2, 3].map(i => document.getElementById('sw-st-' + i));
+const keyPairs = [...overlay.querySelectorAll('.sw-keypair')];
 
-function setSteps(activeIdx) {
-  const list = [stEngine, stWorld, stShaders, stReady];
-  list.forEach((el, i) => {
-    el.className = 'sw-step' + (i < activeIdx ? ' done' : i === activeIdx ? ' active' : '');
+function setProgress(pct, phaseLabel, detailText) {
+  const clamped = Math.max(0, Math.min(100, pct));
+  const pctInt = Math.round(clamped);
+  const frac = clamped / 100;
+  elPctNum.textContent = String(pctInt);
+  elPhase.textContent = phaseLabel;
+  elDetail.textContent = detailText;
+
+  const activeSeg = clamped >= 100 ? 4 : Math.min(3, Math.floor(clamped / 25));
+  segEls.forEach((seg, i) => {
+    const segFill = seg.querySelector('.sw-seg-fill');
+    const segPip = seg.querySelector('.sw-seg-pip');
+    const local = Math.max(0, Math.min(1, (clamped - i * 25) / 25));
+    seg.className = 'sw-seg' + (i < activeSeg ? ' done' : i === activeSeg ? ' active' : '');
+    segFill.style.transform = `scaleX(${local.toFixed(4)})`;
+    segPip.style.left = (local * 100).toFixed(2) + '%';
   });
+
+  stageEls.forEach((el, i) => {
+    el.className = 'sw-st' + (i < activeSeg ? ' done' : i === activeSeg ? ' active' : '');
+  });
+
+  /* Subtle optical opening focus-pull: crisp 1.1px specular softness at 18%, razor-sharp 0px by 50%+ */
+  const blurPx = clamped >= 50 ? 0 : (1.5 * Math.pow(1 - Math.min(1, clamped / 50), 1.25));
+  const bright = 0.78 + frac * 0.20;
+  const contrast = 1.09 - frac * 0.05;
+  const scale = 1.032 - frac * 0.032;
+  elBg.style.filter = `blur(${blurPx.toFixed(2)}px) brightness(${bright.toFixed(3)}) contrast(${contrast.toFixed(3)})`;
+  elBg.style.transform = `scale(${scale.toFixed(4)})`;
+  overlay.setAttribute('aria-valuenow', String(pctInt));
 }
 
-function tickUi() {
-  if (S.done) return;
-  const elapsed = (performance.now() - S.t0) / 1000;
-  let targetPct = 6;
-  let label = '01 / Downloading Blood Engine';
-  let fileText = 'Fetching game.wasm…';
-  let stepIdx = 0;
+let tipIdx = 0;
+function showTip(idx, instant = false) {
+  const n = ((idx % TIPS.length) + TIPS.length) % TIPS.length;
+  const [title, body, key, cap] = TIPS[n];
+  const apply = () => {
+    elDocTitle.textContent = title;
+    elDocKbd.textContent = cap;
+    elDocCount.textContent = `TIP 0${n + 1} / 0${TIPS.length}`;
+    elDocBody.textContent = body;
+    keyPairs.forEach(k => k.classList.toggle('lit', k.dataset.key === key));
+  };
+  if (instant) { apply(); return; }
+  elDocHead.classList.add('sw-doc-fade');
+  elDocBody.classList.add('sw-doc-fade');
+  setTimeout(() => {
+    apply();
+    elDocHead.classList.remove('sw-doc-fade');
+    elDocBody.classList.remove('sw-doc-fade');
+  }, 240);
+}
 
-  if (window.bones) {
-    S.wasmReady = true;
-    const stands = window.bones.stands();
-    const busy = window.bones.busy();
-    if (stands && !busy) {
-      targetPct = 100;
-      label = '04 / Entering Stage 01';
-      fileText = 'Urban scene ready';
-      stepIdx = 3;
-    } else if (S.filesDone > 0 || S.filesActive > 0) {
-      const worldFrac = Math.min(1, S.bytesLoaded / S.bytesExpected);
-      if (busy && worldFrac > 0.72) {
-        targetPct = Math.min(97, 82 + Math.min(15, elapsed * 1.4));
-        label = '03 / Compiling WebGPU Shaders';
-        fileText = 'Building PBR & AgX pipelines…';
-        stepIdx = 2;
+if (window.__swPreview !== null) {
+  overlay.classList.add('sw-preview');
+  const q = new URLSearchParams(location.search);
+  const pct = Math.max(0, Math.min(100, +(q.get('preview') || 50)));
+  const phaseKey = q.get('phase') || 'scene';
+  const phases = {
+    engine: 'Loading core runtime',
+    stream: 'Streaming environment',
+    scene:  'Binding actors & physics',
+    gpu:    'Compiling lighting pipelines'
+  };
+  const label = phases[phaseKey] || phases.scene;
+  const mb = q.get('mb') || '11.8';
+  const sec = q.get('sec') || '6.4';
+  const detail = `${mb} / 18.5 MB · ${sec}s`;
+  showTip(+(q.get('tip') || 0), true);
+  setProgress(pct, label, detail);
+} else {
+  if (!window.bonesHand) navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' }).catch(() => {});
+
+  const tipTimer = setInterval(() => {
+    if (S.done) { clearInterval(tipTimer); return; }
+    tipIdx = (tipIdx + 1) % TIPS.length;
+    showTip(tipIdx);
+  }, 5600);
+  showTip(0, true);
+
+  let shownPct = 4;
+  function tickUi() {
+    if (S.done) return;
+    const elapsed = (performance.now() - S.t0) / 1000;
+    let targetPct = 5;
+    let label = 'Loading core runtime';
+
+    if (window.bones) {
+      const stands = window.bones.stands();
+      const busy = window.bones.busy();
+      if (stands && !busy) {
+        targetPct = 100;
+        label = 'Entering scenario';
+      } else if (window.bones.frames >= 1) {
+        if (!S.sceneStartedAt) S.sceneStartedAt = performance.now();
+        const gpuSec = (performance.now() - S.sceneStartedAt) / 1000;
+        targetPct = Math.min(98, 76 + 22 * (1 - Math.exp(-gpuSec / 3.2)));
+        label = 'Compiling lighting pipelines';
       } else {
-        targetPct = Math.min(82, 30 + worldFrac * 52);
-        label = '02 / Streaming Urban Scene & GI';
-        fileText = S.currentFile ? `Loading ${S.currentFile}` : 'Streaming 3D assets…';
-        stepIdx = 1;
+        if (!S.sceneStartedAt) S.sceneStartedAt = performance.now();
+        const buildSec = (performance.now() - S.sceneStartedAt) / 1000;
+        targetPct = Math.min(75, 52 + 23 * (1 - Math.exp(-buildSec / 2.2)));
+        label = 'Binding actors & physics';
       }
+    } else if (S.filesDone > 0 || S.filesActive > 0) {
+      const frac = Math.min(1, S.bytesLoaded / S.bytesExpected);
+      targetPct = 25 + frac * 27;
+      label = 'Streaming environment';
+    } else if (S.wasmHeaders) {
+      targetPct = Math.min(24, 14 + elapsed * 3.5);
+      label = 'Loading core runtime';
     } else {
-      targetPct = Math.min(78, 34 + Math.min(44, elapsed * 6));
-      label = '03 / Initializing WebGPU';
-      fileText = 'Compiling scene pipelines…';
-      stepIdx = 2;
+      targetPct = Math.min(16, 4 + elapsed * 4.0);
+      label = 'Loading core runtime';
     }
-  } else if (S.filesDone > 0 || S.filesActive > 0) {
-    const worldFrac = Math.min(1, S.bytesLoaded / S.bytesExpected);
-    targetPct = Math.min(76, 28 + worldFrac * 48);
-    label = '02 / Streaming Urban Scene & GI';
-    fileText = S.currentFile ? `Loading ${S.currentFile}` : 'Streaming 3D assets…';
-    stepIdx = 1;
-  } else if (S.wasmHeaders) {
-    targetPct = Math.min(32, 16 + elapsed * 3.5);
-    label = '01 / Compiling Blood Engine';
-    fileText = 'Instantiating WebAssembly & WebGPU…';
-    stepIdx = 0;
-  } else {
-    targetPct = Math.min(22, 5 + elapsed * 4.5);
+
+    shownPct = Math.max(shownPct, shownPct + (targetPct - shownPct) * 0.22);
+    const mb = (S.bytesLoaded / 1048576).toFixed(1);
+    const totalMb = Math.max(18.5, S.bytesLoaded / 1048576).toFixed(1);
+    const detail = `${mb} / ${totalMb} MB · ${elapsed.toFixed(1)}s`;
+    setProgress(shownPct, label, detail);
+    requestAnimationFrame(tickUi);
   }
-
-  shownPct = Math.max(shownPct, shownPct + (targetPct - shownPct) * 0.22);
-  const pctInt = Math.min(100, Math.round(shownPct));
-  elStage.textContent = label;
-  elPct.textContent = pctInt + '%';
-  elFill.style.width = pctInt + '%';
-  elFile.textContent = fileText;
-  const mb = (S.bytesLoaded / 1048576).toFixed(1);
-  elStats.textContent = `${mb} MB · ${elapsed.toFixed(1)}s`;
-  sky.setAttribute('aria-valuenow', String(pctInt));
-  setSteps(stepIdx);
   requestAnimationFrame(tickUi);
-}
-requestAnimationFrame(tickUi);
 
-const host = import('./host.js?v=963b38606443');
-host.catch(() => {});
-let t8;
-const say = t => {
-  S.done = true;
-  sky.style.opacity = 0;
-  const m = document.getElementById('m');
-  m.style.display = 'grid';
-  m.style.background = '#070a10e6';
-  m.textContent = t;
-};
-const t0 = performance.now();
-const gone = () =>
-  bones.stands() && (!bones.busy() || performance.now() - (t8 ??= performance.now()) > 1500) ||
-  bones.frames > 1 && (bones.link || performance.now() - t0 > 20000)
-    ? (
-        S.done = true,
-        elStage.textContent = '04 / Ready',
-        elPct.textContent = '100%',
-        elFill.style.width = '100%',
-        setSteps(4),
-        sky.style.opacity = 0,
-        setTimeout(() => sky.remove(), performance.now() - t0 < 1000 ? 0 : 260)
-      )
-    : requestAnimationFrame(gone);
+  const host = import('./host.js?v=3c1086b89fe9');
+  host.catch(() => {});
+  let t8;
+  const say = t => {
+    S.done = true;
+    clearInterval(tipTimer);
+    overlay.style.opacity = 0;
+    const m = document.getElementById('m');
+    m.style.display = 'grid';
+    m.style.background = '#05070be6';
+    m.textContent = t;
+  };
+  const t0 = performance.now();
+  const gone = () =>
+    bones.stands() && (!bones.busy() || performance.now() - (t8 ??= performance.now()) > 1500) ||
+    bones.frames > 1 && (bones.link || performance.now() - t0 > 20000)
+      ? (
+          S.done = true,
+          clearInterval(tipTimer),
+          setProgress(100, 'Entering scenario', `Ready · ${((performance.now() - S.t0) / 1000).toFixed(1)}s`),
+          overlay.style.opacity = 0,
+          setTimeout(() => overlay.remove(), performance.now() - t0 < 1000 ? 0 : 340)
+        )
+      : requestAnimationFrame(gone);
 
-try {
-  const { boot } = await host;
-  window.bones = await boot('./game.wasm?v=963b38606443', document.getElementById('c'), say);
-  gone();
-} catch (e) {
-  console.error(e);
-  const why = String(e.message || e);
-  say(/^(Failed to fetch|NetworkError|Load failed|error loading|Importing a module)|network error|input stream|connection was lost|operation was aborted|is not a function/i.test(why)
-    ? 'The game could not be loaded. Look at the connection, then load the page again.'
-    : why);
+  try {
+    const { boot } = await host;
+    window.bones = await boot('./game.wasm?v=3c1086b89fe9', document.getElementById('c'), say);
+    gone();
+  } catch (e) {
+    console.error(e);
+    const why = String(e.message || e);
+    say(/^(Failed to fetch|NetworkError|Load failed|error loading|Importing a module)|network error|input stream|connection was lost|operation was aborted|is not a function/i.test(why)
+      ? 'The game could not be loaded. Look at the connection, then load the page again.'
+      : why);
+  }
 }
 </script>
 </body>
