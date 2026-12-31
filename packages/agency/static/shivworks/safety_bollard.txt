@@ -1,0 +1,12 @@
+model safety_bollard ground=yes
+material yellow_steel = paint color=#d8a622 rough=0.42
+material dark_base = iron color=#2a2e36 rough=0.62
+material stripe_band = paint color=#1c1f24 rough=0.48
+material reflect_band = enamel color=#e8ecf2 rough=0.22
+style mat=yellow_steel
+base_plate: cylinder 0.16 0.04 at=(0,0.02,0) sides=24 mat=dark_base
+collar: cylinder 0.125 0.07 at=(0,0.075,0) sides=24 mat=concrete
+post: cylinder 0.095 0.92 at=(0,0.52,0) sides=28
+cap: sphere 0.095 at=(0,0.98,0)
+band_lo: cylinder 0.098 0.07 at=(0,0.74,0) sides=28 mat=stripe_band
+band_hi: cylinder 0.098 0.06 at=(0,0.84,0) sides=28 mat=reflect_band

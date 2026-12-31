@@ -1,0 +1,17 @@
+about The tread of a tyre; repeats along its length
+size = 0.24
+depth = 0.012
+tall = 4
+stain = 0.9
+level = 0.4
+side = abs(u-0.5)*2
+in_ = 1 - smooth(side, 0.84, 0.94)
+block = smooth(abs(fract(v*16 + side*1.4 + smooth(u, 0.49, 0.51)*0.5) - 0.5), 0.1, 0.17)
+groove = smooth(abs(side - 0.36), 0.03, 0.07)*smooth(side, 0.02, 0.05)
+grit = fbm(20)
+print_ = in_*block*groove
+edge = smooth(side, 0.8, 0.9)*(1-smooth(side, 0.92, 1.0))
+color = mix(#8a7d6f, #2e2822, print_)*(0.8+grit*0.4)
+height = 0.65 + edge*0.25 - print_*0.5 + grit*0.05
+rough = 0.94
+opacity = clamp(print_*(0.75+grit*0.35) + in_*0.3 + edge*0.15)

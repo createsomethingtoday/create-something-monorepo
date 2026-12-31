@@ -1,0 +1,134 @@
+model atm_kiosk ground=yes
+material chassis = gunmetal color=#1c222c rough=0.48 wear=0.34
+material fascia = steel color=#4a5462 rough=0.34 wear=0.24
+material brushed_hi = aluminium color=#aeb8c4 rough=0.26 wear=0.18
+material mirror_steel = chrome color=#d0d8e2 rough=0.08
+material accent_b = paint color=#16304c rough=0.46 wear=0.24
+material dark_trim = rubber color=#0d1015 rough=0.86
+material scr_teal = glow color=#0d2536 glow=0.15
+material ui_bar = glow color=#2a688c glow=0.28
+material ui_hi = glow color=#5ca8cf glow=0.38
+material card_green = glow color=#22de78 glow=0.88
+material sign_blue = glow color=#1b446e glow=0.32
+material key_red = paint color=#a62824 rough=0.44 wear=0.14
+material key_amber = paint color=#c49224 rough=0.44 wear=0.14
+material key_green = paint color=#248244 rough=0.44 wear=0.14
+material paper_stub = paint color=#dadce0 rough=0.86
+
+// Grounded armored plinth with bolted stainless scuff plates & side bumper rails (faces -Z so yaw=-90 faces +X)
+base: box (0.96,0.10,0.80) at=(0,0.05,0) round=0.012 mat=dark_trim
+scuff_f: box (0.90,0.15,0.024) at=(0,0.135,-0.376) round=0.005 mat=fascia
+scuff_l: box (0.020,0.14,0.72) at=(-0.456,0.13,0) round=0.004 mat=fascia
+scuff_r: box (0.020,0.14,0.72) at=(0.456,0.13,0) round=0.004 mat=fascia
+mirror x
+  plinth_bolt_f: cylinder 0.012 0.018 at=(0.43,0.104,-0.35) sides=6 mat=brushed_hi
+  plinth_bolt_r: cylinder 0.012 0.018 at=(0.43,0.104,0.35) sides=6 mat=brushed_hi
+
+// Lower armored vault cabinet with framed vault door, stainless hinges & machined side service paneling
+lower: box (0.90,0.86,0.74) at=(0,0.53,0) round=0.018 mat=chassis
+vault_frame: box (0.78,0.64,0.018) at=(0,0.56,-0.372) round=0.007 mat=fascia
+vault_door: box (0.72,0.58,0.020) at=(0,0.56,-0.378) round=0.006 mat=dark_trim
+vault_hinge_1: cylinder 0.012 0.08 at=(-0.37,0.72,-0.386) sides=10 mat=brushed_hi
+vault_hinge_2: cylinder 0.012 0.08 at=(-0.37,0.40,-0.386) sides=10 mat=brushed_hi
+mirror x
+  side_lower_frame: box (0.020,0.64,0.58) at=(0.452,0.54,0.02) round=0.005 mat=fascia
+  side_lower_seam: box (0.024,0.54,0.48) at=(0.455,0.54,0.02) round=0.004 mat=dark_trim
+  side_bumper_rail: box (0.032,0.052,0.72) at=(0.458,0.96,0.0) round=0.006 mat=brushed_hi
+  side_upper_trim_f: box (0.022,0.94,0.044) at=(0.452,1.44,-0.28) round=0.005 mat=fascia
+  side_upper_trim_r: box (0.022,0.94,0.044) at=(0.452,1.44,0.34) round=0.005 mat=fascia
+  // Machined side cooling louvers + brushed-steel security notice placard (breaks flat black box look in M02)
+  repeat sv 4
+    side_vent: box (0.014,0.022,0.30) at=(0.458,1.22+sv*0.038,0.04) round=0.002 mat=dark_trim
+  side_badge_plate: box (0.016,0.26,0.34) at=(0.454,1.58,0.02) round=0.004 mat=fascia
+  side_badge_hdr: box (0.012,0.042,0.29) at=(0.458,1.674,0.02) round=0.002 mat=brushed_hi
+  side_badge_card: box (0.010,0.15,0.29) at=(0.458,1.564,0.02) round=0.002 mat=chassis
+  side_badge_line1: box (0.008,0.016,0.22) at=(0.462,1.606,0.02) mat=brushed_hi
+  side_badge_line2: box (0.008,0.014,0.18) at=(0.462,1.564,0.00) mat=fascia
+  side_badge_line3: box (0.008,0.014,0.20) at=(0.462,1.524,0.01) mat=fascia
+
+// Upper banking head with brushed stainless fascia & trimmed anti-glare canopy brow (keeps card/keypad/shutter visible in M02!)
+upper: box (0.90,0.96,0.68) at=(0,1.44,0.03) round=0.018 mat=chassis
+fascia_plate: box (0.84,0.86,0.036) at=(0,1.44,-0.312) round=0.010 mat=fascia
+fascia_bay: box (0.76,0.76,0.018) at=(0,1.44,-0.332) round=0.006 mat=chassis
+// Sleek compact cheek fins (depth 0.11 instead of 0.26 so oblique M02 angle clearly sees card slot, keypad & shutter!)
+wing_l: box (0.040,0.68,0.11) at=(-0.415,1.52,-0.365) round=0.008 mat=chassis
+wing_r: box (0.040,0.68,0.11) at=(0.415,1.52,-0.365) round=0.008 mat=chassis
+hood_top: box (0.86,0.052,0.18) at=(0,1.86,-0.39) round=0.008 mat=chassis
+hood_trim: box (0.84,0.018,0.022) at=(0,1.838,-0.478) round=0.004 mat=brushed_hi
+
+// Curved stainless convex security mirror above the screen + offset top pinhole ATM security camera
+sec_mirror_frame: box (0.26,0.064,0.022) at=(-0.12,1.766,-0.342) round=0.008 mat=dark_trim
+sec_mirror_back: box (0.22,0.046,0.016) at=(-0.12,1.766,-0.349) round=0.005 mat=fascia
+sec_mirror_dome: ball (0.104,0.021,0.018) at=(-0.12,1.766,-0.352) mat=mirror_steel
+cam_bezel: box (0.095,0.046,0.020) at=(0.11,1.766,-0.343) round=0.005 mat=dark_trim
+cam_ring: tube 0.016 0.010 0.012 at=(0.11,1.766,-0.354) rot=(90,0,0) sides=14 mat=brushed_hi
+cam_lens: cylinder 0.010 0.010 at=(0.11,1.766,-0.353) rot=(90,0,0) sides=12 mat=darkglass
+
+// Top bank marquee header (restrained dark-navy backlit panel so crisp ATM text reads cleanly without bloom)
+top_sign: box (0.92,0.24,0.72) at=(0,2.04,0.02) round=0.015 mat=accent_b
+sign_frame: box (0.76,0.16,0.020) at=(0,2.04,-0.342) round=0.006 mat=brushed_hi
+sign_glow: box (0.70,0.12,0.014) at=(0,2.04,-0.353) mat=sign_blue
+sign_word: text "ATM" 0.095 0.016 weight=0.22 at=(0,2.04,-0.365) scale=0.44 mat=brushed_hi
+
+// === BRUSHED STAINLESS BEZEL FRAMING DARK-NAVY BANKING UI SCREEN + 4 SIDE FUNCTION BUTTONS PER SIDE ===
+scr_bezel: box (0.49,0.38,0.036) at=(-0.10,1.535,-0.342) round=0.008 mat=brushed_hi
+scr_gasket: box (0.445,0.335,0.024) at=(-0.10,1.535,-0.352) round=0.004 mat=dark_trim
+scr_bg: box (0.410,0.300,0.014) at=(-0.10,1.535,-0.358) mat=scr_teal
+ui_header: box (0.375,0.026,0.006) at=(-0.10,1.652,-0.366) mat=ui_bar
+ui_title: text "SELECT" 0.032 0.004 weight=0.18 at=(-0.10,1.652,-0.370) scale=0.44 mat=ui_hi
+ui_prompt: box (0.24,0.012,0.005) at=(-0.10,1.608,-0.366) mat=ui_hi
+repeat m 4
+  ui_opt_l: box (0.122,0.022,0.005) at=(-0.220,1.572-m*0.044,-0.366) mat=ui_bar
+  ui_opt_r: box (0.122,0.022,0.005) at=(0.020,1.572-m*0.044,-0.366) mat=ui_bar
+ui_footer: box (0.35,0.012,0.005) at=(-0.10,1.404,-0.366) mat=ui_bar
+
+// 4 raised machined stainless side function buttons flanking each side of the screen bezel
+repeat k 4
+  btn_sock_l: box (0.034,0.032,0.012) at=(-0.364,1.592-k*0.044,-0.344) round=0.002 mat=dark_trim
+  btn_l: box (0.024,0.022,0.018) at=(-0.364,1.592-k*0.044,-0.354) round=0.003 mat=brushed_hi
+  btn_sock_r: box (0.034,0.032,0.012) at=(0.164,1.592-k*0.044,-0.344) round=0.002 mat=dark_trim
+  btn_r: box (0.024,0.022,0.018) at=(0.164,1.592-k*0.044,-0.354) round=0.003 mat=brushed_hi
+
+// === RECESSED GLOWING GREEN CARD-READER BEZEL + RECEIPT DISPENSER SLOT + NFC PAD ===
+card_box: box (0.165,0.145,0.042) at=(0.285,1.59,-0.348) round=0.007 mat=dark_trim
+card_plate: box (0.142,0.122,0.016) at=(0.285,1.59,-0.368) round=0.004 mat=fascia
+card_lip: box (0.118,0.048,0.032) at=(0.285,1.582,-0.386) round=0.005 mat=chassis
+card_slot: box (0.104,0.018,0.016) at=(0.285,1.592,-0.402) round=0.002 mat=card_green
+card_slit: box (0.092,0.008,0.012) at=(0.285,1.576,-0.404) mat=dark_trim
+
+rcpt_box: box (0.165,0.095,0.030) at=(0.285,1.41,-0.344) round=0.006 mat=dark_trim
+rcpt_plate: box (0.142,0.074,0.014) at=(0.285,1.41,-0.358) round=0.003 mat=brushed_hi
+rcpt_lip: box (0.112,0.024,0.016) at=(0.285,1.41,-0.368) round=0.003 mat=fascia
+rcpt_slot: box (0.092,0.008,0.010) at=(0.285,1.41,-0.376) mat=dark_trim
+rcpt_stub: box (0.074,0.004,0.022) at=(0.285,1.409,-0.384) rot=(14,0,0) mat=paper_stub
+
+nfc_pad: box (0.135,0.072,0.018) at=(0.285,1.29,-0.342) round=0.005 mat=dark_trim
+nfc_led: box (0.040,0.008,0.006) at=(0.285,1.314,-0.352) mat=ui_hi
+
+// === ANGLED STAINLESS-STEEL 4x4 PIN KEYPAD TUCKED UNDER A BEVELED PRIVACY HOOD SHIELD ===
+shelf: box (0.86,0.09,0.29) at=(0,1.07,-0.435) round=0.012 mat=chassis
+shelf_top: box (0.78,0.018,0.23) at=(0,1.122,-0.430) round=0.004 mat=fascia
+pad_bezel: box (0.31,0.026,0.215) at=(-0.145,1.136,-0.440) rot=(-14,0,0) round=0.005 mat=dark_trim
+pad_base: box (0.28,0.020,0.195) at=(-0.145,1.146,-0.440) rot=(-14,0,0) round=0.004 mat=brushed_hi
+// Beveled stainless/dark-steel privacy hood shield over PIN deck (cleanly frames keys without hiding them in M02)
+pin_guard_l: box (0.018,0.078,0.215) at=(-0.305,1.168,-0.440) round=0.005 mat=dark_trim
+pin_guard_r: box (0.018,0.072,0.185) at=(0.015,1.164,-0.425) round=0.005 mat=dark_trim
+pin_hood_top: box (0.335,0.016,0.115) at=(-0.145,1.206,-0.388) rot=(-12,0,0) round=0.005 mat=fascia
+pin_hood_lip: box (0.335,0.010,0.018) at=(-0.145,1.196,-0.444) round=0.003 mat=brushed_hi
+// 4x4 stainless PIN keypad: 4x3 numeric brushed-steel keys + 4th column tactile color-coded action keys
+repeat j 4
+  repeat i 3
+    pkey: box (0.034,0.018,0.026) at=(-0.238+i*0.048,1.168-j*0.0086,-0.384-j*0.035) rot=(-14,0,0) round=0.003 mat=brushed_hi
+act_cancel_key: box (0.038,0.018,0.026) at=(-0.088,1.168,-0.384) rot=(-14,0,0) round=0.003 mat=key_red
+act_clear_key: box (0.038,0.018,0.026) at=(-0.088,1.1594,-0.419) rot=(-14,0,0) round=0.003 mat=key_amber
+act_enter_key: box (0.038,0.018,0.026) at=(-0.088,1.1508,-0.454) rot=(-14,0,0) round=0.003 mat=key_green
+act_aux_key: box (0.038,0.018,0.026) at=(-0.088,1.1422,-0.489) rot=(-14,0,0) round=0.003 mat=brushed_hi
+
+// === RIBBED STAINLESS CASH-DISPENSER SHUTTER ON RIGHT SIDE OF CONSOLE ===
+cash_bezel: box (0.33,0.145,0.048) at=(0.205,1.170,-0.388) round=0.008 mat=brushed_hi
+cash_recess: box (0.28,0.095,0.032) at=(0.205,1.168,-0.408) round=0.005 mat=dark_trim
+cash_led: box (0.056,0.010,0.008) at=(0.205,1.224,-0.414) mat=card_green
+cash_shutter: box (0.25,0.052,0.016) at=(0.205,1.174,-0.422) round=0.003 mat=brushed_hi
+repeat cr 4
+  cash_rib: box (0.236,0.005,0.008) at=(0.205,1.190-cr*0.011,-0.431) mat=fascia
+cash_slot: box (0.25,0.014,0.012) at=(0.205,1.140,-0.424) mat=dark_trim

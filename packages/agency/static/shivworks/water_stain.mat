@@ -1,0 +1,18 @@
+about A damp patch on a ceiling or a wall, with old rings
+size = 1.2
+depth = 0.0005
+stain = 1
+wide = fbm(3, octaves=6)
+uu = u - 0.5
+vv = v - 0.5
+r = pow(uu*uu + vv*vv, 0.5)*2
+deep = 0.8 - r + (wide-0.5)*0.75
+ring1 = 1 - smooth(abs(deep - 0.08), 0.0, 0.035)
+ring2 = (1 - smooth(abs(deep - 0.3), 0.0, 0.05))*0.6
+ring3 = (1 - smooth(abs(deep - 0.48), 0.0, 0.06))*0.4
+body = smooth(deep, 0.05, 0.1)
+grain = fbm(12)
+color = mix(#cdb58c, #8a6236, clamp(ring1*0.8 + ring2 + ring3))*(0.9+grain*0.15)
+rough = 0.8
+height = 0.5
+opacity = clamp(body*(0.4 + grain*0.2) + ring1*0.55 + (ring2+ring3)*0.4)

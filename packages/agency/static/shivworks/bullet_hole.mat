@@ -1,0 +1,18 @@
+about A bullet's mark in stone or plaster
+size = 0.14
+depth = 0.02
+uu = u - 0.5
+vv = v - 0.5
+r = pow(uu*uu + vv*vv, 0.5)*2
+wide = fbm(6, octaves=5)
+crack = 1 - smooth(warp(worley(5, jitter=1).edge, fbm(10), amount=0.03), 0.0, 0.05)
+rr = r + (wide-0.5)*0.5
+hole = 1 - smooth(rr, 0.16, 0.22)
+chip = 1 - smooth(rr, 0.42, 0.5)
+dust = 1 - smooth(rr, 0.45, 0.85)
+grain = fbm(26)
+line = crack*(1 - smooth(r, 0.5, 0.9))*(1-hole)
+height = 0.85 - chip*0.4 - hole*0.45 - line*0.3 + grain*0.1*chip
+color = mix(mix(#a59b8c*(0.7+grain*0.5), #cbc2b2*(0.7+grain*0.45), chip), #070605, clamp(hole + line*0.9))
+rough = 0.95
+opacity = clamp(max(max(chip, line), dust*0.35))

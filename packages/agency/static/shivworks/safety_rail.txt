@@ -1,0 +1,19 @@
+model safety_rail ground=yes
+material rail_y = paint color=#d4a224 rough=0.45 wear=0.3
+material base_dk = iron color=#22272f rough=0.58
+material band_blk = paint color=#1a1d22 rough=0.5
+style mat=rail_y
+
+// Industrial yellow powder-coated double-rail safety guard (2.5m wide x 1.04m tall)
+repeat p 3
+  let px = -1.18+p*1.18
+  plate: box (0.22,0.03,0.22) at=(px,0.015,0) round=0.005 mat=base_dk
+  post: cylinder 0.042 1.02 at=(px,0.52,0) sides=16
+  cap: sphere 0.043 at=(px,1.03,0)
+  band: cylinder 0.045 0.09 at=(px,0.78,0) sides=16 mat=band_blk
+
+// Upper and mid tubular horizontal safety rails
+rail_hi: cylinder 0.036 2.44 at=(0,0.96,0) rot=(0,0,90) sides=16
+rail_lo: cylinder 0.036 2.44 at=(0,0.52,0) rot=(0,0,90) sides=16
+// Kickplate guard beam near floor
+kick: box (2.36,0.11,0.035) at=(0,0.14,0) round=0.006 mat=base_dk

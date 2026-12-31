@@ -1,0 +1,13 @@
+about Yellow and black warning stripes, scuffed to metal
+size = 1
+depth = 0.001
+s = smooth(fract((u + v)*5), 0.48, 0.5)*(1-smooth(fract((u + v)*5), 0.98, 1))
+grain = fbm(8, octaves=7)
+chip = blend(grain, 0.5, 0.28, soft=0.04)
+fine = fbm(50, octaves=3)
+scuff = scratches(7, width=0.004, amount=0.8).mask
+paint = mix(#d9a514, #1a1a1b, s)*(0.86+fine*0.2)*(1-scuff*0.2)
+color = mix(paint, #7c7f82*(0.7+fine*0.4), chip)
+metal = chip
+rough = mix(0.45, 0.38, chip) + scuff*0.1
+height = 0.6 - chip*0.3

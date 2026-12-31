@@ -1,0 +1,29 @@
+model security_cam ground=no
+material mount_dk = gunmetal color=#232830 rough=0.45
+material shell = paint color=#c6ccd4 rough=0.42 wear=0.25
+material hood_dk = gunmetal color=#1a1e24 rough=0.40
+material rec_led = glow color=#ff2222 glow=2.8
+style mat=mount_dk
+
+// Wall mounting plate (z=0 backplate, camera points along +Z tilted slightly downward)
+plate: box (0.14,0.16,0.022) at=(0,0,0.011) round=0.005
+repeat b 4
+  let bx = if(b%2==0,-0.048,0.048)
+  let by = if(b<2,0.056,-0.056)
+  bolt: cylinder 0.008 0.012 at=(bx,by,0.025) rot=(90,0,0) sides=8 mat=steel
+
+// Articulated wall bracket arm & swivel knuckle
+arm: pipe [(0,0,0.02),(0,0,0.16),(0,-0.04,0.22)] r=0.016 smooth=4
+knuckle: ball 0.026 at=(0,-0.04,0.22)
+stem: cylinder 0.015 0.075 at=(0,-0.082,0.23) sides=12
+
+// Weatherproof CCTV housing tilted -18 deg pitch downward toward subject
+body: box (0.13,0.11,0.28) at=(0,-0.14,0.28) rot=(18,0,0) round=0.014 mat=shell
+sunshield: box (0.15,0.018,0.34) at=(0,-0.085,0.31) rot=(18,0,0) round=0.006 mat=shell
+bezel: box (0.115,0.095,0.02) at=(0,-0.182,0.412) rot=(18,0,0) round=0.006 mat=hood_dk
+lens_ring: cylinder 0.032 0.028 at=(0,-0.186,0.425) rot=(108,0,0) sides=20 mat=hood_dk
+lens_glass: cylinder 0.024 0.012 at=(0,-0.189,0.434) rot=(108,0,0) sides=20 mat=darkglass
+
+// Tiny glowing red recording status LED beside the optics
+led: ball 0.008 at=(0.038,-0.165,0.426) mat=rec_led
+cable: pipe [(0,-0.10,0.18),(0.03,-0.03,0.12),(0.02,0.01,0.02)] r=0.006 smooth=4 mat=rubber color=#141619

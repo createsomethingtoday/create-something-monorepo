@@ -1,0 +1,28 @@
+about Standing night rain puddle with organic asphalt-depression shoreline, wide feathered capillary wet-asphalt absorption collar, and flat baked height (live concentric raindrop ripples driven in world space)
+size = 2.4
+depth = 0.0010
+stain = 1
+level = 1
+field full = 0.5 0..1 how much water stands
+warp_n = fbm(3, octaves=3)
+wide = warp(fbm(2, octaves=3), warp_n, amount=0.26)
+med_edge = warp(fbm(5, octaves=3), fbm(6, octaves=2), amount=0.14)
+fine_edge = fbm(10, octaves=2)
+micro_edge = fbm(20, octaves=2)
+crack_net = worley(6, jitter=0.92)
+crack_wick = 1 - smooth(warp(crack_net.edge, fbm(14, octaves=2), amount=0.04), 0.0, 0.065)
+uu = u - 0.5
+vv = v - 0.5
+dist = pow(uu*uu + vv*vv, 0.5)
+r = dist * 2
+env_dist = dist - (wide - 0.5) * 0.055 - (med_edge - 0.5) * 0.022
+edge_mask = (1 - smooth(env_dist, 0.18, 0.440)) * (1 - smooth(dist, 0.35, 0.455))
+edge_noise = (wide - 0.5) * 0.54 + (med_edge - 0.5) * 0.18 + (fine_edge - 0.5) * 0.075 + (micro_edge - 0.5) * 0.035 + crack_wick * 0.070
+raw_depth = clamp(0.97 - r * 0.96 + edge_noise + (full - 0.5) * 0.20)
+shape = raw_depth * edge_mask
+puddle_alpha = pow(smooth(shape, 0.006, 0.78), 0.74)
+water_core = smooth(shape, 0.40, 0.78)
+color = mix(#262d38, #1c222d, water_core)
+rough = mix(0.56, 0.032, water_core)
+height = 0.5
+opacity = puddle_alpha

@@ -1,0 +1,30 @@
+model street_lamp ground=yes
+param h=3.6
+material plinth_conc = concrete color=#525862 wear=0.38
+material galv_steel = steel color=#5a636e wear=0.35
+material head_cast = aluminium color=#4b535d wear=0.30
+material lens_glow = glow color=#ffd494 glow=3.2
+style mat=galv_steel
+// Octagonal bolted concrete plinth & galvanized anchor flange
+plinth: cylinder 0.21 0.44 at=(0,0.22,0) sides=8 bevel=0.015 mat=plinth_conc
+plinth_cap: cylinder 0.192 0.04 at=(0,0.45,0) sides=8 bevel=0.008 mat=plinth_conc
+flange: box (0.28,0.032,0.28) at=(0,0.482,0) round=0.012
+ring i 4 r=0.112
+  bolt: cylinder 0.014 0.044 at=(0,0.502,0) sides=6 mat=head_cast
+// Tapered tubular galvanized-steel pole with maintenance handhole cover
+pole: lathe [(0,0.48),(0.088,0.48),(0.075,h*0.46),(0.060,h+0.12),(0,h+0.12)] sides=16
+handhole: box (0.085,0.20,0.024) at=(0,0.92,0.078) round=0.005 mat=head_cast
+pole_cap: lathe [(0,h+0.10),(0.065,h+0.10),(0.065,h+0.135),(0.050,h+0.155),(0,h+0.155)] sides=16 mat=head_cast
+arm_clamp: box (0.146,0.22,0.16) at=(0,h-0.06,0.04) round=0.012 mat=head_cast
+// Upswept tubular cobra-head mast arm projecting forward along +Z with structural brace
+arm: pipe [(0,h-0.06,0.04),(0,h+0.16,0.34),(0,h+0.40,0.72),(0,h+0.54,1.08),(0,h+0.56,1.28)] r=0.028 smooth=10 sides=12
+brace: cylinder 0.014 from=(0,h-0.30,0.04) to=(0,h+0.18,0.44) sides=10
+// Die-cast aluminum cobra-head luminaire housing with cooling fins & recessed sodium diffuser lens
+head_neck: box (0.12,0.10,0.24) at=(0,h+0.55,1.24) round=0.018 mat=head_cast
+head_shell: box (0.28,0.11,0.52) at=(0,h+0.56,1.52) round=0.032 mat=head_cast
+head_crown: box (0.22,0.056,0.40) at=(0,h+0.62,1.50) round=0.022 mat=head_cast
+repeat f 5
+  fin: box (0.016,0.036,0.34) at=(-0.08+f*0.04,h+0.646,1.49) mat=head_cast
+photocell: cylinder 0.024 0.044 at=(0,h+0.66,1.32) sides=12
+lens_bezel: box (0.24,0.03,0.38) at=(0,h+0.506,1.54) round=0.008
+lens: box (0.19,0.026,0.32) at=(0,h+0.494,1.54) round=0.006 mat=lens_glow

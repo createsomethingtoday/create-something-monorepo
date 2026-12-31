@@ -1,0 +1,77 @@
+model dumpster ground=yes
+material hull = paint old color=#1c3228 rough=0.72 wear=0.62 uneven=0.38
+material trim = iron old color=#1d2327 rough=0.68 wear=0.64 uneven=0.32
+material rust_edge = iron old color=#2d1c13 rough=0.88 wear=0.82 uneven=0.44
+material rust_lip = iron old color=#3a2417 rough=0.86 wear=0.76 uneven=0.40
+material grime_skirt = iron old color=#15171a rough=0.90 wear=0.80 uneven=0.42
+material paint_chip = steel old color=#4c545e rough=0.56 wear=0.66 uneven=0.34
+material lid_blk = plastic old color=#16181c rough=0.64 wear=0.52
+material lid_scuff = plastic old color=#212429 rough=0.82 wear=0.70 uneven=0.36
+material wheel_rub = rubber color=#121316
+style mat=hull
+// Four heavy-duty dark caster wheels & welded steel caster forks
+mirror x
+  wheel_f: cylinder 0.072 0.054 at=(0.66,0.072,0.38) rot=(0,0,90) sides=16 mat=wheel_rub
+  fork_f: box (0.084,0.09,0.105) at=(0.66,0.132,0.38) mat=trim
+  wheel_b: cylinder 0.072 0.054 at=(0.66,0.072,-0.38) rot=(0,0,90) sides=16 mat=wheel_rub
+  fork_b: box (0.084,0.09,0.105) at=(0.66,0.132,-0.38) mat=trim
+// Welded steel bottom skid frame & lower drainage bumper lip
+skid_base: box (1.66,0.06,1.02) at=(0,0.185,0) round=0.008 mat=trim
+skid_lip_f: box (1.69,0.032,0.028) at=(0,0.215,0.525) bevel=0.005 mat=rust_edge
+skid_lip_b: box (1.69,0.032,0.028) at=(0,0.215,-0.525) bevel=0.005 mat=rust_edge
+// Heavy weathered forest-green steel hull (~1.85m wide incl. forklift pockets, 1.25m tall, 1.15m deep)
+body_main: box (1.68,0.82,1.06) at=(0,0.62,0) round=0.014
+body_rear_rise: box (1.68,0.17,0.56) at=(0,1.075,-0.25) round=0.012
+// Heavy dark grime & slim oxidized steel drainage skirt hugging lower hull base (zero blocky wall squares!)
+skirt_grime: box (1.686,0.135,1.066) at=(0,0.280,0) round=0.006 mat=grime_skirt
+skirt_rust_band: box (1.685,0.032,1.065) at=(0,0.362,0) bevel=0.005 mat=rust_edge
+// Vertical structural reinforcing ribs & horizontal stiffening channel front and back + slim beveled edge wear
+repeat i 5
+  rib_f: box (0.058,0.74,0.036) at=(-0.64+i*0.32,0.61,0.535) round=0.006
+  rib_f_edge: box (0.018,0.68,0.010) at=(-0.64+i*0.32,0.61,0.551) bevel=0.003 mat=rust_edge
+  rib_b: box (0.058,0.86,0.036) at=(-0.64+i*0.32,0.67,-0.535) round=0.006
+  rib_b_edge: box (0.018,0.78,0.010) at=(-0.64+i*0.32,0.67,-0.551) bevel=0.003 mat=rust_edge
+mid_band_f: box (1.70,0.068,0.034) at=(0,0.57,0.532) round=0.005
+mid_band_f_edge: box (1.68,0.016,0.012) at=(0,0.602,0.546) bevel=0.003 mat=rust_lip
+mid_band_b: box (1.70,0.068,0.034) at=(0,0.57,-0.532) round=0.005
+mid_band_b_edge: box (1.68,0.016,0.012) at=(0,0.602,-0.546) bevel=0.003 mat=rust_edge
+// Slim dark-brown beveled welded corner angle-iron guards & subtle edge chips wrapping all 4 vertical hull corners
+mirror x
+  corner_guard_f: box (0.038,0.76,0.038) at=(0.830,0.60,0.520) bevel=0.006 mat=rust_edge
+  corner_chip_f: box (0.022,0.22,0.022) at=(0.838,0.54,0.528) bevel=0.004 mat=paint_chip
+  corner_guard_b: box (0.038,0.92,0.038) at=(0.830,0.68,-0.520) bevel=0.006 mat=rust_edge
+  corner_chip_b: box (0.022,0.20,0.022) at=(0.838,0.60,-0.528) bevel=0.004 mat=paint_chip
+  side_rib_v: box (0.024,0.66,0.048) at=(0.844,0.66,-0.28) bevel=0.005 mat=hull
+  side_rib_v_edge: box (0.010,0.62,0.018) at=(0.854,0.66,-0.28) bevel=0.003 mat=rust_edge
+  side_drain_lip: box (0.028,0.032,1.02) at=(0.838,0.215,0) bevel=0.005 mat=rust_edge
+// Slim scraped bumper wear along the horizontal stiffening channel
+scrape_f1: box (0.28,0.026,0.038) at=(-0.22,0.574,0.532) bevel=0.004 mat=paint_chip
+scrape_f2: box (0.22,0.022,0.038) at=(0.34,0.568,0.532) bevel=0.004 mat=rust_lip
+// Upper heavy steel lip collar wrapping the rim + slim beveled bag-drag wear edges along lip crest
+collar_f: box (1.75,0.068,0.068) at=(0,1.015,0.525) round=0.008
+collar_f_edge: box (1.73,0.016,0.018) at=(0,1.046,0.554) bevel=0.004 mat=rust_lip
+collar_f_chip: box (0.36,0.016,0.018) at=(0.24,1.047,0.555) bevel=0.003 mat=paint_chip
+collar_b: box (1.75,0.068,0.068) at=(0,1.155,-0.525) round=0.008
+collar_b_edge: box (1.73,0.016,0.018) at=(0,1.186,-0.554) bevel=0.004 mat=rust_edge
+mirror x
+  collar_s: box (0.068,0.078,1.10) at=(0.84,1.085,0) rot=(7,0,0) round=0.008
+  collar_s_edge: box (0.020,0.018,1.06) at=(0.868,1.116,0) rot=(7,0,0) bevel=0.004 mat=rust_edge
+  // Side steel forklift pockets with dark interior sleeve, slim tine-entry edge wear & grab handle
+  pocket_top: box (0.14,0.032,0.44) at=(0.87,0.65,0) round=0.004
+  pocket_bot: box (0.14,0.032,0.44) at=(0.87,0.45,0) round=0.004
+  pocket_core: box (0.11,0.175,0.38) at=(0.855,0.55,0) mat=trim
+  pocket_f: box (0.14,0.23,0.032) at=(0.87,0.55,0.205) round=0.004
+  pocket_b: box (0.14,0.23,0.032) at=(0.87,0.55,-0.205) round=0.004
+  pocket_lip_t: box (0.022,0.018,0.42) at=(0.935,0.650,0) bevel=0.003 mat=paint_chip
+  pocket_lip_b: box (0.022,0.018,0.42) at=(0.935,0.450,0) bevel=0.003 mat=rust_lip
+  pocket_lip_f: box (0.022,0.21,0.018) at=(0.935,0.55,0.214) bevel=0.003 mat=rust_edge
+  handle: box (0.04,0.04,0.18) at=(0.86,0.90,0.34) round=0.005 mat=trim
+// Rear hinge rod & twin sloped ribbed black-plastic hinged lids with non-overlapping low-profile grime & scuff patches along lid lip
+hinge_rod: cylinder 0.016 1.80 at=(0,1.195,-0.53) rot=(0,0,90) sides=12 mat=trim
+mirror x
+  lid: box (0.85,0.056,1.14) at=(0.445,1.145,0.01) rot=(7,0,0) round=0.012 mat=lid_blk
+  lid_lip: box (0.85,0.066,0.048) at=(0.445,1.06,0.565) round=0.008 mat=lid_blk
+  lid_lip_scuff: box (0.34,0.040,0.051) at=(0.30,1.056,0.5655) round=0.004 mat=lid_scuff
+  lid_lip_grime: box (0.24,0.028,0.051) at=(0.68,1.044,0.5655) round=0.004 mat=grime_skirt
+  repeat r 4
+    lid_rib: box (0.042,0.024,0.94) at=(0.13+r*0.21,1.182,0.0) rot=(7,0,0) round=0.004 mat=lid_blk

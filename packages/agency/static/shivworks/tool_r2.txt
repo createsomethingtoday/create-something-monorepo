@@ -1,0 +1,189 @@
+# Compact tactical 9mm semi-auto defensive pistol (Glock 19 / Sig P365 X-Macro proportions, ~17.5 cm OAL)
+# Origin (0,0,0) sits inside upper grip for right-hand Retention #2 fit; +Y up, -Z muzzle forward, +X right.
+model retention_tool
+
+material polymer = plastic color=#14171c rough=0.74 metal=0.0 wear=0.16
+material stipple = rubber color=#07090c rough=0.96 wear=0.02
+material stipple_ridge = rubber color=#191d24 rough=0.86 wear=0.08
+material nitride = gunmetal color=#1e232a rough=0.28 metal=0.78 wear=0.34
+material chamfer = steel color=#424c5c rough=0.24 metal=0.84 wear=0.34
+material rail_sheen = steel color=#4a5666 rough=0.24 metal=0.86 wear=0.28
+material slide_edge_hl = steel color=#667386 rough=0.21 metal=0.88 wear=0.20
+material serr_groove = iron color=#030406 rough=0.98 wear=0.01
+material barrel = steel color=#8c96a6 rough=0.26 metal=0.88 wear=0.24
+material barrel_hood = steel color=#6c7480 rough=0.28 metal=0.84 wear=0.26
+material rollmark_dark = iron color=#0a0c10 rough=0.92 wear=0.05
+material chamber_dark = iron color=#060709 rough=0.96 wear=0.0
+material bore = iron color=#07080a rough=0.96 wear=0.0
+material controls = gunmetal color=#14181e rough=0.36 metal=0.74 wear=0.34
+material extractor_hl = steel color=#5a6676 rough=0.28 metal=0.84 wear=0.26
+material tritium_r = glow color=#2ce66c glow=0.95
+material tritium_f = glow color=#38f276 glow=0.95
+
+style mat=polymer soft=0.4
+
+# --- True 1:1 compact Glock 19 matte polymer grip (18 deg combat rake sweeping back to +Z), crisp stipple panels, sculpted undercut tang, curved beavertail & snug flared magwell ---
+grip_core: box (0.0272,0.085,0.044) at=(0,-0.0119,0.0177) rot=(-18,0,0) round=0.0055 mat=polymer
+# Concave high-grip trigger-guard rear relief & middle-finger undercut carved cleanly into upper frontstrap
+cut grip_core: box (0.032,0.022,0.018) at=(0,0.0155,-0.0185)
+cut grip_core: cylinder 0.0082 0.032 at=(0,-0.0052,-0.0128) rot=(0,0,90) sides=16
+backstrap: box (0.0218,0.069,0.0086) at=(0,-0.0093,0.0386) rot=(-18,0,0) round=0.0036 mat=stipple
+frontstrap: box (0.0210,0.050,0.0082) at=(0,-0.0265,0.0002) rot=(-18,0,0) round=0.0032 mat=stipple
+repeat fg 4
+  front_rib: box (0.0176,0.0026,0.0026) at=(0,-0.011-fg*0.0108,-0.0088+fg*0.0035) rot=(-18,0,0) round=0.0006 mat=polymer
+mirror x
+  grip_border: box (0.0018,0.059,0.0355) at=(0.0129,-0.0173,0.0191) rot=(-18,0,0) round=0.0007 mat=polymer
+  grip_panel: box (0.0018,0.053,0.0305) at=(0.0136,-0.0178,0.0193) rot=(-18,0,0) round=0.0006 mat=stipple
+  repeat st 6
+    stipple_rib: box (0.0012,0.0019,0.0272) at=(0.0145,0.002-st*0.0078,0.0124+st*0.0025) rot=(-18,0,0) bevel=0.0003 mat=stipple_ridge
+  repeat sv 4
+    stipple_vrib: box (0.0010,0.046,0.0018) at=(0.0143,-0.0178,0.0096+sv*0.0064) rot=(-18,0,0) bevel=0.0002 mat=stipple_ridge
+  thumb_ledge: box (0.0022,0.009,0.018) at=(0.0134,0.016,0.004) rot=(-8,0,0) round=0.0007 mat=polymer
+beavertail: box (0.0194,0.0088,0.019) at=(0,0.0368,0.0292) rot=(16,0,0) round=0.0038 mat=polymer
+beavertail_tip: box (0.0148,0.0062,0.011) at=(0,0.0378,0.0372) rot=(20,0,0) round=0.0028 mat=polymer
+tang_arch: box (0.0180,0.0102,0.011) at=(0,0.0268,0.0258) rot=(-26,0,0) round=0.0038 mat=polymer
+magwell_flare: box (0.030,0.0095,0.047) at=(0,-0.052,0.0306) rot=(-18,0,0) round=0.0026 mat=polymer
+mag_baseplate: box (0.029,0.0085,0.049) at=(0,-0.0585,0.0327) rot=(-18,0,0) bevel=0.0018 mat=controls
+mag_release: box (0.0036,0.009,0.0085) at=(-0.0142,0.005,-0.0036) rot=(-18,0,0) bevel=0.0008 mat=controls
+
+# --- Matte polymer frame chassis, Picatinny accessory rail, true hollow open U-shaped trigger guard, undercut tang & sculpted curved trigger ---
+frame_body: box (0.0264,0.022,0.160) at=(0,0.035,-0.048) bevel=0.002 mat=polymer
+# Carve clean open upper trigger-guard arch into underside of frame_body so full hollow trigger aperture reads cleanly
+cut frame_body: box (0.030,0.0095,0.0455) at=(0,0.0242,-0.0385)
+frame_slide_gap: box (0.0252,0.0016,0.166) at=(0,0.0454,-0.048) mat=chamber_dark
+dust_cover: box (0.0238,0.0115,0.062) at=(0,0.0252,-0.097) bevel=0.0015 mat=polymer
+rail_spine: box (0.0176,0.0055,0.056) at=(0,0.0185,-0.097) bevel=0.0008 mat=polymer
+repeat slot 4
+  rail_lug: box (0.0214,0.0042,0.0068) at=(0,0.0168,-0.077-slot*0.013) bevel=0.0007 mat=polymer
+
+# Genuine hollow open U-shaped trigger guard (thin front vertical bow + thin bottom horizontal bow + undercut rear tang bridge)
+tg_front: box (0.0124,0.0305,0.0038) at=(0,0.0132,-0.0620) rot=(-5,0,0) round=0.0012 mat=polymer
+tg_front_lip: box (0.0126,0.0052,0.0026) at=(0,-0.0002,-0.0630) rot=(18,0,0) round=0.0009 mat=polymer
+tg_bottom: box (0.0122,0.0038,0.0485) at=(0,-0.0022,-0.0380) round=0.0012 mat=polymer
+tg_undercut_bridge: box (0.0132,0.0046,0.0155) at=(0,0.0028,-0.0102) rot=(-26,0,0) round=0.0014 mat=polymer
+tg_tang_fillet: box (0.0148,0.0052,0.0085) at=(0,0.0072,-0.0050) rot=(-18,0,0) round=0.0016 mat=polymer
+
+# Sculpted curved black trigger blade & center safety dingus visibly suspended inside the open trigger-guard void
+trigger_pivot_slot: box (0.0068,0.0026,0.0140) at=(0,0.0285,-0.0345) mat=chamber_dark
+trigger_upper: box (0.0048,0.0158,0.0038) at=(0,0.0215,-0.0348) rot=(22,0,0) round=0.0009 mat=controls
+trigger_shoe: box (0.0054,0.0150,0.0038) at=(0,0.0100,-0.0332) rot=(-18,0,0) round=0.0010 mat=controls
+trigger_safety: box (0.0020,0.0106,0.0030) at=(0,0.0104,-0.0356) rot=(-18,0,0) round=0.0004 mat=chamfer
+
+takedown_pin: cylinder 0.0022 0.0276 at=(0,0.035,-0.052) rot=(0,0,90) sides=12 mat=controls
+trigger_pin: cylinder 0.0020 0.0274 at=(0,0.032,-0.024) rot=(0,0,90) sides=12 mat=controls
+slide_stop: box (0.0032,0.0055,0.022) at=(-0.0142,0.043,-0.015) round=0.001 mat=controls
+takedown_lever: box (0.0034,0.006,0.011) at=(-0.0144,0.034,-0.052) round=0.001 mat=controls
+
+# --- Machined dark-nitride steel slide with deep chamfered top shoulders & recessed ejection port cutout ---
+slide_main: box (0.0258,0.0196,0.171) at=(0,0.0554,-0.0465) bevel=0.0011 mat=nitride
+slide_crown: box (0.0184,0.0086,0.168) at=(0,0.0672,-0.0465) bevel=0.0012 mat=nitride
+# Deep stepped ejection port cutout (reveals recessed chamber cavity & brushed stainless barrel hood)
+cut slide_main: box (0.0210,0.0176,0.0385) at=(0.0062,0.0638,-0.0315)
+cut slide_crown: box (0.0225,0.0158,0.0385) at=(0.0052,0.0692,-0.0315)
+# Recessed muzzle bore & rear striker backplate pocket
+cut slide_main: cylinder 0.0049 0.016 at=(0,0.0585,-0.128) rot=(90,0,0) sides=18
+cut slide_main: box (0.0176,0.0150,0.0038) at=(0,0.0548,0.0382)
+# Recessed external extractor channel on right slide wall
+cut slide_main: box (0.0032,0.0056,0.0290) at=(0.0122,0.0582,-0.0012)
+
+# Crisp angled 45 deg machined slide shoulder flats & top crown bevel ribbons (catching overhead specular highlights at 200% macro)
+slide_chamfer_l: box (0.0060,0.0060,0.166) at=(-0.0102,0.0666,-0.0465) rot=(0,0,45) bevel=0.0004 mat=chamfer
+slide_chamfer_rf: box (0.0060,0.0060,0.078) at=(0.0102,0.0666,-0.0900) rot=(0,0,45) bevel=0.0004 mat=chamfer
+slide_chamfer_rr: box (0.0060,0.0060,0.048) at=(0.0102,0.0666,0.0120) rot=(0,0,45) bevel=0.0004 mat=chamfer
+# Crisp upper shoulder highlight fillets, recessed top deck bevels & top flat deck fore/aft of ejection port
+slide_sheen_l: box (0.0028,0.0017,0.165) at=(-0.0092,0.0707,-0.0465) rot=(0,0,28) bevel=0.0003 mat=slide_edge_hl
+slide_sheen_rf: box (0.0028,0.0017,0.077) at=(0.0092,0.0707,-0.0905) rot=(0,0,-28) bevel=0.0003 mat=slide_edge_hl
+slide_sheen_rr: box (0.0028,0.0017,0.048) at=(0.0092,0.0707,0.0125) rot=(0,0,-28) bevel=0.0003 mat=slide_edge_hl
+slide_rear_bevel_t: box (0.0168,0.0016,0.0022) at=(0,0.0710,0.0372) rot=(-40,0,0) bevel=0.0003 mat=slide_edge_hl
+slide_top_deck_f: box (0.0156,0.0014,0.076) at=(0,0.0715,-0.0895) bevel=0.0004 mat=nitride
+slide_top_deck_r: box (0.0156,0.0014,0.048) at=(0,0.0715,0.0115) bevel=0.0004 mat=nitride
+# Subtle micro-machined slide side recess & hero slide rollmarks (left & right mid-slide flats between serrations)
+slide_recess_l_top: box (0.0008,0.0007,0.074) at=(-0.0129,0.0610,-0.056) mat=rollmark_dark
+slide_recess_l_bot: box (0.0008,0.0007,0.074) at=(-0.0129,0.0504,-0.056) mat=rollmark_dark
+slide_recess_l_hl: box (0.0006,0.0006,0.072) at=(-0.0130,0.0616,-0.056) mat=chamfer
+repeat rm 5
+  rollmark_l_bar: box (0.0007,0.0026,0.0014) at=(-0.0130,0.0558,-0.076+rm*0.0046) mat=rollmark_dark
+rollmark_l_model: box (0.0007,0.0015,0.0165) at=(-0.0130,0.0558,-0.042) mat=rollmark_dark
+rollmark_l_cal: box (0.0007,0.0011,0.0110) at=(-0.0130,0.0528,-0.044) mat=chamfer
+slide_recess_r_bot: box (0.0008,0.0007,0.064) at=(0.0129,0.0504,-0.060) mat=rollmark_dark
+rollmark_r_ser: box (0.0007,0.0014,0.0145) at=(0.0130,0.0524,-0.064) mat=rollmark_dark
+# Subtle optic cover plate seam lines on rear slide top deck
+optic_seam_f: box (0.0160,0.0009,0.0010) at=(0,0.0721,-0.0065) mat=chamber_dark
+optic_seam_r: box (0.0160,0.0009,0.0010) at=(0,0.0721,0.0195) mat=chamber_dark
+# Crisp machined muzzle nose bevels + subtle brushed holster-edge chamfer wear on front slide corners
+slide_nose_bevel: box (0.0180,0.0038,0.0038) at=(0,0.0696,-0.1304) rot=(45,0,0) bevel=0.0004 mat=slide_edge_hl
+mirror x
+  slide_nose_side: box (0.0034,0.0168,0.0036) at=(0.0119,0.0560,-0.1305) rot=(0,45,0) bevel=0.0004 mat=slide_edge_hl
+  slide_rear_side: box (0.0022,0.0162,0.0024) at=(0.0124,0.0558,0.0378) rot=(0,-45,0) bevel=0.0003 mat=slide_edge_hl
+  slide_holster_wear: box (0.0016,0.0016,0.054) at=(0.0124,0.0468,-0.102) rot=(0,0,45) bevel=0.0003 mat=chamfer
+  slide_top_wear_f: box (0.0015,0.0013,0.034) at=(0.0095,0.0699,-0.114) rot=(0,0,-32) bevel=0.0002 mat=slide_edge_hl
+
+# --- Deeply recessed ejection port cavity, crisp metallic steel barrel hood (#6c7480) & chamber block, breech face & external extractor ---
+chamber_cavity: box (0.0196,0.0152,0.0380) at=(0.0014,0.0586,-0.0315) mat=chamber_dark
+port_recess_l: box (0.0018,0.0075,0.0376) at=(-0.0092,0.0656,-0.0315) mat=chamber_dark
+port_recess_f: box (0.0178,0.0075,0.0024) at=(0.0012,0.0656,-0.0496) mat=chamber_dark
+port_rim_bevel_f: box (0.0174,0.0018,0.0026) at=(0.0018,0.0708,-0.0505) rot=(35,0,0) bevel=0.0003 mat=slide_edge_hl
+port_rim_bevel_r: box (0.0174,0.0018,0.0026) at=(0.0018,0.0708,-0.0123) rot=(-35,0,0) bevel=0.0003 mat=slide_edge_hl
+port_rim_bevel_l: box (0.0018,0.0016,0.0372) at=(-0.0086,0.0708,-0.0315) rot=(0,0,32) bevel=0.0003 mat=slide_edge_hl
+port_lower_shelf: box (0.0040,0.0015,0.0378) at=(0.0112,0.0554,-0.0315) rot=(0,0,-28) bevel=0.0003 mat=slide_edge_hl
+# Stepped metallic steel barrel chamber block & hood (#6c7480) recessed cleanly inside dark ejection port
+barrel_chamber: box (0.0148,0.0138,0.0285) at=(-0.0020,0.0604,-0.0342) bevel=0.0014 mat=barrel_hood
+barrel_hood_top: box (0.0134,0.0036,0.0242) at=(-0.0018,0.0674,-0.0352) bevel=0.0009 mat=barrel_hood
+barrel_lug_bevel: box (0.0138,0.0026,0.0082) at=(-0.0018,0.0686,-0.0442) rot=(14,0,0) bevel=0.0005 mat=barrel
+barrel_hood_rear: box (0.0140,0.0052,0.0032) at=(-0.0018,0.0654,-0.0218) bevel=0.0005 mat=barrel_hood
+barrel_cal_mark: box (0.0034,0.0006,0.0076) at=(-0.0018,0.0694,-0.0340) mat=rollmark_dark
+# Recessed dark breech gap & stainless breech face behind chamber hood
+breech_gap: box (0.0122,0.0120,0.0068) at=(0.0028,0.0616,-0.0168) mat=chamber_dark
+breech_face: box (0.0118,0.0102,0.0022) at=(0.0012,0.0610,-0.0134) bevel=0.0003 mat=controls
+# Machined external extractor channel liner, recessed top/bottom extractor grooves, crisp extractor bar, hook claw, pivot pin & loaded-chamber indicator
+extractor_bed: box (0.0022,0.0058,0.0290) at=(0.0117,0.0582,-0.0012) mat=chamber_dark
+extractor_groove_t: box (0.0014,0.0009,0.0276) at=(0.0129,0.0606,-0.0015) mat=chamber_dark
+extractor_groove_b: box (0.0014,0.0009,0.0276) at=(0.0129,0.0558,-0.0015) mat=chamber_dark
+extractor: box (0.0026,0.0038,0.0258) at=(0.0131,0.0582,-0.0018) bevel=0.0005 mat=extractor_hl
+extractor_bevel: box (0.0014,0.0012,0.0242) at=(0.0140,0.0597,-0.0018) rot=(0,0,35) mat=rail_sheen
+extractor_claw: box (0.0028,0.0036,0.0064) at=(0.0126,0.0586,-0.0156) bevel=0.0004 mat=barrel
+extractor_pin: cylinder 0.0009 0.0024 at=(0.0136,0.0582,-0.0042) rot=(0,0,90) sides=10 mat=controls
+lci_bar: box (0.0024,0.0024,0.0068) at=(0.0126,0.0618,-0.0150) bevel=0.0003 mat=extractor_hl
+
+# --- Crisp machined striker cover backplate seated inside rear slide pocket ---
+backplate_pocket_bed: box (0.0168,0.0142,0.0028) at=(0,0.0548,0.0372) bevel=0.0003 mat=chamber_dark
+slide_backplate: box (0.0154,0.0128,0.0026) at=(0,0.0548,0.0381) bevel=0.0005 mat=controls
+backplate_recess: box (0.0126,0.0098,0.0010) at=(0,0.0548,0.0393) bevel=0.0002 mat=serr_groove
+repeat bp 4
+  backplate_rib: box (0.0120,0.0011,0.0010) at=(0,0.0512+bp*0.0024,0.0397) bevel=0.0002 mat=chamfer
+
+# --- Deep physical CNC-milled rear & front slide cocking serration steps (deep dark trough + crisp beveled steel land + dual catchlight edges) ---
+mirror x
+  repeat rs 7
+    serration_r_trough: box (0.0018,0.0184,0.0028) at=(0.0124,0.0556,-0.0018+rs*0.0054) rot=(10,0,0) bevel=0.0002 mat=serr_groove
+    serration_r_land: box (0.0028,0.0176,0.0024) at=(0.0139,0.0556,0.0010+rs*0.0054) rot=(10,0,0) bevel=0.0005 mat=nitride
+    serration_r_edge: box (0.0011,0.0166,0.0009) at=(0.0151,0.0556,0.0004+rs*0.0054) rot=(10,0,0) mat=slide_edge_hl
+    serration_r_edge_b: box (0.0009,0.0162,0.0007) at=(0.0150,0.0556,0.0018+rs*0.0054) rot=(10,0,0) mat=chamfer
+  repeat fs 5
+    serration_f_trough: box (0.0018,0.0176,0.0028) at=(0.0124,0.0556,-0.1228+fs*0.0054) rot=(10,0,0) bevel=0.0002 mat=serr_groove
+    serration_f_land: box (0.0028,0.0168,0.0024) at=(0.0139,0.0556,-0.1200+fs*0.0054) rot=(10,0,0) bevel=0.0005 mat=nitride
+    serration_f_edge: box (0.0011,0.0158,0.0009) at=(0.0151,0.0556,-0.1206+fs*0.0054) rot=(10,0,0) mat=slide_edge_hl
+    serration_f_edge_b: box (0.0009,0.0154,0.0007) at=(0.0150,0.0556,-0.1192+fs*0.0054) rot=(10,0,0) mat=chamfer
+
+# --- Recessed hollow 9mm muzzle crown + stainless recoil spring guide rod under barrel ---
+barrel_crown: tube 0.0068 0.0045 0.018 at=(0,0.0585,-0.1255) rot=(90,0,0) sides=20 mat=barrel
+bore_back: cylinder 0.0044 0.004 at=(0,0.0585,-0.1308) rot=(90,0,0) sides=16 mat=bore
+guide_rod_lug: cylinder 0.0045 0.012 at=(0,0.0445,-0.1275) rot=(90,0,0) sides=16 mat=controls
+guide_rod_pin: cylinder 0.0026 0.006 at=(0,0.0445,-0.1315) rot=(90,0,0) sides=14 mat=barrel
+
+# --- Tight, low-profile dark-steel combat iron sights framing slim pinpoint tritium night-sight vials (0.00025 / 0.00027) ---
+sight_r_base: box (0.0162,0.0020,0.0086) at=(0,0.0722,0.0276) bevel=0.0005 mat=controls
+sight_r_dovetail_f: box (0.0154,0.0020,0.0026) at=(0,0.0723,0.0230) rot=(32,0,0) bevel=0.0003 mat=chamfer
+sight_r_dovetail_r: box (0.0152,0.0018,0.0020) at=(0,0.0720,0.0320) rot=(-30,0,0) bevel=0.0003 mat=chamfer
+sight_r_notch_floor: box (0.0048,0.0010,0.0076) at=(0,0.0729,0.0276) mat=chamber_dark
+mirror x
+  sight_r_ear: box (0.0042,0.0042,0.0078) at=(0.0046,0.0745,0.0276) bevel=0.0006 mat=controls
+  sight_r_bevel: box (0.0018,0.0040,0.0072) at=(0.0067,0.0740,0.0276) rot=(0,0,-28) bevel=0.0004 mat=chamfer
+  sight_r_top_edge: box (0.0036,0.0006,0.0072) at=(0.0046,0.0764,0.0276) bevel=0.0002 mat=chamfer
+  sight_r_ring: tube 0.00048 0.00025 0.0010 at=(0.0046,0.0746,0.0312) rot=(90,0,0) sides=14 mat=chamfer
+  sight_r_dot: cylinder 0.00025 0.00115 at=(0.0046,0.0746,0.0312) rot=(90,0,0) sides=12 mat=tritium_r
+sight_f_base: box (0.0046,0.0014,0.0094) at=(0,0.0722,-0.1216) bevel=0.0004 mat=controls
+sight_f_post: box (0.0026,0.0046,0.0086) at=(0,0.0743,-0.1216) bevel=0.0005 mat=controls
+sight_f_ramp: box (0.0018,0.0040,0.0024) at=(0,0.0740,-0.1260) rot=(26,0,0) bevel=0.0003 mat=chamfer
+sight_f_ring: tube 0.00050 0.00027 0.0010 at=(0,0.0749,-0.1173) rot=(90,0,0) sides=14 mat=chamfer
+sight_f_dot: cylinder 0.00027 0.00115 at=(0,0.0749,-0.1173) rot=(90,0,0) sides=12 mat=tritium_f

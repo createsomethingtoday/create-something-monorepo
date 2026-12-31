@@ -1,0 +1,15 @@
+about Heavy iron plates with rows of rivets
+size = 1.2
+depth = 0.02
+t = brick(2, 4, gap=0.02, round=0.02, bevel=0.03, shift=0.5)
+bolt = scatter(24, shape=pebble, length=0.42, width=0.42, layers=1, vary=0, jitter=0)
+edge = 1 - smooth(t.dist, 0.16, 0.2)
+r = bolt.height*edge*smooth(t.dist, 0.02, 0.05)
+grain = fbm(26, octaves=6)
+dent = fbm(7)
+rust = blend(fbm(5, octaves=7)*0.7+t.gap*0.3, 0.6, 0.28, soft=0.12)
+iron = ramp(grain, #26282c, #3b3f45, #575c63)
+color = mix(iron*(1+r*0.25), ramp(grain, #3d1b0c, #7d3d18, #a35a28), rust*0.8)*(1-t.gap*0.6)
+height = mix(0.1, 0.5+dent*0.12+grain*0.05, t.height) + r*0.35
+metal = 1 - rust*0.9
+rough = 0.46 + grain*0.2 + rust*0.25

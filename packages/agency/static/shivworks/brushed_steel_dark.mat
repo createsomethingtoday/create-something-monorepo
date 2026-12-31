@@ -1,0 +1,10 @@
+about Dark gunmetal, finely brushed
+size = 0.5
+depth = 0.0002
+line = blocks(3, y=280, octaves=2)
+cloud = fbm(4, octaves=5)
+color = ramp(line*0.6+cloud*0.4, #1f242a, #333a42, #4a525b)
+metal = 1
+rough = 0.32 + line*0.14
+aniso = 0.7
+height = line

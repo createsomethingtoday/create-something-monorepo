@@ -1,0 +1,18 @@
+model jersey_barrier ground=yes
+material conc = concrete color=#5a606a rough=0.84
+material dark_slot = concrete color=#262a30 rough=0.92
+material reflect_y = glow color=#e6b422 glow=1.4
+material stripe = paint color=#c89a22 rough=0.52
+style mat=conc
+
+// Authentic tapered NJ concrete jersey barrier with forklift slots and amber reflectors
+foot: box (2.40,0.16,0.62) at=(0,0.08,0) bevel=0.015
+slope_lo: box (2.40,0.22,0.44) at=(0,0.26,0) bevel=0.02
+stem: box (2.38,0.46,0.24) at=(0,0.58,0) bevel=0.015
+cap: box (2.38,0.06,0.20) at=(0,0.82,0) bevel=0.01
+slot_l: box (0.28,0.10,0.64) at=(-0.65,0.05,0) mat=dark_slot
+slot_r: box (0.28,0.10,0.64) at=(0.65,0.05,0) mat=dark_slot
+band_l: box (0.24,0.14,0.25) at=(-0.82,0.68,0) mat=stripe
+band_r: box (0.24,0.14,0.25) at=(0.82,0.68,0) mat=stripe
+refl_l: box (0.10,0.04,0.03) at=(-0.82,0.78,0.115) mat=reflect_y
+refl_r: box (0.10,0.04,0.03) at=(0.82,0.78,0.115) mat=reflect_y

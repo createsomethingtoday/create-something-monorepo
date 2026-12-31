@@ -1,0 +1,5 @@
+model oc_canister
+body: cylinder 0.019 0.105 at=(0,0.02,0) sides=18 mat=iron color=#1c2026
+band: cylinder 0.0195 0.038 at=(0,0.025,0) sides=18 mat=paint color=#c82820
+cap: cylinder 0.018 0.024 at=(0,0.082,0) sides=18 mat=iron color=#14171c
+nozzle: box (0.012,0.014,0.024) at=(0,0.085,-0.012) mat=paint color=#e03a2a

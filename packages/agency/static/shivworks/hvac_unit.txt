@@ -1,0 +1,43 @@
+model hvac_unit ground=yes
+material sheet = steel color=#5f6772 rough=0.58 wear=0.45
+material dark_metal = gunmetal color=#232830 rough=0.52 wear=0.35
+material grille = iron color=#191d24 rough=0.48
+material curb = iron color=#2c313a rough=0.65
+style mat=sheet
+
+// Rooftop steel curb frame rails
+curb_f: box (1.76,0.12,0.14) at=(0,0.06,0.58) mat=curb
+curb_b: box (1.76,0.12,0.14) at=(0,0.06,-0.58) mat=curb
+curb_l: box (0.14,0.12,1.10) at=(-0.81,0.06,0) mat=curb
+curb_r: box (0.14,0.12,1.10) at=(0.81,0.06,0) mat=curb
+
+// Main packaged galvanized sheet-metal cabinet with recessed panel seams & top lip
+body: box (1.84,0.92,1.36) at=(0,0.58,0) round=0.015
+top_lip: box (1.90,0.07,1.42) at=(0,1.05,0) round=0.01 mat=dark_metal
+seam_f: box (0.03,0.88,0.02) at=(0.12,0.58,0.682) mat=dark_metal
+seam_b: box (0.03,0.88,0.02) at=(0.12,0.58,-0.682) mat=dark_metal
+
+// Front louvered intake vents
+vent_bg: box (0.84,0.64,0.03) at=(-0.38,0.58,0.675) mat=grille
+repeat s 8
+  louver: box (0.80,0.028,0.03) at=(-0.38,0.32+s*0.074,0.692) rot=(28,0,0) mat=sheet
+
+// Side louvered exhaust vent & electrical disconnect box
+side_bg: box (0.03,0.60,0.84) at=(-0.925,0.58,0) mat=grille
+repeat v 7
+  slat_l: box (0.03,0.028,0.80) at=(-0.94,0.34+v*0.076,0) rot=(0,0,-28) mat=sheet
+disc_box: box (0.16,0.28,0.20) at=(0.98,0.54,0.32) round=0.008 mat=dark_metal
+conduit_elbow: pipe [(0.98,0.40,0.32),(0.98,0.16,0.32),(0.86,0.12,0.32)] r=0.022 smooth=4 mat=sheet
+
+// Top circular condenser fan shroud, recessed cavity, fan blades, and wire guard rings
+shroud: tube 0.44 0.39 0.14 at=(0.30,1.14,0) sides=28 mat=dark_metal
+cavity: cylinder 0.39 0.04 at=(0.30,1.09,0) sides=24 mat=grille
+hub: cylinder 0.08 0.08 at=(0.30,1.12,0) sides=16 mat=dark_metal
+blade_1: box (0.34,0.018,0.10) at=(0.48,1.13,0) rot=(18,0,0) mat=sheet
+blade_2: box (0.34,0.018,0.10) at=(0.12,1.13,0) rot=(-18,0,0) mat=sheet
+blade_3: box (0.10,0.018,0.34) at=(0.30,1.13,0.18) rot=(0,0,-18) mat=sheet
+blade_4: box (0.10,0.018,0.34) at=(0.30,1.13,-0.18) rot=(0,0,18) mat=sheet
+repeat g 3
+  guard_ring: torus 0.14+g*0.12 0.008 at=(0.30,1.21,0) sides=24 mat=grille
+cross_1: cylinder 0.009 0.84 at=(0.30,1.21,0) rot=(0,0,90) sides=8 mat=grille
+cross_2: cylinder 0.009 0.84 at=(0.30,1.21,0) rot=(90,0,0) sides=8 mat=grille

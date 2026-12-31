@@ -1,0 +1,7 @@
+model traffic_cone ground=yes
+material orange1 = plastic color=#e2561a
+style mat=orange1
+base: box (0.38,0.03,0.38) at=(0,0.015,0) round=(0.008,2) mat=rubber color=#24262a
+body: lathe [(0.145,0.028),(0.14,0.045),(0.028,0.7),(0.022,0.702),(0.018,0.69)] sides=44
+band1: lathe [(0.1205,0.17),(0.1215,0.17),(0.0945,0.33),(0.0935,0.33)] closed=1 sides=44 mat=paint color=#f4f4ee
+band2: lathe [(0.0768,0.43),(0.0778,0.43),(0.0575,0.55),(0.0565,0.55)] closed=1 sides=44 mat=paint color=#f4f4ee

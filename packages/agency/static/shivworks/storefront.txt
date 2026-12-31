@@ -1,0 +1,83 @@
+model storefront ground=yes
+material wall_ext = concrete color=#343b46 rough=0.84
+material wall_int = paint color=#161a21 rough=0.88
+material floor_int = concrete color=#252a32 rough=0.82
+material fascia_red = paint color=#9c2522 rough=0.48
+material frame_dk = gunmetal color=#1d222a rough=0.44
+material frame_al = aluminium color=#848d99 rough=0.34
+material shelf_dk = iron color=#222730 rough=0.56
+material cooler_glow = glow color=#b8d0e8 glow=0.48
+material tube_glow = glow color=#d8e6f5 glow=0.58
+material open_red = glow color=#e0302a glow=1.9
+material glass_pane = darkglass opacity=0.40
+style mat=wall_ext
+
+// Outer structural concrete shell with deep recessed dark storefront interior
+back_wall: box (14.0,4.2,0.35) at=(0,2.1,-1.55)
+left_wall: box (0.45,4.2,3.1) at=(-6.78,2.1,-0.15)
+right_wall: box (0.45,4.2,3.1) at=(6.78,2.1,-0.15)
+roof_slab: box (14.0,0.35,3.2) at=(0,4.02,-0.15)
+int_back: box (13.1,3.7,0.08) at=(0,1.98,-1.35) mat=wall_int
+int_floor: box (13.2,0.12,2.9) at=(0,0.06,-0.15) mat=floor_int
+
+// Exterior facade piers, header lintel, and knee wall around glazed storefront
+pier_l: box (2.4,4.0,0.36) at=(-5.6,2.0,1.22)
+pier_r: box (2.4,4.0,0.36) at=(5.6,2.0,1.22)
+lintel: box (8.8,1.0,0.38) at=(0,3.5,1.22)
+sill_l: box (3.5,0.92,0.36) at=(-2.65,0.46,1.22)
+sill_r: box (3.5,0.92,0.36) at=(2.65,0.46,1.22)
+
+// Exterior architectural fascia awning & coping
+fascia_band: box (14.2,0.48,0.46) at=(0,3.88,1.38) mat=fascia_red
+fascia_lip: box (14.3,0.10,0.52) at=(0,3.60,1.40) mat=frame_dk
+fascia_top: box (14.3,0.12,0.52) at=(0,4.16,1.40) mat=frame_dk
+canopy_sign: text "OPEN 24H" 0.22 0.04 weight=0.18 at=(2.5,3.84,1.64) rot=(0,180,0) scale=0.82 mat=open_red
+
+// Recessed interior ceiling fluorescent troffers flush to ceiling slab (restrained cool-white glow)
+repeat t 3
+  troffer: box (2.34,0.06,0.26) at=(-3.4+t*3.4,3.83,-0.25) mat=frame_dk
+  tube: box (2.18,0.03,0.12) at=(-3.4+t*3.4,3.79,-0.25) mat=tube_glow
+
+// Recessed dark beverage cooler cabinet (open-front cavity) with vertical frame mullions & restrained backlit strips
+cooler_back: box (4.5,2.36,0.10) at=(2.6,1.28,-1.28) mat=wall_int
+cooler_side_l: box (0.14,2.36,0.60) at=(0.42,1.28,-1.02) mat=shelf_dk
+cooler_side_r: box (0.14,2.36,0.60) at=(4.78,1.28,-1.02) mat=shelf_dk
+cooler_roof: box (4.5,0.14,0.62) at=(2.6,2.40,-1.02) mat=shelf_dk
+cooler_base: box (4.5,0.22,0.62) at=(2.6,0.20,-1.02) mat=shelf_dk
+repeat d 4
+  let cx = 1.1+d*1.0
+  cooler_strip: box (0.05,1.82,0.04) at=(cx-0.36,1.32,-1.21) mat=cooler_glow
+  cooler_rack: box (0.86,0.11,0.34) at=(cx,0.86,-1.06) mat=frame_dk
+  cooler_rack2: box (0.86,0.11,0.34) at=(cx,1.32,-1.06) mat=frame_dk
+  cooler_rack3: box (0.86,0.11,0.34) at=(cx,1.78,-1.06) mat=frame_dk
+  cooler_mull: box (0.07,2.08,0.08) at=(cx-0.48,1.32,-0.75) mat=frame_dk
+  cooler_glass: box (0.94,1.98,0.025) at=(cx,1.32,-0.75) mat=glass_pane
+  cooler_bar: box (0.035,0.44,0.05) at=(cx+0.36,1.26,-0.715) mat=frame_al
+cooler_mull_r: box (0.07,2.08,0.08) at=(4.58,1.32,-0.75) mat=frame_dk
+cooler_top: box (4.24,0.10,0.09) at=(2.6,2.34,-0.75) mat=frame_dk
+cooler_bot: box (4.24,0.10,0.09) at=(2.6,0.30,-0.75) mat=frame_dk
+
+// Dark recessed checkout counter & subtle steel gondola shelving silhouettes (zero flat candy boxes)
+counter: box (3.4,1.02,0.72) at=(-3.1,0.58,-0.65) mat=wall_int
+counter_top: box (3.48,0.06,0.78) at=(-3.1,1.10,-0.65) mat=frame_al
+reg: box (0.44,0.30,0.34) at=(-2.4,1.28,-0.62) mat=frame_dk
+gondola_back: box (3.8,2.16,0.08) at=(-2.8,1.18,-1.28) mat=shelf_dk
+repeat u 4
+  shelf_post: box (0.05,2.16,0.46) at=(-4.65+u*1.23,1.18,-1.08) mat=frame_dk
+repeat s 4
+  let sy = 0.56+s*0.46
+  shelf_l: box (3.72,0.045,0.44) at=(-2.8,sy,-1.08) mat=shelf_dk
+  stock_row: box (3.50,0.22,0.26) at=(-2.8,sy+0.13,-1.14) mat=wall_int
+
+// Storefront aluminum glazing mullions, transoms, central entry door & reflective darkglass panes
+header_bar: box (8.8,0.10,0.14) at=(0,2.98,1.28) mat=frame_dk
+transom_bar: box (8.8,0.08,0.12) at=(0,2.32,1.28) mat=frame_dk
+repeat m 5
+  mull: box (0.09,2.10,0.14) at=(-4.4+m*2.2,1.95,1.28) mat=frame_dk
+door_l: box (0.09,2.32,0.14) at=(-0.78,1.16,1.28) mat=frame_al
+door_r: box (0.09,2.32,0.14) at=(0.78,1.16,1.28) mat=frame_al
+door_kick: box (1.48,0.34,0.10) at=(0,0.22,1.28) mat=frame_al
+door_push: box (1.16,0.06,0.08) at=(0,1.04,1.36) mat=frame_al
+win_l: box (3.45,1.95,0.024) at=(-2.65,1.95,1.28) mat=glass_pane
+win_r: box (3.45,1.95,0.024) at=(2.65,1.95,1.28) mat=glass_pane
+door_glass: box (1.42,1.88,0.024) at=(0,1.36,1.28) mat=glass_pane

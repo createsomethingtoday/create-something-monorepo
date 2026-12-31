@@ -1,0 +1,20 @@
+model barrel ground=yes
+param r=0.3 h=0.88 staves=14
+material hoop = iron color=#5a5f69 wear=1
+style mat=oak
+ring i staves
+  let w = 2*3.1416*r/staves
+  stave: pipe [(r*0.84,0.02,0),(r*0.97,h*0.25,0),(r*1.02,h*0.5,0),(r*0.97,h*0.75,0),(r*0.84,h-0.02,0)] flat=(w*0.98,0.03) size=[0.84,0.97,1.03,0.97,0.84] up=(1,0,0) smooth=3 tint=rand(0.78,1.15) color=#96622f
+repeat i 2
+  head: cylinder r*0.81 0.03 at=(0,0.07+i*(h-0.14),0) mat=planks
+repeat i 4
+  let y = at([0.07,0.27,0.73,0.93],i)*h
+  let q = at([0.885,0.985,0.985,0.885],i)*r+0.02
+  hoop: tube q+0.006 q-0.02 0.05 at=(0,y,0) mat=hoop bevel=0.005
+  ring k 3 r=q+0.006 start=20
+    rivet: ball (0.006,0.01,0.01) at=(0,y,0) mat=hoop
+bung: cylinder 0.03 0.04 at=(0,h*0.5,-r*1.04) rot=(90,0,0) mat=walnut
+tap: cylinder 0.014 0.16 at=(0,h*0.2,-r-0.005) rot=(90,0,0) mat=brass
+key: box (0.06,0.014,0.017) at=(0,h*0.2+0.035,-r-0.05) mat=brass
+stem: cylinder 0.007 0.04 at=(0,h*0.2+0.018,-r-0.05) mat=brass
+drip: cylinder 0.01 0.035 at=(0,h*0.2-0.016,-r-0.07) mat=brass

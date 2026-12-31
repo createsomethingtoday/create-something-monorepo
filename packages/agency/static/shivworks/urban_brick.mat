@@ -1,0 +1,69 @@
+about Photorealistic aged weathered Seattle running-bond masonry brick with lifted weathered lime mortar joints, anisotropic vertical rain-runoff grime streaking, lower-wall damp/splashback darkening, per-brick kiln/spall weathering, mineral efflorescence, and damp-vs-dry micro-roughness breakup
+size = 3.2
+depth = 0.0155
+b = brick(12, 32, gap=0.094, shift=0.5, round=0.058, bevel=0.14, wobble=0.046, vary=0.105)
+grain = fbm(36, octaves=5)
+micro = fbm(96, octaves=3)
+pits = smooth(noise(108), 0.56, 0.84)
+sandy = fbm(84, octaves=3)
+mortar_var = fbm(4, octaves=4)
+mortar_stain = smooth(warp(fbm(3, y=2, octaves=4), fbm(5, octaves=2), amount=0.18), 0.34, 0.78)
+mortar_erode = smooth(fbm(6, octaves=3), 0.36, 0.82)
+edge_zone = smooth(b.height, 0.04, 0.36) * (1 - smooth(b.height, 0.48, 0.88))
+chips = edge_zone * smooth(fbm(22, octaves=4), 0.45, 0.76)
+spall = smooth(rand(b.id), 0.82, 0.96) * smooth(fbm(18, octaves=3), 0.44, 0.78)
+// Low-frequency tile-scale warped weathering masks + anisotropic vertical rain-runoff streaking (all integer periods -> seamless)
+macro_damp = smooth(warp(fbm(1, octaves=5), fbm(2, y=1, octaves=3), amount=0.28), 0.42, 0.82)
+macro_soot = smooth(warp(fbm(1, y=2, octaves=5), fbm(2, octaves=3), amount=0.30), 0.26, 0.80)
+macro_kiln = smooth(warp(fbm(2, y=1, octaves=4), fbm(1, octaves=3), amount=0.24), 0.20, 0.80)
+mid_grime = smooth(warp(fbm(3, octaves=4), fbm(5, octaves=3), amount=0.18), 0.32, 0.80)
+// World-scale anisotropic vertical rain-runoff grime columns + multi-scale drip leaks
+streak_broad = smooth(warp(fbm(4, y=1, octaves=4), fbm(3, y=2, octaves=3), amount=0.09), 0.34, 0.82)
+streak_med = smooth(warp(fbm(9, y=1, octaves=4), fbm(4, y=2, octaves=2), amount=0.06), 0.38, 0.84)
+streak_fine = smooth(fbm(18, y=2, octaves=3), 0.44, 0.86)
+runoff_broad = warp(leaks(3, length=0.95, width=0.54, amount=0.76), fbm(3, octaves=3), amount=0.065)
+runoff_fine = leaks(8, length=0.92, width=0.22, amount=0.72)
+runoff_micro = leaks(17, length=0.86, width=0.12, amount=0.64)
+runoff = clamp(runoff_broad * 0.64 + runoff_fine * 0.50 + runoff_micro * 0.32 + streak_broad * 0.46 + streak_med * 0.34 + streak_fine * 0.18)
+drip_streak = smooth(runoff, 0.38, 0.86)
+// Seamless lower-wall damp/splashback & cornice seepage band (organic horizontal modulation, zero flat stripe)
+v_warp = v + (fbm(3, y=1, octaves=3) - 0.5) * 0.24 + (fbm(7, y=2, octaves=2) - 0.5) * 0.08
+splash_band = smooth(wave(v_warp + 0.25), 0.42, 0.94) * (0.42 + 0.58 * smooth(fbm(2, y=1, octaves=4), 0.22, 0.78))
+base_mottle = smooth(fbm(4, y=2, octaves=4), 0.34, 0.80) * (0.35 + 0.65 * splash_band)
+soot_all = clamp(macro_soot * 0.48 + mid_grime * 0.34 + splash_band * 0.58 + base_mottle * 0.38 + runoff * 0.52 + streak_broad * 0.28)
+wet = clamp(runoff * 0.72 + macro_damp * 0.56 + splash_band * 0.52 + base_mottle * 0.28)
+macro_efflor = smooth(warp(fbm(2, y=1, octaves=4), fbm(2, octaves=3), amount=0.24), 0.48, 0.84)
+efflor_patch = clamp(macro_efflor * 0.76 + smooth(fbm(3, octaves=4), 0.50, 0.84) * smooth(fbm(8, octaves=3), 0.40, 0.78) * 0.58)
+efflor = efflor_patch * (1 - soot_all * 0.58) * (1 - wet * 0.58) * (0.42 + 0.58 * rand(b.id))
+brick_mask = smooth(b.height, 0.05, 0.36)
+mortar_mask = 1 - brick_mask
+height = clamp(mix(0.22 + sandy * 0.08 - mortar_erode * 0.05, 0.73 + rand(b.id) * 0.16 + grain * (0.098 - drip_streak * 0.025) - pits * 0.11 - chips * 0.20 - spall * 0.16, b.height))
+occlusion = clamp(mix(0.74 + sandy * 0.08 - mortar_erode * 0.10 - soot_all * 0.12, 0.98 - pits * 0.16 - chips * 0.15 - spall * 0.12 - soot_all * 0.16, brick_mask))
+// Rich aged kiln & weathered per-brick palette breaking up uniform orange tiling
+clinker = smooth(rand(b.id), 0.74, 0.94)
+aged_pale = smooth(rand(b.id), 0.04, 0.18)
+brick_wear = smooth(fbm(14, octaves=3), 0.30, 0.80)
+clay_base = vary(ramp(b.id, #3a2a23, #4a352c, #594135, #4f3d33, #63493b, #43342c, #54433a), rand(b.id), 0.065, 0.22, 0.26)
+clay_cluster = mix(clay_base * 0.80, clay_base * 1.14, macro_kiln)
+clay_aged = mix(clay_cluster, #5c5149, aged_pale * 0.42)
+clay = mix(clay_aged, #27201d, clinker * 0.64)
+face_raw = clay * (0.68 + grain * 0.34 + micro * 0.14) * (1 - pits * 0.22 - chips * 0.18)
+face = mix(face_raw, face_raw * #7a6b62, clamp(spall * 0.55 + brick_wear * 0.22))
+// Aged weathered sandy-grey mortar with damp/grime darkening & chalky lime efflorescence (never jet-black grid lines)
+mortar_raw = mix(#64605a, #8d867e, mortar_var) * (0.86 + sandy * 0.22)
+mortar_aged = mix(mortar_raw, #3e3a37, clamp(mortar_stain * 0.42 + splash_band * 0.38 + drip_streak * 0.34))
+mortar_col = mix(mortar_aged, #b6afa4, efflor * 0.52)
+wall_raw = mix(mortar_col, face, brick_mask)
+soot_k = clamp(soot_all * (0.28 + 0.44 * brick_mask))
+wall_soot = mix(wall_raw, #1d1b19, soot_k)
+damp_k = clamp(wet * 0.52 + drip_streak * 0.24 + splash_band * 0.18) * (0.36 + 0.64 * brick_mask)
+wall_damp = mix(wall_soot, wall_soot * #524d49, damp_k)
+color = mix(wall_damp, #aba499, efflor * (0.16 + mortar_mask * 0.32))
+// Distinct damp-vs-dry micro-roughness breakup across brick faces, spalls, runoff streaks, and mortar joints
+micro_r = (grain - 0.5) * 0.10 + (micro - 0.5) * 0.06 + (rand(b.id) - 0.5) * 0.10
+dry_face_r = 0.85 + micro_r + pits * 0.04 + spall * 0.05 + efflor * 0.05
+wet_face_r = 0.52 + (grain - 0.5) * 0.08 + pits * 0.03
+drip_face_r = 0.40 + (grain - 0.5) * 0.06 + pits * 0.02
+face_r = mix(mix(dry_face_r, wet_face_r, wet), drip_face_r, drip_streak * 0.85)
+mortar_r = 0.94 - wet * 0.12 - drip_streak * 0.10 - splash_band * 0.06 + sandy * 0.03 + efflor * 0.02
+rough = clamp(mix(mortar_r, face_r, brick_mask))

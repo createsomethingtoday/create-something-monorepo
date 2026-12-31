@@ -15,3 +15,7 @@
 
 /*-combined.html
   X-Robots-Tag: noindex, nofollow
+
+/shivworks/*
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: require-corp

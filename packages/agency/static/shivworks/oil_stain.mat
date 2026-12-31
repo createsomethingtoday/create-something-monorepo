@@ -1,0 +1,27 @@
+about Realistic dark hydrocarbon motor-oil spill with deep charcoal-indigo core sheen and organic feathered matte grime halo
+size = 1
+depth = 0.001
+stain = 1
+level = 0.72
+warp_n = fbm(2.8, octaves=3)
+wide = warp(fbm(2.4, octaves=4), warp_n, amount=0.26)
+med = fbm(5.6, octaves=3)
+fine = fbm(14.0, octaves=2)
+uu = u - 0.5
+vv = v - 0.5
+dist = pow(uu*uu + vv*vv, 0.5)
+r = dist * 2
+edge_mask = 1 - smooth(dist, 0.20, 0.492)
+edge_noise = (wide - 0.5) * 0.58 + (med - 0.5) * 0.20 + (fine - 0.5) * 0.08
+shape = clamp(0.92 - r * 0.92 + edge_noise) * edge_mask
+grime_halo = pow(smooth(shape, 0.008, 0.78), 0.85)
+oil_core = smooth(shape, 0.30, 0.74)
+oil_deep = smooth(shape, 0.48, 0.84)
+irid_band = smooth(shape, 0.24, 0.54) * (1 - smooth(shape, 0.62, 0.86))
+film = fract(shape * 4.5 + wide * 2.2)
+sheen_ = ramp(film, #2a2438, 0.25 #1d2b3a, 0.5 #1c312b, 0.75 #352f20, #2a2438)
+core_col = mix(#12151a, sheen_, irid_band * 0.28)
+color = mix(#2b2e34, core_col, oil_core)
+rough = mix(0.68, mix(0.28, 0.14, oil_deep), oil_core)
+height = 0.5
+opacity = clamp(grime_halo * 0.94)

@@ -1,0 +1,16 @@
+about Grime and dust gathered in a corner or thrown up by rain
+size = 2
+depth = 0.004
+stain = 0.5
+wide = fbm(4, octaves=7)
+uu = u - 0.5
+vv = v - 0.5
+r = pow(uu*uu + vv*vv, 0.5)*2
+fine = fbm(40, octaves=4)
+spot = scatter(70, shape=pebble, length=0.4, width=0.34, layers=2, vary=0.95, amount=0.35).mask
+deep = 0.92 - r + (wide-0.5)*0.9
+body = smooth(deep, 0.0, 0.85)*(0.45+fine*0.8)
+color = ramp(fine*0.5+wide*0.5, #4a3d2f, #6b5a45, #8c7a60)
+rough = 0.97
+height = 0.5 + body*0.2 + spot*0.1
+opacity = clamp(body*0.85 + spot*smooth(deep, 0.0, 0.5)*0.35)

@@ -1,0 +1,14 @@
+about Open steel grating over the dark
+size = 0.6
+depth = 0.03
+a = abs(fract(u*12)-0.5)*2
+b = abs(fract(v*4)-0.5)*2
+barx = smooth(a, 0.72, 0.8)
+bary = smooth(b, 0.9, 0.93)
+top = max(barx, bary*0.85)
+fine = fbm(50, octaves=4)
+wear = scratches(9, width=0.006, amount=0.8).mask
+color = mix(#050506, #83888d*(0.7+fine*0.45)*(1+wear*0.25), smooth(top, 0.2, 0.6))
+height = top*0.95
+metal = smooth(top, 0.2, 0.6)
+rough = 0.4 + fine*0.2
