@@ -1,15 +1,309 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no"><title>SHIVWORKS // ZERO-TO-FIVE — CREATE SOMETHING</title>
-<link rel="modulepreload" href='./host.js?v=d3eed312f9e5'>
-<script>/* No file waits for another: the game's is asked for beside host.js, which takes it from here. Not by a preload link, for with one Chrome never keeps the compiled game for the next visit. Which of the two files it is: the rule of `helpers` in host.js. */
-{const THREADS=false,n=+(new URLSearchParams(location.search).get('BONES_THREADS')||NaN),many=THREADS&&globalThis.crossOriginIsolated&&typeof Worker!='undefined'&&(Number.isInteger(n)?n>1:navigator.hardwareConcurrency>2),url=many?'./game.wasm?v=d3eed312f9e5'.replace('.wasm','.threads.wasm'):'./game.wasm?v=d3eed312f9e5',stop=new AbortController(),got=fetch(url,{signal:stop.signal});got.catch(()=>{});window.bonesGame={url,stop,got}}
-/* And the worker the game runs in is started here, where `hire` in host.js would want one: it asks for the graphics card at once. */
-if(navigator.gpu&&navigator.vendor!='Apple Computer, Inc.'&&'transferControlToOffscreen'in HTMLCanvasElement.prototype&&!/[?&](BONES_WORKER|BONES_GPU|gpu)=/.test(location.search))try{const src=URL.createObjectURL(new Blob([`const q=[];onmessage=e=>q.push(e);self.bonesCard=navigator.gpu?.requestAdapter({powerPreference:'high-performance'}).catch(()=>null);import(${JSON.stringify(new URL('./host.js?v=d3eed312f9e5',document.baseURI).href)}).then(m=>{m.serve();q.forEach(e=>onmessage(e))}).catch(e=>postMessage(['cannot',String(e)]))`],{type:'text/javascript'})),w=new Worker(src,{type:'module'}),q=[];w.onmessage=w.onerror=e=>{e.preventDefault();q.push(e)};window.bonesHand={w,src,q}}catch{}</script>
-<style>html,body{margin:0;height:100%;background:#0b0b10;overflow:hidden}canvas{width:100vw;height:100vh;height:100dvh;display:block;touch-action:none;outline:none}#m{position:fixed;inset:0;display:none;place-items:center;color:#ddd;font:16px system-ui;padding:24px;text-align:center}
-/* A painted evening until the world is there, and a light that runs along its foot. It lets a hair of the canvas through from the start: a browser that first meets that when the evening fades makes a shader for it then, and the first pictures of the game stood still for 0.1 to 0.3 s (Chrome, M4). */
-#w{position:fixed;inset:0;overflow:hidden;pointer-events:none;opacity:.996;transition:opacity .15s}#w canvas{width:100%;height:100%}#w i{position:absolute;left:0;bottom:0;width:20%;height:3px;background:#ffe2a8;animation:r 1.8s ease-in-out infinite}@keyframes r{from{transform:translateX(-100%)}to{transform:translateX(500%)}}</style>
-<canvas id="c" tabindex="0"></canvas><div id="w" role="progressbar" aria-label="Loading"><canvas></canvas><i></i></div><div id="m"></div>
-<script>/* A browser takes a third of a second to wake its graphics card for the first page that asks. So it is asked before anything is loaded; the game asks again and is answered at once. Not where its worker has asked already: two at a time wait for each other. */if(!window.bonesHand)navigator.gpu?.requestAdapter({powerPreference:'high-performance'}).catch(()=>{});
-/* The evening is painted small and by the processor. As gradients of the page it took the graphics card half a second on a first visit, for shaders of the browser's own, and the game stood behind them. */
-{/* The colours of the hour: a build puts those of the game's own sky here (tools/wasm/evening.mjs). */const P='060a16 0d1730 1b2a4a 2b3b5c dbe6ff 6f8fd0 070b12 0c131f 090f19 b3'.split(' ').map(v=>'#'+v),L=P[9].slice(1),c=document.querySelector('#w canvas'),W=c.width=Math.max(1,innerWidth>>2),H=c.height=Math.max(1,innerHeight>>2),M=Math.max(W,H),g=c.getContext('2d',{willReadFrequently:true}),all=[-9,-9,18,18],fill=(f,l,r)=>{l.forEach(([k,v])=>f.addColorStop(k,v));g.fillStyle=f;g.fillRect(...r)},at=(x,y,a,b,f)=>{g.save();g.translate(x*W,y*H);g.scale(a,b);f();g.restore()},glow=l=>fill(g.createRadialGradient(0,0,0,0,0,1),l,all),hill=(x,y,a,b,f)=>at(x,y,a*M,b*M,()=>{g.fillStyle=f;g.beginPath();g.arc(0,0,1,0,7);g.fill()});
-fill(g.createLinearGradient(0,0,0,H),[[0,P[0]],[.34,P[1]],[.62,P[2]],[.8,P[3]]],[0,0,W,H]);at(.24,.66,.6*M,.34*M,()=>glow([[0,P[4]+'cc'],[.45,P[5]+'55'],[1,P[5]+'00']]));g.fillStyle=P[6];g.fillRect(0,.79*H,W,H);hill(.12,.9,.48,.156,P[7]);hill(.78,.92,.54,.18,P[8]);const r=.31*Math.min(W,H);if(L!=='00')at(.5,.8,r,r,()=>glow([[0,'#ffe2a8'+L],[.09,'#ffb3505f'],[.38,'#ff8c3018'],[.68,'#ff8c3000']]))}</script>
-<script type="module">/* Not a plain import: when the line drops, that one says nothing and the sky would stay for ever. */const host=import('./host.js?v=d3eed312f9e5');host.catch(()=>{});let t8;const say=t=>{const m=document.getElementById('m');m.style.display='grid';m.style.background='#0b0b10cc';m.textContent=t},sky=document.getElementById('w'),t0=performance.now(),/* The sky waits until the game's world stands (`stands` in host.js), and up to 1.5 s more while something is still missing from it. A tool may hold the pictures. */gone=()=>bones.stands()&&(!bones.busy()||performance.now()-(t8??=performance.now())>1500)||bones.frames>1&&(bones.link||performance.now()-t0>20000)?(sky.style.opacity=0,setTimeout(()=>sky.remove(),performance.now()-t0<1000?0:250))/* One that nobody had time to look at goes at once. */:requestAnimationFrame(gone);try{const{boot}=await host;window.bones=await boot('./game.wasm?v=d3eed312f9e5',document.getElementById('c'),say);gone()}catch(e){console.error(e);const why=String(e.message||e);/* What Chromium, Firefox and Safari say when a file does not come, or not all of it, or an old one from a cache. */say(/^(Failed to fetch|NetworkError|Load failed|error loading|Importing a module)|network error|input stream|connection was lost|operation was aborted|is not a function/i.test(why)?'The game could not be loaded. Look at the connection, then load the page again.':why)}</script></html>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>SHIVWORKS // ZERO-TO-FIVE — CREATE SOMETHING</title>
+<link rel="modulepreload" href="./host.js?v=896bce59140e">
+<script>
+/* Live non-invasive boot telemetry: NEVER wraps game.wasm's Response stream so Chrome's
+   WebAssembly.compileStreaming bytecode cache stays 100% intact. Tracks real bytes for
+   streaming assets (urban.bgi, .glb, .scene) via a lightweight pass-through TransformStream. */
+window.__swLoad = {
+  t0: performance.now(),
+  phase: 'engine',
+  wasmStarted: true,
+  wasmHeaders: false,
+  wasmReady: false,
+  gpuReady: false,
+  bytesLoaded: 0,
+  bytesExpected: 21500000,
+  filesDone: 0,
+  filesActive: 0,
+  currentFile: 'game.wasm',
+  done: false
+};
+{
+  const S = window.__swLoad;
+  const origFetch = window.fetch.bind(window);
+  window.fetch = function(input, init) {
+    const raw = typeof input === 'string' ? input : (input && input.url ? input.url : '');
+    const clean = raw.split('?')[0].split('/').pop() || '';
+    const isWasm = clean.endsWith('.wasm') && !clean.includes('wgsl');
+    if (isWasm) {
+      S.currentFile = 'game.wasm';
+      const p = origFetch(input, init);
+      p.then(r => {
+        S.wasmHeaders = true;
+        const cl = +(r.headers.get('content-length') || 0);
+        S.bytesLoaded += cl > 0 ? Math.min(cl, 4500000) : 4023041;
+        S.phase = 'compile';
+      }, () => {});
+      return p;
+    }
+    const isAsset = /\.(scene|bgi|glb|mat|txt|ttf|bvh|wasm)$/i.test(clean);
+    if (!isAsset) return origFetch(input, init);
+    S.filesActive++;
+    S.currentFile = clean;
+    if (S.phase === 'engine' || S.phase === 'compile') S.phase = 'world';
+    return origFetch(input, init).then(res => {
+      const cl = +(res.headers.get('content-length') || 0);
+      if ((cl > 100000 || /\.(bgi|glb)$/i.test(clean)) && res.body && typeof TransformStream !== 'undefined') {
+        let counted = 0;
+        const ts = new TransformStream({
+          transform(chunk, ctrl) {
+            counted += chunk.byteLength;
+            S.bytesLoaded += chunk.byteLength;
+            S.currentFile = clean;
+            ctrl.enqueue(chunk);
+          },
+          flush() {
+            S.filesActive = Math.max(0, S.filesActive - 1);
+            S.filesDone++;
+          }
+        });
+        return new Response(res.body.pipeThrough(ts), {
+          status: res.status,
+          statusText: res.statusText,
+          headers: res.headers
+        });
+      }
+      if (cl > 0) S.bytesLoaded += cl;
+      S.filesActive = Math.max(0, S.filesActive - 1);
+      S.filesDone++;
+      return res;
+    }, err => {
+      S.filesActive = Math.max(0, S.filesActive - 1);
+      throw err;
+    });
+  };
+}
+/* Start fetching game.wasm in parallel with host.js (kept untouched for compileStreaming cache). */
+{
+  const THREADS = false,
+    n = +(new URLSearchParams(location.search).get('BONES_THREADS') || NaN),
+    many = THREADS && globalThis.crossOriginIsolated && typeof Worker != 'undefined' && (Number.isInteger(n) ? n > 1 : navigator.hardwareConcurrency > 2),
+    url = many ? './game.wasm?v=896bce59140e'.replace('.wasm', '.threads.wasm') : './game.wasm?v=896bce59140e',
+    stop = new AbortController(),
+    got = fetch(url, { signal: stop.signal });
+  got.catch(() => {});
+  window.bonesGame = { url, stop, got };
+}
+/* Pre-warm the worker and WebGPU adapter immediately. */
+if (navigator.gpu && navigator.vendor != 'Apple Computer, Inc.' && 'transferControlToOffscreen' in HTMLCanvasElement.prototype && !/[?&](BONES_WORKER|BONES_GPU|gpu)=/.test(location.search)) {
+  try {
+    const src = URL.createObjectURL(new Blob([`const q=[];onmessage=e=>q.push(e);self.bonesCard=navigator.gpu?.requestAdapter({powerPreference:'high-performance'}).catch(()=>null);import(${JSON.stringify(new URL('./host.js?v=896bce59140e', document.baseURI).href)}).then(m=>{m.serve();q.forEach(e=>onmessage(e))}).catch(e=>postMessage(['cannot',String(e)]))`], { type: 'text/javascript' })),
+      w = new Worker(src, { type: 'module' }),
+      q = [];
+    w.onmessage = w.onerror = e => { e.preventDefault(); q.push(e); };
+    window.bonesHand = { w, src, q };
+  } catch {}
+}
+</script>
+<style>
+  *,*::before,*::after{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:#070a10;overflow:hidden;color:#e6edf5;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+  #c{width:100vw;height:100vh;height:100dvh;display:block;touch-action:none;outline:none}
+  #m{position:fixed;inset:0;display:none;place-items:center;color:#e6edf5;font:15px/1.5 system-ui,sans-serif;padding:24px;text-align:center;z-index:30}
+  /* Keep 0.4% canvas visibility so Chrome compiles the compositor shader ahead of fade-out. */
+  #w{position:fixed;inset:0;overflow:hidden;pointer-events:none;opacity:.996;transition:opacity .24s ease;z-index:20;display:grid;place-items:center;padding:24px}
+  #w canvas{position:absolute;inset:0;width:100%;height:100%;z-index:0}
+  .sw-vignette{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 42%,rgba(10,16,28,.32) 0%,rgba(5,8,14,.86) 72%,rgba(4,6,10,.96) 100%);z-index:1}
+  .sw-card{position:relative;z-index:2;width:min(460px,100%);background:rgba(10,14,22,.78);border:1px solid rgba(255,255,255,.10);border-top:2px solid #e63946;border-radius:6px;padding:26px 26px 22px;box-shadow:0 24px 64px rgba(0,0,0,.62);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+  .sw-kicker{font-size:10px;font-weight:700;letter-spacing:.22em;text-transform:uppercase;color:#93a4bc;margin:0 0 6px}
+  .sw-title{font-size:20px;font-weight:700;letter-spacing:.08em;color:#f5f8fc;margin:0 0 18px}
+  .sw-title span{color:#e63946}
+  .sw-row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:8px}
+  .sw-stage{font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#dbe6f5}
+  .sw-pct{font-size:13px;font-weight:700;font-variant-numeric:tabular-nums;color:#f5f8fc}
+  .sw-track{position:relative;height:4px;border-radius:2px;background:rgba(255,255,255,.10);overflow:hidden;margin-bottom:12px}
+  .sw-fill{height:100%;width:4%;border-radius:2px;background:linear-gradient(90deg,#c92a37 0%,#e63946 58%,#ff9f5a 100%);box-shadow:0 0 14px rgba(230,57,70,.55);transition:width .18s ease-out}
+  .sw-meta{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:11px;color:#8fa0b8;font-variant-numeric:tabular-nums;margin-bottom:16px;min-height:15px}
+  .sw-file{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:68%}
+  .sw-steps{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:16px}
+  .sw-step{font-size:10px;letter-spacing:.12em;text-transform:uppercase;text-align:center;padding:5px 4px;border-radius:3px;border:1px solid rgba(255,255,255,.07);color:#667891;background:rgba(255,255,255,.02);transition:all .2s ease}
+  .sw-step.active{color:#f5f8fc;border-color:rgba(230,57,70,.55);background:rgba(230,57,70,.12)}
+  .sw-step.done{color:#9fd9b6;border-color:rgba(116,204,154,.30);background:rgba(116,204,154,.08)}
+  .sw-keys{border-top:1px solid rgba(255,255,255,.08);padding-top:12px;font-size:11px;line-height:1.55;color:#7e90aa;text-align:center}
+  .sw-keys b{color:#cfd9e8;font-weight:600}
+</style>
+</head>
+<body>
+<canvas id="c" tabindex="0"></canvas>
+<div id="w" role="progressbar" aria-label="Loading ShivWorks" aria-valuemin="0" aria-valuemax="100" aria-valuenow="4">
+  <canvas></canvas>
+  <div class="sw-vignette"></div>
+  <div class="sw-card">
+    <p class="sw-kicker">BLOOD ENGINE · WEBGPU SIMULATOR</p>
+    <h1 class="sw-title">SHIVWORKS <span>//</span> ZERO-TO-FIVE</h1>
+    <div class="sw-row">
+      <div class="sw-stage" id="sw-stage">01 / Downloading Blood Engine</div>
+      <div class="sw-pct" id="sw-pct">4%</div>
+    </div>
+    <div class="sw-track"><div class="sw-fill" id="sw-fill"></div></div>
+    <div class="sw-meta">
+      <span class="sw-file" id="sw-file">Fetching game.wasm…</span>
+      <span id="sw-stats">0.0 MB · 0.0s</span>
+    </div>
+    <div class="sw-steps">
+      <div class="sw-step active" id="st-engine">Engine</div>
+      <div class="sw-step" id="st-world">World</div>
+      <div class="sw-step" id="st-shaders">Shaders</div>
+      <div class="sw-step" id="st-ready">Ready</div>
+    </div>
+    <div class="sw-keys"><b>WASD</b> Move · <b>1–3</b> Verbal · <b>F</b> Fence · <b>Space</b> Guard · <b>V</b> Side View · <b>Esc</b> Menu</div>
+  </div>
+</div>
+<div id="m"></div>
+<script>
+if (!window.bonesHand) navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' }).catch(() => {});
+/* Lightweight CPU-painted evening sky backdrop (zero extra GPU shader cost before game boot). */
+{
+  const P = '060a16 0d1730 1b2a4a 2b3b5c dbe6ff 6f8fd0 070b12 0c131f 090f19 b3'.split(' ').map(v => '#' + v),
+    L = P[9].slice(1),
+    c = document.querySelector('#w canvas'),
+    W = c.width = Math.max(1, innerWidth >> 2),
+    H = c.height = Math.max(1, innerHeight >> 2),
+    M = Math.max(W, H),
+    g = c.getContext('2d', { willReadFrequently: true }),
+    all = [-9, -9, 18, 18],
+    fill = (f, l, r) => { l.forEach(([k, v]) => f.addColorStop(k, v)); g.fillStyle = f; g.fillRect(...r); },
+    at = (x, y, a, b, f) => { g.save(); g.translate(x * W, y * H); g.scale(a, b); f(); g.restore(); },
+    glow = l => fill(g.createRadialGradient(0, 0, 0, 0, 0, 1), l, all),
+    hill = (x, y, a, b, f) => at(x, y, a * M, b * M, () => { g.fillStyle = f; g.beginPath(); g.arc(0, 0, 1, 0, 7); g.fill(); });
+  fill(g.createLinearGradient(0, 0, 0, H), [[0, P[0]], [.34, P[1]], [.62, P[2]], [.8, P[3]]], [0, 0, W, H]);
+  at(.24, .66, .6 * M, .34 * M, () => glow([[0, P[4] + 'cc'], [.45, P[5] + '55'], [1, P[5] + '00']]));
+  g.fillStyle = P[6];
+  g.fillRect(0, .79 * H, W, H);
+  hill(.12, .9, .48, .156, P[7]);
+  hill(.78, .92, .54, .18, P[8]);
+  const r = .31 * Math.min(W, H);
+  if (L !== '00') at(.5, .8, r, r, () => glow([[0, '#ffe2a8' + L], [.09, '#ffb3505f'], [.38, '#ff8c3018'], [.68, '#ff8c3000']]));
+}
+</script>
+<script type="module">
+const S = window.__swLoad;
+const sky = document.getElementById('w');
+const elStage = document.getElementById('sw-stage');
+const elPct = document.getElementById('sw-pct');
+const elFill = document.getElementById('sw-fill');
+const elFile = document.getElementById('sw-file');
+const elStats = document.getElementById('sw-stats');
+const stEngine = document.getElementById('st-engine');
+const stWorld = document.getElementById('st-world');
+const stShaders = document.getElementById('st-shaders');
+const stReady = document.getElementById('st-ready');
+let shownPct = 4;
+
+function setSteps(activeIdx) {
+  const list = [stEngine, stWorld, stShaders, stReady];
+  list.forEach((el, i) => {
+    el.className = 'sw-step' + (i < activeIdx ? ' done' : i === activeIdx ? ' active' : '');
+  });
+}
+
+function tickUi() {
+  if (S.done) return;
+  const elapsed = (performance.now() - S.t0) / 1000;
+  let targetPct = 6;
+  let label = '01 / Downloading Blood Engine';
+  let fileText = 'Fetching game.wasm…';
+  let stepIdx = 0;
+
+  if (window.bones) {
+    S.wasmReady = true;
+    const stands = window.bones.stands();
+    const busy = window.bones.busy();
+    if (stands && !busy) {
+      targetPct = 100;
+      label = '04 / Entering Stage 01';
+      fileText = 'Urban scene ready';
+      stepIdx = 3;
+    } else if (S.filesDone > 0 || S.filesActive > 0) {
+      const worldFrac = Math.min(1, S.bytesLoaded / S.bytesExpected);
+      if (busy && worldFrac > 0.72) {
+        targetPct = Math.min(97, 82 + Math.min(15, elapsed * 1.4));
+        label = '03 / Compiling WebGPU Shaders';
+        fileText = 'Building PBR & AgX pipelines…';
+        stepIdx = 2;
+      } else {
+        targetPct = Math.min(82, 30 + worldFrac * 52);
+        label = '02 / Streaming Urban Scene & GI';
+        fileText = S.currentFile ? `Loading ${S.currentFile}` : 'Streaming 3D assets…';
+        stepIdx = 1;
+      }
+    } else {
+      targetPct = Math.min(78, 34 + Math.min(44, elapsed * 6));
+      label = '03 / Initializing WebGPU';
+      fileText = 'Compiling scene pipelines…';
+      stepIdx = 2;
+    }
+  } else if (S.filesDone > 0 || S.filesActive > 0) {
+    const worldFrac = Math.min(1, S.bytesLoaded / S.bytesExpected);
+    targetPct = Math.min(76, 28 + worldFrac * 48);
+    label = '02 / Streaming Urban Scene & GI';
+    fileText = S.currentFile ? `Loading ${S.currentFile}` : 'Streaming 3D assets…';
+    stepIdx = 1;
+  } else if (S.wasmHeaders) {
+    targetPct = Math.min(32, 16 + elapsed * 3.5);
+    label = '01 / Compiling Blood Engine';
+    fileText = 'Instantiating WebAssembly & WebGPU…';
+    stepIdx = 0;
+  } else {
+    targetPct = Math.min(22, 5 + elapsed * 4.5);
+  }
+
+  shownPct = Math.max(shownPct, shownPct + (targetPct - shownPct) * 0.22);
+  const pctInt = Math.min(100, Math.round(shownPct));
+  elStage.textContent = label;
+  elPct.textContent = pctInt + '%';
+  elFill.style.width = pctInt + '%';
+  elFile.textContent = fileText;
+  const mb = (S.bytesLoaded / 1048576).toFixed(1);
+  elStats.textContent = `${mb} MB · ${elapsed.toFixed(1)}s`;
+  sky.setAttribute('aria-valuenow', String(pctInt));
+  setSteps(stepIdx);
+  requestAnimationFrame(tickUi);
+}
+requestAnimationFrame(tickUi);
+
+const host = import('./host.js?v=896bce59140e');
+host.catch(() => {});
+let t8;
+const say = t => {
+  S.done = true;
+  sky.style.opacity = 0;
+  const m = document.getElementById('m');
+  m.style.display = 'grid';
+  m.style.background = '#070a10e6';
+  m.textContent = t;
+};
+const t0 = performance.now();
+const gone = () =>
+  bones.stands() && (!bones.busy() || performance.now() - (t8 ??= performance.now()) > 1500) ||
+  bones.frames > 1 && (bones.link || performance.now() - t0 > 20000)
+    ? (
+        S.done = true,
+        elStage.textContent = '04 / Ready',
+        elPct.textContent = '100%',
+        elFill.style.width = '100%',
+        setSteps(4),
+        sky.style.opacity = 0,
+        setTimeout(() => sky.remove(), performance.now() - t0 < 1000 ? 0 : 260)
+      )
+    : requestAnimationFrame(gone);
+
+try {
+  const { boot } = await host;
+  window.bones = await boot('./game.wasm?v=896bce59140e', document.getElementById('c'), say);
+  gone();
+} catch (e) {
+  console.error(e);
+  const why = String(e.message || e);
+  say(/^(Failed to fetch|NetworkError|Load failed|error loading|Importing a module)|network error|input stream|connection was lost|operation was aborted|is not a function/i.test(why)
+    ? 'The game could not be loaded. Look at the connection, then load the page again.'
+    : why);
+}
+</script>
+</body>
+</html>

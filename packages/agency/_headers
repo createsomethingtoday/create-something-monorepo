@@ -19,3 +19,30 @@
 /shivworks/*
   Cross-Origin-Opener-Policy: same-origin
   Cross-Origin-Embedder-Policy: require-corp
+
+/shivworks/
+  Cache-Control: public, max-age=0, must-revalidate
+
+/shivworks/index.html
+  Cache-Control: public, max-age=0, must-revalidate
+
+/shivworks/game.wasm
+  Cache-Control: public, max-age=31536000, immutable
+
+/shivworks/host.js
+  Cache-Control: public, max-age=31536000, immutable
+
+/shivworks/wgsl.wasm
+  Cache-Control: public, max-age=31536000, immutable
+
+/shivworks/*.bgi
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+/shivworks/*.glb
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+/shivworks/characters/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+/shivworks/moves/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
