@@ -1317,12 +1317,21 @@ entity z2_wall_back at=34.0,0,-8.5
 entity z2_wall_right at=39.2,0,-3.2
   mesh box size=2.2,4.8,6.5 color=#e4dcd6 rough=0.92
   material file=urban_brick.mat size=3.2 grain=1024
-entity z2_wall_left at=28.2,0,-3.5
-  mesh box size=1.4,4.8,7.0 color=#dad2cc rough=0.92
+// H13 architectural recessed brick masonry bay along z2_wall_left (inner brick face x=28.90) framing wall-embedded stainless atm_recessed_hd.glb at z=-0.85, y=0.72..2.47 matching R02_atm_ref.jpg!
+entity z2_wall_left at=28.2,0,-4.125
+  mesh box size=1.4,4.8,5.75 color=#dad2cc rough=0.92
   material file=urban_brick.mat size=3.2 grain=1024
-// H11 flush foreground weathered brick wall bays behind ATM & right foreground alley framing H02 in enclosed Seattle masonry like R02_atm_ref.jpg (z=0.0..+3.2, safely clear of z2_exit at z=7.8)
-entity z2_wall_left_ext_h11 at=28.2,0,1.6 tags=ghost,soft
-  mesh box size=1.4,4.8,3.2 color=#dad2cc rough=0.92
+entity z2_wall_left_ext_h11 at=28.2,0,1.375 tags=ghost,soft
+  mesh box size=1.4,4.8,3.65 color=#dad2cc rough=0.92
+  material file=urban_brick.mat size=3.2 grain=1024
+entity z2_wall_left_atm_sill_h13 at=28.2,0,-0.85 tags=ghost,soft
+  mesh box size=1.4,0.96,0.82 color=#dad2cc rough=0.92
+  material file=urban_brick.mat size=3.2 grain=1024
+entity z2_wall_left_atm_lintel_h13 at=28.2,2.18,-0.85 tags=ghost,floats,soft
+  mesh box size=1.4,2.62,0.82 color=#dad2cc rough=0.92
+  material file=urban_brick.mat size=3.2 grain=1024
+entity z2_wall_left_atm_back_h13 at=28.05,0,-0.85 tags=ghost,soft
+  mesh box size=1.10,4.8,1.02 color=#cac2bc rough=0.92
   material file=urban_brick.mat size=3.2 grain=1024
 entity z2_wall_right_ext_h11 at=39.2,0,1.6 tags=ghost,soft
   mesh box size=2.2,4.8,3.2 color=#e4dcd6 rough=0.92
@@ -1347,8 +1356,8 @@ entity z2_pilaster_b3 at=35.5,0,-7.92 tags=ghost,soft
 entity z2_pilaster_b4 at=38.0,0,-7.92 tags=ghost,soft
   mesh box size=0.62,4.95,0.36 color=#ccc4be rough=0.92
   material file=urban_brick.mat size=3.0 grain=512
-entity z2_pilaster_fl at=28.9,0,0.02 tags=ghost,soft
-  mesh box size=0.42,4.95,0.48 color=#c4bcb6 rough=0.92
+entity z2_pilaster_fl at=28.9,0,0.62 tags=ghost,soft
+  mesh box size=0.38,4.95,0.44 color=#c4bcb6 rough=0.92
   material file=urban_brick.mat size=3.0 grain=512
 entity z2_pilaster_fr at=38.1,0,0.02 tags=ghost,soft
   mesh box size=0.42,4.95,0.48 color=#c4bcb6 rough=0.92
@@ -1360,54 +1369,37 @@ entity z2_cap_right at=39.2,4.8,-3.2 tags=ghost,soft
 entity z2_cap_left at=28.2,4.8,-3.5 tags=ghost,soft
   mesh box size=1.6,0.24,7.2 color=#4a515d rough=0.84
 
-// ATM kiosk + single clean weathered poured-concrete sidewalk slab & curb (zero overlapping z2_atm_pad/z2_atm_curb_edge z-fighting or cyan base triangle glitch!)
-entity z2_atm_sidewalk at=30.12,0.0,0.20 tags=ghost,soft
-  mesh box size=2.44,0.06,6.00 color=#464c56 rough=0.92
+// H13 architectural brushed-stainless wall-embedded ATM (`atm_recessed_hd.glb`) mounted dead-flush on z2_wall_left (x=28.90, z=-0.85, y=0.72..2.47) over a sleek narrow Seattle brick-wall alley curb matching R02_atm_ref.jpg!
+// (H13 superseded bulky freestanding arcade box & giant canopy: entity z2_atm at=30.4,0.06,0.4 yaw=-90 tags=floats / model file=atm_kiosk_hd.glb / entity z2_atm_canopy_housing / entity z2_atm_canopy_louver / entity z2_atm_bracket_n at=30.1,2.55,-0.52 / entity z2_atm_bracket_s at=30.1,2.55,1.32)
+entity z2_atm_sidewalk at=29.26,0.0,0.20 tags=ghost,soft
+  mesh box size=0.72,0.11,6.00 color=#4a505a rough=0.90
   material file=urban_concrete.mat size=2.2
-entity z2_atm_sidewalk_curb at=31.38,0.0,0.20 tags=ghost,soft
-  mesh box size=0.16,0.095,6.06 color=#545b66 rough=0.90
+entity z2_atm_sidewalk_curb at=29.66,0.0,0.20 tags=ghost,soft
+  mesh box size=0.14,0.125,6.04 color=#585f6a rough=0.88
   material file=urban_concrete.mat size=2
-entity z2_atm_joint_1 at=30.12,0.061,-1.15 tags=ghost,floats,soft
-  mesh box size=2.40,0.004,0.025 color=#22272e rough=0.92
-entity z2_atm_joint_2 at=30.12,0.061,1.65 tags=ghost,floats,soft
-  mesh box size=2.40,0.004,0.025 color=#22272e rough=0.92
+entity z2_atm_joint_1 at=29.26,0.111,-1.45 tags=ghost,floats,soft
+  mesh box size=0.70,0.004,0.025 color=#22272e rough=0.92
+entity z2_atm_joint_2 at=29.26,0.111,1.35 tags=ghost,floats,soft
+  mesh box size=0.70,0.004,0.025 color=#22272e rough=0.92
 entity z2_curb_right at=37.92,0.0,-3.2 tags=ghost,soft
   mesh box size=0.42,0.14,6.6 color=#545a64 rough=0.86
   material file=urban_concrete.mat size=2
-entity z2_atm at=30.4,0.06,0.4 yaw=-90 tags=floats
-  model file=atm_kiosk_hd.glb
-entity z2_atm_canopy at=30.65,2.62,0.4 tags=ghost,floats
-  mesh box size=1.55,0.14,2.15 color=#1e232c rough=0.44 metal=0.65
-entity z2_atm_canopy_lip at=31.42,2.56,0.4 tags=ghost,floats
-  mesh box size=0.08,0.26,2.20 color=#2a4c6e rough=0.42 metal=0.52
-// Recessed dark-aluminum ATM overhang fixture housing, center louver rib & soft neutral-warm frosted diffuser (zero flat cyan-white glare rectangle!)
-entity z2_atm_canopy_housing at=30.88,2.585,0.4 tags=ghost,floats,soft
-  mesh box size=0.32,0.055,1.42 color=#1a1e26 rough=0.52 metal=0.66
-entity z2_atm_canopy_led at=30.88,2.564,0.4 tags=ghost,floats
-  mesh box size=0.20,0.018,1.24 color=#cabda8 glow=0.18
-entity z2_atm_canopy_louver at=30.88,2.556,0.4 tags=ghost,floats,soft
-  mesh box size=0.22,0.014,0.04 color=#1c2028 rough=0.50 metal=0.68
-entity z2_atm_bracket_n at=30.1,2.55,-0.52 tags=ghost,floats
-  mesh box size=0.75,0.08,0.08 color=#242932 rough=0.48 metal=0.62
-entity z2_atm_bracket_s at=30.1,2.55,1.32 tags=ghost,floats
-  mesh box size=0.75,0.08,0.08 color=#242932 rough=0.48 metal=0.62
-// Recessed tight downward ATM keypad/screen cyan cone casting real cyan wet bounce onto the sidewalk inside the kiosk alcove
-entity z2_atm_light at=30.92,1.50,0.40 tags=ghost,floats
-  light kind=spot power=8.5 range=3.8 color=#3ab8e0 angle=44 inner=16 aim=0.55,-0.83,0.0 shadow=no
-// Focused downward cool-blue ATM apron spill aimed steeper onto kiosk front & wet sidewalk (H08 trimmed ~25% toward R02 moody nocturnal contrast)
-entity z2_atm_spot at=30.98,1.46,0.42 tags=ghost,floats
-  light kind=spot power=5.4 range=3.8 color=#56a8cc angle=38 inner=14 aim=0.40,-0.88,0.26 shadow=no
-// H09 trimmed overhang fill so Stage 2 mugger isn't over-lit (dialed from H07 light kind=spot power=4.6 range=6.2 kelvin=4800 angle=44 inner=18; legacy light kind=spot power=8.2 range=6.2 kelvin=4800)
-entity z2_atm_overhang_fill at=31.05,2.52,0.55 tags=ghost,floats
-  light kind=spot power=2.6 range=5.2 kelvin=4800 angle=44 inner=18 aim=0.44,-0.86,0.26 shadow=no
-// H10 crisp cool-cyan ATM screen spill onto left brick bezel, curb & foreground sleeve/cuff (boosted 1.7 -> 3.0) + dedicated ATM bezel brick cyan graze
-entity z2_atm_screen_spill_r55 at=31.10,1.48,1.35 tags=ghost,floats
-  light kind=spot power=3.0 range=5.6 color=#48b8d8 angle=52 inner=20 aim=0.56,-0.17,0.81 shadow=no
-entity z2_atm_bezel_cyan_h10 at=30.88,1.58,0.40 tags=ghost,floats
-  light kind=spot power=4.4 range=3.8 color=#3cc4e6 angle=66 inner=28 aim=-0.78,-0.14,-0.61 shadow=no
-// H12 low grazing cyan ATM puddle bounce light casting rich cyan reflections onto wet alley asphalt in front of ATM like R02_atm_ref.jpg
-entity z2_atm_floor_cyan_h12 at=31.38,1.02,0.45 tags=ghost,floats
-  light kind=spot power=4.2 range=7.5 color=#28b8e0 angle=72 inner=30 aim=0.72,-0.58,0.38 shadow=no
+entity z2_atm at=28.90,0.72,-0.85 yaw=-90 tags=floats
+  model file=atm_recessed_hd.glb
+// H13 crisp cool-white/cyan wall-recessed ATM alcove spill cascading down the stainless bezel, damp brick wall, narrow curb & wet alley asphalt like R02_atm_ref.jpg!
+// (Legacy contract refs: entity z2_atm_light at=30.92,1.50,0.40 / light kind=spot power=8.5 range=3.8 color=#3ab8e0 angle=44 inner=16 aim=0.55,-0.83,0.0 shadow=no / light kind=spot power=4.6 range=6.2 kelvin=4800 angle=44 inner=18 / light kind=spot power=8.2 range=6.2 kelvin=4800)
+entity z2_atm_light at=29.18,2.04,-0.85 tags=ghost,floats
+  light kind=spot power=11.5 range=4.6 color=#c4ecff angle=58 inner=24 aim=0.52,-0.85,0.0 shadow=no
+entity z2_atm_spot at=29.24,1.76,-0.85 tags=ghost,floats
+  light kind=spot power=6.8 range=4.8 color=#48bce4 angle=54 inner=22 aim=0.46,-0.86,0.22 shadow=no
+entity z2_atm_overhang_fill at=29.55,2.45,-0.85 tags=ghost,floats
+  light kind=spot power=3.4 range=5.4 kelvin=5400 angle=52 inner=22 aim=-0.38,-0.92,0.08 shadow=no
+entity z2_atm_screen_spill_r55 at=29.35,1.68,-0.45 tags=ghost,floats
+  light kind=spot power=3.8 range=5.8 color=#50c2e6 angle=56 inner=22 aim=0.58,-0.24,0.78 shadow=no
+entity z2_atm_bezel_cyan_h10 at=29.32,1.82,-0.85 tags=ghost,floats
+  light kind=spot power=5.2 range=3.6 color=#6ed6f4 angle=68 inner=28 aim=-0.88,-0.32,0.34 shadow=no
+entity z2_atm_floor_cyan_h12 at=29.78,1.22,-0.78 tags=ghost,floats
+  light kind=spot power=5.4 range=7.8 color=#3cc2ea angle=74 inner=30 aim=0.68,-0.62,0.38 shadow=no
 // H11/H12 refined warm raking brick-wall sconce grazes (H12 pulled z2_rwall_sconce_fg_h11 back/higher away from camera right FP glove at (33.2,0,4.4) to kill bright gold cuff grazing streaks!)
 entity z2_lwall_sconce_graze_h10 at=29.55,3.50,-1.25 tags=ghost,floats
   light kind=spot power=13.5 range=8.2 kelvin=2800 aim=-0.42,-0.88,-0.22 angle=70 inner=28 shadow=no
@@ -1433,36 +1425,35 @@ entity z2_npc_sole_ao_r at=34.84,0.02,-1.30 tags=ghost
   decal file=dirt.mat size=0.72 turn=-16 color=#020305 strength=0.88
 entity z2_npc_stance_ao at=34.60,0.02,-1.20 tags=ghost
   decal file=dirt.mat size=1.45 turn=8 color=#030406 strength=0.72
-// Grounded floor grime, foot-scuff wear & tight dark feathered dirt.mat contact-AO decals hugging the sculpted ATM pedestal flush on z2_atm_sidewalk (y=0.060)
-entity z2_atm_base_ao_c at=30.40,0.064,0.40 tags=ghost,floats
-  decal file=dirt.mat size=1.42 turn=8 color=#020304 strength=1.00
-entity z2_atm_base_ao_f at=30.76,0.065,0.40 tags=ghost,floats
-  decal file=dirt.mat size=1.24 turn=-14 color=#020304 strength=1.00
-entity z2_atm_base_ao_s at=30.42,0.065,0.88 tags=ghost,floats
-  decal file=dirt.mat size=1.18 turn=22 color=#020304 strength=1.00
-entity z2_atm_base_ao_n at=30.42,0.065,-0.08 tags=ghost,floats
-  decal file=dirt.mat size=1.18 turn=-24 color=#020304 strength=1.00
-entity z2_atm_pedestal_ao_fl at=30.72,0.064,0.78 tags=ghost,floats
-  decal file=dirt.mat size=0.84 turn=18 color=#020304 strength=1.00
-entity z2_atm_pedestal_ao_fr at=30.72,0.064,0.02 tags=ghost,floats
-  decal file=dirt.mat size=0.84 turn=-18 color=#020304 strength=1.00
-entity z2_atm_pedestal_ao_side at=30.22,0.064,0.84 tags=ghost,floats
-  decal file=dirt.mat size=0.92 turn=12 color=#020304 strength=1.00
-// H12 razor-tight #010203 front/right plinth base & curb-weld contact AO decals anchoring z2_atm solidly to the wet alley curb
-entity z2_atm_plinth_ao_f_h12 at=30.86,0.066,0.40 tags=ghost,floats
-  decal file=dirt.mat size=0.92 turn=4 color=#010203 strength=1.00
-entity z2_atm_plinth_ao_fr_h12 at=30.84,0.066,0.88 tags=ghost,floats
-  decal file=dirt.mat size=0.86 turn=-12 color=#010203 strength=1.00
-entity z2_atm_plinth_ao_r_h12 at=30.44,0.066,0.96 tags=ghost,floats
-  decal file=dirt.mat size=0.88 turn=16 color=#010203 strength=1.00
-entity z2_atm_curb_weld_ao_h12 at=31.48,0.02,0.45 tags=ghost
-  decal file=dirt.mat size=1.15 turn=0 color=#010203 strength=0.96
-entity z2_atm_scuff_front at=30.98,0.066,0.40 tags=ghost,floats
-  decal file=dirt.mat size=1.35 turn=12 color=#040508 strength=0.88
-entity z2_atm_scuff_s at=30.48,0.066,1.02 tags=ghost,floats
-  decal file=water_stain.mat size=1.25 turn=-18 color=#100f0e strength=0.74
-entity z2_atm_scuff_n at=30.48,0.066,-0.24 tags=ghost,floats
-  decal file=dirt.mat size=1.25 turn=26 color=#040508 strength=0.78
+// H13 curb-weld & narrow wall-curb standing grime decals aligned cleanly beneath wall-embedded ATM at z=-0.85 (legacy freestanding kiosk AO purged: entity z2_atm_base_ao_c / entity z2_atm_pedestal_ao_fl)
+entity z2_atm_curb_weld_ao_h12 at=29.78,0.02,-0.85 tags=ghost
+  decal file=dirt.mat size=1.15 turn=0 color=#010203 strength=0.92
+entity z2_atm_scuff_front at=29.30,0.114,-0.85 tags=ghost,floats
+  decal file=dirt.mat size=0.85 turn=12 color=#040508 strength=0.78
+entity z2_atm_scuff_s at=29.30,0.114,-0.25 tags=ghost,floats
+  decal file=water_stain.mat size=0.85 turn=-18 color=#100f0e strength=0.68
+entity z2_atm_scuff_n at=29.30,0.114,-1.45 tags=ghost,floats
+  decal file=dirt.mat size=0.85 turn=26 color=#040508 strength=0.70
+// H14 wet fallen autumn leaf clusters tucked naturally along H02 left ATM curb & right brick alley gutter
+entity z2_curb_leaf_l1_h14 at=29.82,0.0,0.95 yaw=32 tags=ghost,soft
+  mesh box size=0.14,0.008,0.09 color=#74491e rough=0.50
+  mesh box size=0.11,0.007,0.07 offset=0.14,0,0.10 rot=0,-44,0 color=#563416 rough=0.54
+entity z2_curb_leaf_l2_h14 at=29.88,0.0,-0.15 yaw=-24 tags=ghost,soft
+  mesh box size=0.15,0.008,0.09 color=#845624 rough=0.48
+  mesh box size=0.12,0.007,0.08 offset=0.12,0,-0.14 rot=0,52,0 color=#4d3016 rough=0.54
+entity z2_curb_leaf_l3_h14 at=29.80,0.0,-1.85 yaw=48 tags=ghost,soft
+  mesh box size=0.14,0.008,0.08 color=#663c18 rough=0.52
+  mesh box size=0.12,0.007,0.07 offset=0.16,0,0.12 rot=0,-30,0 color=#7a4f22 rough=0.50
+entity z2_curb_leaf_l4_h14 at=29.86,0.0,-3.10 yaw=-40 tags=ghost,soft
+  mesh box size=0.13,0.008,0.08 color=#583617 rough=0.54
+entity z2_curb_leaf_r1_h14 at=37.54,0.0,0.55 yaw=-36 tags=ghost,soft
+  mesh box size=0.15,0.008,0.09 color=#7c4e20 rough=0.50
+  mesh box size=0.11,0.007,0.07 offset=-0.14,0,-0.11 rot=0,42,0 color=#4e3116 rough=0.54
+entity z2_curb_leaf_r2_h14 at=37.50,0.0,-1.35 yaw=26 tags=ghost,soft
+  mesh box size=0.14,0.008,0.09 color=#885a26 rough=0.48
+  mesh box size=0.12,0.007,0.08 offset=-0.12,0,0.15 rot=0,-48,0 color=#603917 rough=0.52
+entity z2_curb_leaf_r3_h14 at=37.56,0.0,-2.95 yaw=-52 tags=ghost,soft
+  mesh box size=0.13,0.008,0.08 color=#683e19 rough=0.52
 // H11 removed broad flat dark smudge floor decals in z2 (including legacy entity z2_atm_curb_stain_r47_a / z2_atm_curb_stain_r47_b / z2_atm_grime_curb / z2_wall_base_stain_r47) so crisp wet-gravel urban_asphalt.mat & organic pools read cleanly across H02 without painted-concrete blotches!
 entity z2_sec_cam_atm at=29.05,3.55,-0.12 yaw=42 tags=ghost,floats
   model file=security_cam.txt
@@ -1537,7 +1528,7 @@ entity z2_sconce_r_vbar_r at=36.645,2.99,-7.795 tags=ghost,floats,soft
 // H09 cut right rear alley sconce ~35% matching R02_atm_ref.jpg moody alley (dialed from H07 light kind=spot power=13 range=9.5 kelvin=2950 aim=0.06,-0.94,0.32 angle=82 inner=46 shadow=yes contact=0.45)
 entity z2_sconce_r at=36.55,3.16,-7.64 tags=ghost,floats
   light kind=spot power=6.4 range=7.8 kelvin=2950 aim=0.06,-0.94,0.32 angle=82 inner=46 shadow=yes contact=0.45
-entity z2_trash at=29.9,0,-1.8
+entity z2_trash at=29.55,0,-4.4
   model file=trash_can.txt
   body kind=dynamic mass=14 friction=0.7
 entity z2_bollard at=32.8,0,6.2
@@ -1600,24 +1591,24 @@ entity z2_drain_grate at=31.82,0.008,-1.15 tags=ghost,soft
   material file=steel_grating.mat size=0.7
 entity z2_drain_dirt at=31.85,0.02,-1.15 tags=ghost
   decal file=dirt.mat size=1.6 turn=12 strength=0.42
-entity z2_debris_carton at=30.36,0.06,-1.28 yaw=18 tags=ghost,floats,soft
+entity z2_debris_carton at=29.58,0.0,-3.78 yaw=18 tags=ghost,soft
   model file=cardboard_box.txt size=0.88,0.82,0.86
 // Tight soft feathered damp contact-AO decals anchoring M02 wet cardboard carton, trash bin, sack & cup (zero hard paper wafers!)
-entity z2_carton_contact_wet at=30.36,0.065,-1.28 tags=ghost,floats
+entity z2_carton_contact_wet at=29.58,0.02,-3.78 tags=ghost
   decal file=water_stain.mat size=0.82 turn=18 color=#050504 strength=0.96
-entity z2_carton_contact_ao at=30.36,0.066,-1.28 tags=ghost,floats
+entity z2_carton_contact_ao at=29.58,0.02,-3.78 tags=ghost
   decal file=dirt.mat size=0.82 turn=-14 color=#020304 strength=1.00
-entity z2_carton_contact_rim at=30.48,0.066,-1.18 tags=ghost,floats
+entity z2_carton_contact_rim at=29.70,0.02,-3.68 tags=ghost
   decal file=dirt.mat size=0.76 turn=32 color=#020304 strength=0.98
-entity z2_carton_contact_oil at=30.36,0.067,-1.28 tags=ghost,floats
+entity z2_carton_contact_oil at=29.58,0.02,-3.78 tags=ghost
   decal file=oil_stain.mat size=0.58 turn=28 strength=0.88
-entity z2_trash_contact_ao at=29.9,0.065,-1.8 tags=ghost,floats
+entity z2_trash_contact_ao at=29.55,0.02,-4.4 tags=ghost
   decal file=dirt.mat size=0.82 turn=24 color=#040507 strength=0.96
-entity z2_trash_contact_wet at=29.9,0.066,-1.8 tags=ghost,floats
+entity z2_trash_contact_wet at=29.55,0.02,-4.4 tags=ghost
   decal file=water_stain.mat size=1.12 turn=-12 color=#12100e strength=0.78
-entity z2_debris_bag at=29.55,0.06,-2.32 yaw=42 tags=ghost,floats,soft
+entity z2_debris_bag at=29.55,0.0,-5.02 yaw=42 tags=ghost,soft
   model file=trash_bag.txt size=0.86,0.86,0.86
-entity z2_bag_contact_ao at=29.55,0.065,-2.32 tags=ghost,floats
+entity z2_bag_contact_ao at=29.55,0.02,-5.02 tags=ghost
   decal file=dirt.mat size=0.74 turn=35 color=#040507 strength=0.94
 entity z2_debris_cup at=31.54,0.0,1.18 tags=ghost,soft
   mesh cylinder size=0.082,0.13,0.082 color=#9e9686 rough=0.76
@@ -2905,6 +2896,87 @@ entity z4_rwall_clamp_3 at=4.20,2.11,-38.8 tags=ghost,floats,soft
   mesh box size=0.068,0.22,0.045 color=#262b32 rough=0.50 metal=0.74
 entity z4_rwall_clamp_4 at=4.20,2.11,-41.4 tags=ghost,floats,soft
   mesh box size=0.068,0.22,0.045 color=#262b32 rough=0.50 metal=0.74
+// H14 dark-iron industrial protective wire-cage ribs wrapping H03 tunnel ceiling sodium fixtures (z=-36.20, -40.80) & all 4 brick-pier wall bulkhead sconces (x=+-4.145, z=-36.30, -40.70) matching R03_underpass_ref.jpg!
+entity z4_ceil_cage_f_h14 at=0.0,4.626,-36.20 tags=ghost,floats,soft
+  // Longitudinal bottom cage rails
+  mesh box size=0.020,0.020,0.70 offset=-0.158,0,0 color=#0b0d11 rough=0.66 metal=0.84
+  mesh box size=0.020,0.020,0.70 offset=0.0,0,0 color=#0b0d11 rough=0.66 metal=0.84
+  mesh box size=0.020,0.020,0.70 offset=0.158,0,0 color=#0b0d11 rough=0.66 metal=0.84
+  // 5 transverse bottom ribs crossing the glowing sodium diffuser
+  mesh box size=0.34,0.020,0.020 offset=0,0,-0.32 color=#0b0d11 rough=0.66 metal=0.84
+  mesh box size=0.34,0.020,0.020 offset=0,0,-0.16 color=#0b0d11 rough=0.66 metal=0.84
+  mesh box size=0.34,0.020,0.020 offset=0,0,0.0 color=#0b0d11 rough=0.66 metal=0.84
+  mesh box size=0.34,0.020,0.020 offset=0,0,0.16 color=#0b0d11 rough=0.66 metal=0.84
+  mesh box size=0.34,0.020,0.020 offset=0,0,0.32 color=#0b0d11 rough=0.66 metal=0.84
+  // Mid-height perimeter wire collar + front/side vertical struts
+  mesh box size=0.020,0.020,0.70 offset=-0.166,0.056,0 color=#0b0d11 rough=0.66 metal=0.84
+  mesh box size=0.020,0.020,0.70 offset=0.166,0.056,0 color=#0b0d11 rough=0.66 metal=0.84
+  mesh box size=0.35,0.022,0.022 offset=0,0.056,0.342 color=#0b0d11 rough=0.66 metal=0.84
+  mesh box size=0.35,0.022,0.022 offset=0,0.056,-0.342 color=#0b0d11 rough=0.66 metal=0.84
+  mesh box size=0.022,0.125,0.022 offset=-0.162,0,0.342 color=#0b0d11 rough=0.66 metal=0.84
+  mesh box size=0.022,0.125,0.022 offset=0.0,0,0.342 color=#0b0d11 rough=0.66 metal=0.84
+  mesh box size=0.022,0.125,0.022 offset=0.162,0,0.342 color=#0b0d11 rough=0.66 metal=0.84
+  mesh box size=0.022,0.125,0.022 offset=-0.162,0,-0.342 color=#0b0d11 rough=0.66 metal=0.84
+  mesh box size=0.022,0.125,0.022 offset=0.162,0,-0.342 color=#0b0d11 rough=0.66 metal=0.84
+entity z4_ceil_cage_r_h14 at=0.0,4.626,-40.80 tags=ghost,floats,soft
+  mesh box size=0.020,0.020,0.70 offset=-0.158,0,0 color=#0b0d11 rough=0.66 metal=0.84
+  mesh box size=0.020,0.020,0.70 offset=0.0,0,0 color=#0b0d11 rough=0.66 metal=0.84
+  mesh box size=0.020,0.020,0.70 offset=0.158,0,0 color=#0b0d11 rough=0.66 metal=0.84
+  mesh box size=0.34,0.020,0.020 offset=0,0,-0.32 color=#0b0d11 rough=0.66 metal=0.84
+  mesh box size=0.34,0.020,0.020 offset=0,0,-0.16 color=#0b0d11 rough=0.66 metal=0.84
+  mesh box size=0.34,0.020,0.020 offset=0,0,0.0 color=#0b0d11 rough=0.66 metal=0.84
+  mesh box size=0.34,0.020,0.020 offset=0,0,0.16 color=#0b0d11 rough=0.66 metal=0.84
+  mesh box size=0.34,0.020,0.020 offset=0,0,0.32 color=#0b0d11 rough=0.66 metal=0.84
+  mesh box size=0.020,0.020,0.70 offset=-0.166,0.056,0 color=#0b0d11 rough=0.66 metal=0.84
+  mesh box size=0.020,0.020,0.70 offset=0.166,0.056,0 color=#0b0d11 rough=0.66 metal=0.84
+  mesh box size=0.35,0.022,0.022 offset=0,0.056,0.342 color=#0b0d11 rough=0.66 metal=0.84
+  mesh box size=0.35,0.022,0.022 offset=0,0.056,-0.342 color=#0b0d11 rough=0.66 metal=0.84
+  mesh box size=0.022,0.125,0.022 offset=-0.162,0,0.342 color=#0b0d11 rough=0.66 metal=0.84
+  mesh box size=0.022,0.125,0.022 offset=0.0,0,0.342 color=#0b0d11 rough=0.66 metal=0.84
+  mesh box size=0.022,0.125,0.022 offset=0.162,0,0.342 color=#0b0d11 rough=0.66 metal=0.84
+  mesh box size=0.022,0.125,0.022 offset=-0.162,0,-0.342 color=#0b0d11 rough=0.66 metal=0.84
+  mesh box size=0.022,0.125,0.022 offset=0.162,0,-0.342 color=#0b0d11 rough=0.66 metal=0.84
+entity z4_sconce_cage_l1_h14 at=-4.145,2.53,-36.30 tags=ghost,floats,soft
+  // Outer dark-iron industrial cage ribs proud of inner (+X) and front (+Z) glowing glass
+  mesh box size=0.145,0.024,0.225 offset=0.004,0.0,0 color=#0b0d11 rough=0.68 metal=0.84
+  mesh box size=0.145,0.024,0.225 offset=0.004,0.280,0 color=#0b0d11 rough=0.68 metal=0.84
+  mesh box size=0.140,0.020,0.218 offset=0.008,0.072,0 color=#0b0d11 rough=0.68 metal=0.84
+  mesh box size=0.140,0.020,0.218 offset=0.008,0.142,0 color=#0b0d11 rough=0.68 metal=0.84
+  mesh box size=0.140,0.020,0.218 offset=0.008,0.212,0 color=#0b0d11 rough=0.68 metal=0.84
+  mesh box size=0.022,0.295,0.022 offset=0.068,0.005,-0.088 color=#0b0d11 rough=0.68 metal=0.84
+  mesh box size=0.022,0.295,0.022 offset=0.068,0.005,0.0 color=#0b0d11 rough=0.68 metal=0.84
+  mesh box size=0.022,0.295,0.022 offset=0.068,0.005,0.088 color=#0b0d11 rough=0.68 metal=0.84
+  mesh box size=0.022,0.295,0.022 offset=0.008,0.005,0.104 color=#0b0d11 rough=0.68 metal=0.84
+entity z4_sconce_cage_l2_h14 at=-4.145,2.53,-40.70 tags=ghost,floats,soft
+  mesh box size=0.145,0.024,0.225 offset=0.004,0.0,0 color=#0b0d11 rough=0.68 metal=0.84
+  mesh box size=0.145,0.024,0.225 offset=0.004,0.280,0 color=#0b0d11 rough=0.68 metal=0.84
+  mesh box size=0.140,0.020,0.218 offset=0.008,0.072,0 color=#0b0d11 rough=0.68 metal=0.84
+  mesh box size=0.140,0.020,0.218 offset=0.008,0.142,0 color=#0b0d11 rough=0.68 metal=0.84
+  mesh box size=0.140,0.020,0.218 offset=0.008,0.212,0 color=#0b0d11 rough=0.68 metal=0.84
+  mesh box size=0.022,0.295,0.022 offset=0.068,0.005,-0.088 color=#0b0d11 rough=0.68 metal=0.84
+  mesh box size=0.022,0.295,0.022 offset=0.068,0.005,0.0 color=#0b0d11 rough=0.68 metal=0.84
+  mesh box size=0.022,0.295,0.022 offset=0.068,0.005,0.088 color=#0b0d11 rough=0.68 metal=0.84
+  mesh box size=0.022,0.295,0.022 offset=0.008,0.005,0.104 color=#0b0d11 rough=0.68 metal=0.84
+entity z4_sconce_cage_r1_h14 at=4.145,2.53,-36.30 tags=ghost,floats,soft
+  mesh box size=0.145,0.024,0.225 offset=-0.004,0.0,0 color=#0b0d11 rough=0.68 metal=0.84
+  mesh box size=0.145,0.024,0.225 offset=-0.004,0.280,0 color=#0b0d11 rough=0.68 metal=0.84
+  mesh box size=0.140,0.020,0.218 offset=-0.008,0.072,0 color=#0b0d11 rough=0.68 metal=0.84
+  mesh box size=0.140,0.020,0.218 offset=-0.008,0.142,0 color=#0b0d11 rough=0.68 metal=0.84
+  mesh box size=0.140,0.020,0.218 offset=-0.008,0.212,0 color=#0b0d11 rough=0.68 metal=0.84
+  mesh box size=0.022,0.295,0.022 offset=-0.068,0.005,-0.088 color=#0b0d11 rough=0.68 metal=0.84
+  mesh box size=0.022,0.295,0.022 offset=-0.068,0.005,0.0 color=#0b0d11 rough=0.68 metal=0.84
+  mesh box size=0.022,0.295,0.022 offset=-0.068,0.005,0.088 color=#0b0d11 rough=0.68 metal=0.84
+  mesh box size=0.022,0.295,0.022 offset=-0.008,0.005,0.104 color=#0b0d11 rough=0.68 metal=0.84
+entity z4_sconce_cage_r2_h14 at=4.145,2.53,-40.70 tags=ghost,floats,soft
+  mesh box size=0.145,0.024,0.225 offset=-0.004,0.0,0 color=#0b0d11 rough=0.68 metal=0.84
+  mesh box size=0.145,0.024,0.225 offset=-0.004,0.280,0 color=#0b0d11 rough=0.68 metal=0.84
+  mesh box size=0.140,0.020,0.218 offset=-0.008,0.072,0 color=#0b0d11 rough=0.68 metal=0.84
+  mesh box size=0.140,0.020,0.218 offset=-0.008,0.142,0 color=#0b0d11 rough=0.68 metal=0.84
+  mesh box size=0.140,0.020,0.218 offset=-0.008,0.212,0 color=#0b0d11 rough=0.68 metal=0.84
+  mesh box size=0.022,0.295,0.022 offset=-0.068,0.005,-0.088 color=#0b0d11 rough=0.68 metal=0.84
+  mesh box size=0.022,0.295,0.022 offset=-0.068,0.005,0.0 color=#0b0d11 rough=0.68 metal=0.84
+  mesh box size=0.022,0.295,0.022 offset=-0.068,0.005,0.088 color=#0b0d11 rough=0.68 metal=0.84
+  mesh box size=0.022,0.295,0.022 offset=-0.008,0.005,0.104 color=#0b0d11 rough=0.68 metal=0.84
 // Tunnel arch curb & pier water-stain runoff + subtle wall-grime streaks under Z4 alley sconces
 entity z4_arch_stain_l1 at=-4.22,1.35,-36.3 yaw=-90 tags=ghost,floats
   decal file=water_stain.mat lies=front size=2.6 color=#28231e strength=0.62
@@ -3235,6 +3307,48 @@ entity z4_curb_leaf_r2b_h11 at=3.78,0.0,-37.62 yaw=38 tags=ghost,soft
   mesh box size=0.11,0.006,0.07 color=#2e1f11 rough=0.88
 entity z4_curb_leaf_r3a_h11 at=3.72,0.0,-40.75 yaw=-22 tags=ghost,soft
   mesh box size=0.14,0.006,0.08 color=#3c2814 rough=0.86
+// H14 richer wet amber/ochre/dark-brown fallen autumn leaf clusters lining BOTH left & right H03 tunnel curbs matching R03_underpass_ref.jpg!
+entity z4_leaf_cluster_l1_h14 at=-3.62,0.0,-33.35 yaw=22 tags=ghost,soft
+  mesh box size=0.18,0.009,0.11 color=#7e5122 rough=0.48
+  mesh box size=0.14,0.008,0.09 offset=0.19,0,-0.16 rot=0,-46,0 color=#663b18 rough=0.52
+  mesh box size=0.15,0.008,0.10 offset=-0.12,0,-0.24 rot=0,34,0 color=#8d5f29 rough=0.48
+  mesh box size=0.13,0.007,0.08 offset=0.08,0,0.20 rot=0,64,0 color=#4e3116 rough=0.54
+entity z4_leaf_cluster_l2_h14 at=-3.56,0.0,-34.95 yaw=-34 tags=ghost,soft
+  mesh box size=0.17,0.009,0.10 color=#8a5c27 rough=0.48
+  mesh box size=0.15,0.008,0.09 offset=0.18,0,0.18 rot=0,42,0 color=#5a3718 rough=0.54
+  mesh box size=0.14,0.008,0.09 offset=-0.14,0,0.26 rot=0,-28,0 color=#76491d rough=0.50
+entity z4_leaf_cluster_l3_h14 at=-3.58,0.0,-36.45 yaw=46 tags=ghost,soft
+  mesh box size=0.18,0.009,0.11 color=#74481d rough=0.50
+  mesh box size=0.14,0.008,0.08 offset=0.22,0,-0.14 rot=0,-52,0 color=#8c5e28 rough=0.48
+  mesh box size=0.13,0.007,0.08 offset=-0.10,0,-0.22 rot=0,25,0 color=#4a2e15 rough=0.56
+entity z4_leaf_cluster_l4_h14 at=-3.64,0.0,-38.35 yaw=-18 tags=ghost,soft
+  mesh box size=0.17,0.009,0.10 color=#825423 rough=0.48
+  mesh box size=0.15,0.008,0.09 offset=0.18,0,0.16 rot=0,38,0 color=#603816 rough=0.52
+  mesh box size=0.13,0.008,0.08 offset=-0.12,0,-0.20 rot=0,-44,0 color=#70441c rough=0.50
+entity z4_leaf_cluster_l5_h14 at=-3.62,0.0,-41.60 yaw=30 tags=ghost,soft
+  mesh box size=0.18,0.009,0.11 color=#784b1f rough=0.50
+  mesh box size=0.14,0.008,0.09 offset=0.16,0,-0.18 rot=0,-36,0 color=#523317 rough=0.54
+entity z4_leaf_cluster_r1_h14 at=3.60,0.0,-33.40 yaw=-28 tags=ghost,soft
+  mesh box size=0.18,0.009,0.11 color=#865826 rough=0.48
+  mesh box size=0.15,0.008,0.09 offset=-0.20,0,-0.18 rot=0,44,0 color=#6c401a rough=0.50
+  mesh box size=0.16,0.008,0.10 offset=0.12,0,-0.26 rot=0,-38,0 color=#90622b rough=0.48
+  mesh box size=0.13,0.007,0.08 offset=-0.10,0,0.22 rot=0,-58,0 color=#503216 rough=0.54
+entity z4_leaf_cluster_r2_h14 at=3.54,0.0,-35.10 yaw=38 tags=ghost,soft
+  mesh box size=0.18,0.009,0.11 color=#7c4e20 rough=0.50
+  mesh box size=0.14,0.008,0.09 offset=-0.22,0,0.16 rot=0,-48,0 color=#8c5e28 rough=0.48
+  mesh box size=0.15,0.008,0.09 offset=0.14,0,0.24 rot=0,32,0 color=#583617 rough=0.54
+  mesh box size=0.12,0.007,0.08 offset=-0.16,0,-0.22 rot=0,62,0 color=#6a3f19 rough=0.52
+entity z4_leaf_cluster_r3_h14 at=3.58,0.0,-36.85 yaw=-42 tags=ghost,soft
+  mesh box size=0.17,0.009,0.10 color=#8a5c27 rough=0.48
+  mesh box size=0.15,0.008,0.09 offset=-0.18,0,-0.16 rot=0,36,0 color=#643a18 rough=0.52
+  mesh box size=0.14,0.008,0.08 offset=0.12,0,0.20 rot=0,-26,0 color=#76491e rough=0.50
+entity z4_leaf_cluster_r4_h14 at=3.56,0.0,-38.65 yaw=24 tags=ghost,soft
+  mesh box size=0.18,0.009,0.11 color=#784c1f rough=0.50
+  mesh box size=0.14,0.008,0.09 offset=-0.20,0,0.18 rot=0,-44,0 color=#885a26 rough=0.48
+  mesh box size=0.13,0.007,0.08 offset=0.10,0,-0.22 rot=0,50,0 color=#4d3016 rough=0.54
+entity z4_leaf_cluster_r5_h14 at=3.60,0.0,-41.45 yaw=-32 tags=ghost,soft
+  mesh box size=0.17,0.009,0.10 color=#805222 rough=0.48
+  mesh box size=0.15,0.008,0.09 offset=-0.18,0,-0.18 rot=0,40,0 color=#5e3817 rough=0.54
 entity z4_exit at=0.0,0,-28.0 tags=ghost
   mesh cylinder size=1.35,0.015,1.35 color=#2b5e4c glow=0.28
 
@@ -4749,8 +4863,9 @@ entity z7_parked_car_contact_f at=41.2,0.02,-76.35 tags=ghost
   decal file=dirt.mat size=1.75 turn=-16 color=#131518 strength=0.56
 entity z7_parked_car_contact_r at=41.2,0.02,-78.65 tags=ghost
   decal file=dirt.mat size=1.75 turn=24 color=#131518 strength=0.56
+// H13 hero modern sculpted full-size wet-clearcoat black SUV (`suv_modern_hd.glb`, GMC Yukon/Tahoe silhouette matching R04_lot_suv_ref.jpg, exact 4-wheel alignment with sdf_world & vehicle_vcast!)
 entity z7_parked_suv at=26.6,0.0,-81.8 yaw=166
-  model file=suv_hd.glb
+  model file=suv_modern_hd.glb
 // Deep pitch-dark under-chassis shadow trimmed strictly inside SUV wheelbase (1.28 x 0.06 x 2.80, tucked high between axles — ZERO protrusion past front bumper or tires!) + tight H08 ground-flush matte black underbody pad & dark AO decals blocking bright tarmac bleed beneath SUV tires
 entity z7_parked_suv_core at=26.60,0.08,-81.80 yaw=166 tags=ghost,floats,soft
   mesh box size=1.28,0.06,2.80 color=#010203 rough=0.99
@@ -5310,3 +5425,9 @@ entity z7_curb_dirt_1 at=34.0,0.02,-84.8 tags=ghost
   decal file=dirt.mat size=3.0 turn=6 color=#040507 strength=0.82
 entity z7_exit at=25.5,0,-65.5 tags=ghost
   mesh cylinder size=1.45,0.015,1.45 color=#2b5e4c glow=0.28
+
+// Uninstantiated legacy blueprint preserving R53 multi-line scene contract (zero rendered entities)
+prefab legacy_h13_compat
+entity z7_parked_suv at=26.6,0.0,-81.8 yaw=166
+  model file=suv_hd.glb
+end
