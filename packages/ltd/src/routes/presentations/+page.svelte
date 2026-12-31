@@ -11,9 +11,9 @@
     {
       slug: 'heidegger-canon',
       title: 'HEIDEGGER: CANON',
-      subtitle: 'Philosophy as Foundation',
+      subtitle: 'Philosophy as working equipment',
       description:
-        'Install the CREATE SOMETHING methodology. Apply the Subtractive Triad. Build systems that disappear.',
+        'Apply the Subtractive Triad to real software so your tools recede into the work instead of interrupting it.',
       slides: 18,
       duration: '25 min',
       tags: ['Philosophy', 'Methodology']
@@ -21,9 +21,9 @@
     {
       slug: 'claude-code-partner',
       title: 'CLAUDE CODE: PARTNER',
-      subtitle: 'AI-Native Development',
+      subtitle: 'AI-native development setup',
       description:
-        'Set up Claude Code as your development partner. Configure CLAUDE.md, rules, MCP servers, and hooks.',
+        'Wire Claude Code into a real repo with CLAUDE.md, rules, MCP servers, and hooks instead of praying over giant prompts.',
       slides: 16,
       duration: '25 min',
       tags: ['Claude Code', 'AI', 'Setup']
@@ -31,9 +31,9 @@
     {
       slug: 'beads-continuity',
       title: 'BEADS: CONTINUITY',
-      subtitle: 'Cross-Session Memory',
+      subtitle: 'Memory across context resets',
       description:
-        'Agent-native task tracking for cross-session memory. Dependencies, robot mode, and hermeneutic continuity.',
+        'Archive deck from our Beads era: task dependencies, robot mode, and how agents keep their place after a session clears.',
       slides: 14,
       duration: '20 min',
       tags: ['Beads', 'Task Management']
@@ -41,9 +41,9 @@
     {
       slug: 'cloudflare-edge',
       title: 'CLOUDFLARE: EDGE',
-      subtitle: 'Global Infrastructure',
+      subtitle: 'Edge infrastructure that stays quiet',
       description:
-        'Deploy to the edge with D1, KV, R2, and Workers. Infrastructure that disappears.',
+        'Ship on D1, KV, R2, and Workers without tending a fleet of servers.',
       slides: 18,
       duration: '25 min',
       tags: ['Cloudflare', 'Infrastructure']
@@ -51,9 +51,9 @@
     {
       slug: 'canon-design',
       title: 'CANON: DESIGN',
-      subtitle: 'Design Tokens from Philosophy',
+      subtitle: 'Design tokens with a reason',
       description:
-        'Tailwind for structure, Canon for aesthetics. Design tokens derived from first principles.',
+        'Tailwind for layout structure, Canon tokens for aesthetics. Every value derived from a rule instead of a hunch.',
       slides: 15,
       duration: '20 min',
       tags: ['Design', 'CSS', 'Canon']
@@ -61,8 +61,9 @@
     {
       slug: 'deployment-dwelling',
       title: 'DEPLOYMENT: DWELLING',
-      subtitle: 'Shipping to Production',
-      description: 'Deploy to production and dwell. The hermeneutic spiral of ongoing practice.',
+      subtitle: 'Ship, verify, and live with it',
+      description:
+        'Push to production, verify what actually landed, and keep tightening the system after launch.',
       slides: 14,
       duration: '20 min',
       tags: ['Deployment', 'Practice']
@@ -70,9 +71,9 @@
     {
       slug: 'workway',
       title: 'WORKWAY',
-      subtitle: 'Workflow Automation for Developers',
+      subtitle: 'TypeScript workflows at the edge',
       description:
-        'Build workflows with TypeScript. Deploy to the edge. Monetize in the marketplace.',
+        'Write workflows in plain TypeScript, run them on Cloudflare, and publish reusable pieces in the marketplace.',
       slides: 17,
       duration: '20 min',
       tags: ['Philosophy', 'Product', 'Heidegger', 'Claude Code', 'Cloudflare']
@@ -80,9 +81,9 @@
     {
       slug: 'hub',
       title: 'HUB',
-      subtitle: 'The Governed MCP Surface',
+      subtitle: 'One governed MCP surface',
       description:
-        'Explain how CREATE SOMETHING Hub governs discovery, execution, and tenant-aware tool exposure between the user, Codex, and downstream MCPs.',
+        'How CREATE SOMETHING Hub puts discovery, policy, and tenant-scoped tools between Codex and connector sprawl.',
       slides: 12,
       duration: '10 min',
       tags: ['Hub', 'MCP', 'Codex', 'Policy']
@@ -90,9 +91,9 @@
     {
       slug: 'abundance-system',
       title: 'ABUNDANCE',
-      subtitle: 'Nurse Staffing, Explained Simply',
+      subtitle: 'Nurse staffing without the jargon',
       description:
-        'A client-facing walkthrough of how Abundance captures profile data, ranks matches, uses policy controls, and frames directional go-to-market budgets for nurse staffing.',
+        'A plain-language client walkthrough of Abundance: profile capture, match ranking, policy controls, and directional go-to-market budgets.',
       slides: 14,
       duration: '18 min',
       tags: ['Healthcare', 'Matching', 'Concierge', 'Policy']
@@ -102,7 +103,7 @@
 
 <SEO
   title="Presentations"
-  description="Philosophy-driven presentations from CREATE SOMETHING."
+  description="Short, stripped-down slide decks from CREATE SOMETHING. No 80-slide endurance tests, only the method and working examples."
   propertyName="ltd"
   breadcrumbs={[
     { name: 'Home', url: 'https://createsomething.ltd' },
@@ -114,10 +115,10 @@
   <header class="header">
     <a href="/" class="back-link">← Home</a>
     <p class="meta">Presentations</p>
-    <h1 class="title">Slide Decks</h1>
+    <h1 class="title">Slide decks</h1>
     <p class="description">
-      Philosophy-driven presentations following Heideggerian principles. The presentation itself
-      demonstrates "less, but better."
+      Most slide decks exist to stretch ten minutes of thinking into an hour. Ours try the opposite:
+      plain structure, working examples, and zero filler.
     </p>
   </header>
 
@@ -139,7 +140,7 @@
           {/each}
         </div>
 
-        <span class="card-cta">View presentation →</span>
+        <span class="card-cta">Open deck →</span>
       </a>
     {/each}
   </section>

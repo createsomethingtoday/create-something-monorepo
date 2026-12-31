@@ -10,6 +10,7 @@
 // These words should NEVER appear in CREATE SOMETHING content
 // ============================================================================
 
+// <!-- prose-ignore-start: Machine-readable audit dictionary listing prohibited marketing clichés for detection. -->
 export const FORBIDDEN_PATTERNS = [
 	'cutting-edge',
 	'revolutionary',
@@ -29,8 +30,10 @@ export const FORBIDDEN_PATTERNS = [
 	'robust', // meaningless without specifics
 	'scalable', // meaningless without specifics
 	'enterprise-grade',
-	'turnkey'
+	'turnkey',
+	'fully autonomous'
 ] as const;
+// <!-- prose-ignore-end -->
 
 // ============================================================================
 // VAGUE CLAIM PATTERNS
@@ -70,34 +73,33 @@ export const VAGUE_PATTERNS: RegExp[] = [
 // Map violations to preferred terms
 // ============================================================================
 
+// <!-- prose-ignore-start: Machine-readable audit map of discouraged phrases to preferred canonical terms aligned with /voice. -->
 export const TERMINOLOGY_VIOLATIONS: Record<string, string> = {
-	// AI terminology
-	'AI-assisted': 'AI-native development',
-	'AI-powered': 'AI-native development',
-	'AI agent': 'agentic system',
-	'AI agents': 'agentic systems',
+	// AI and systems terminology
+	'AI-powered': 'the specific model, tool, or workflow',
+	'seamless AI automation': 'concrete workflow behavior (what runs, who approves, what proves it)',
+	'autonomous magic': 'controlled delegation or human approval gate',
+	'fully autonomous': 'bounded workflow with a named human approval gate',
 
 	// Research terminology
-	projects: 'experiments',
-	'blog post': 'paper',
-	'blog posts': 'papers',
-	article: 'paper',
-	articles: 'papers',
-	findings: 'reproducible results',
+	'thought leadership': 'papers or field notes',
+	'proven outcomes': 'measured results with stated limits',
+	'blog post': 'paper or field note',
+	'blog posts': 'papers or field notes',
 
-	// Quality terminology
-	'best practices': 'canonical standards',
-	'style guide': 'canonical standards',
-	functional: 'production-ready',
-	working: 'production-ready',
-	'enterprise solution': 'business-critical infrastructure',
+	// Verification and quality terminology
+	'best practices': 'reproducible steps',
+	'production-ready':
+		'the actual verified state (for example, tested on local fixtures or deployed with passing checks)',
+	'enterprise solution': 'daily operating software or named workflow',
+	'self-healing': 'human-guided repair',
+	'brand bible': 'canonical standard or working rule',
 
 	// Philosophy terminology
-	influences: 'masters',
 	inspiration: 'masters',
-	properties: 'Modes of Being',
-	websites: 'Modes of Being'
+	'Modes of Being': 'four properties or four rooms (unless defined in an essay)'
 };
+// <!-- prose-ignore-end -->
 
 // ============================================================================
 // CASE-INSENSITIVE TERMINOLOGY CHECK

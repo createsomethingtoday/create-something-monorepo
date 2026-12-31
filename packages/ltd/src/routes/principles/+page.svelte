@@ -27,7 +27,7 @@
 
 <SEO
 	title="Decision Principles"
-	description="Reusable principles that help CREATE SOMETHING teams decide what to keep, remove, prove, and ship."
+	description="Working principles from CREATE SOMETHING .ltd for choosing what to keep, cut, prove, and ship without restarting the debate."
 	propertyName="ltd"
 	breadcrumbs={[
 		{ name: 'Home', url: 'https://createsomething.ltd' },
@@ -36,14 +36,15 @@
 />
 
 <!-- Header -->
-<TaskOpening scene="subtract-route" caption="Remove the extra route when it no longer serves the whole.">
+<TaskOpening scene="subtract-route" caption="Take the spare route off the board once it stops helping.">
 <div class="pt-24 pb-16 px-6 border-b border-canon">
 	<div class="max-w-7xl mx-auto">
 		<p class="type-sm tracking-widest uppercase opacity-60-canon mb-4">The Canon</p>
-		<h1 class="mb-6">Make judgment reusable.</h1>
+		<h1 class="mb-6">Judgment shouldn't reset every sprint.</h1>
 		<p class="type-xl opacity-70-canon max-w-3xl leading-relaxed">
-			Principles should help a team decide what to keep, remove, prove, or ship. Each one is a
-			reusable rule for making better work easier to recognize.
+			Posters on a wall don't settle a code review. These principles are working rules borrowed from
+			craftspeople who hated waste. Each one helps a team decide what to keep, cut, prove, or ship
+			without starting the argument from scratch.
 		</p>
 
 	</div>
@@ -64,7 +65,7 @@
 							<h2 class="type-3xl font-bold mb-2">{master.name}</h2>
 							<p class="type-sm opacity-60-canon">
 								{master.principles.length}
-								{master.principles.length === 1 ? 'Principle' : 'Principles'} →
+								{master.principles.length === 1 ? 'principle' : 'principles'} →
 							</p>
 						</a>
 					</div>
@@ -78,8 +79,10 @@
 			{/each}
 		{:else}
 			<div class="text-center py-24">
-				<p class="type-lg opacity-60-canon">Principles coming soon...</p>
-				<p class="type-sm opacity-40-canon mt-2">Database seeding in progress.</p>
+				<p class="type-lg opacity-60-canon">No principles are loaded yet.</p>
+				<p class="type-sm opacity-40-canon mt-2">
+					The catalog is still waiting on database seeding. Check back shortly.
+				</p>
 			</div>
 		{/if}
 	</div>

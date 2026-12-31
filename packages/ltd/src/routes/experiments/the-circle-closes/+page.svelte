@@ -2,12 +2,10 @@
   /**
    * The Circle Closes
    *
-   * A unified experiment demonstrating all three arcs of the hermeneutic circle:
-   * 1. Self-Audit: The codebase measures itself against its own philosophy
-   * 2. Visibility: The connections between properties become visible
-   * 3. Feedback: Evidence from practice informs the canon
-   *
-   * "The tool reveals its own concealment."
+   * A live experiment testing all three arcs of the hermeneutic circle:
+   * 1. Self-Audit: The codebase grades itself against its own rules
+   * 2. Visibility: Live links and missing wires across all four properties stay inspectable
+   * 3. Feedback: Practice evidence backs up or rewrites the Canon
    */
 
   import {
@@ -33,8 +31,8 @@
       id: 'self-audit',
       label: 'Self-audit',
       summary: 'Measure the codebase',
-      title: 'The system examines itself.',
-      detail: 'The Subtractive Triad becomes a live audit across duplication, artifact quality, and system coherence.',
+      title: 'Point the rules at our own code.',
+      detail: 'The Subtractive Triad runs as a live check for duplicate code, dead weight, and drifting connections.',
       tone: 'allow',
       evidence: ['DRY', 'Rams', 'Heidegger']
     },
@@ -42,8 +40,8 @@
       id: 'visibility',
       label: 'Visibility',
       summary: 'Render the connections',
-      title: 'The whole becomes inspectable.',
-      detail: 'The property graph exposes connections and gaps so the hermeneutic circle can be reviewed rather than merely described.',
+      title: 'Put the whole graph on the table.',
+      detail: 'Map all four properties and their missing links so you can inspect the loop instead of taking our word for it.',
       tone: 'review',
       evidence: ['.ltd', '.io', '.space', '.agency']
     },
@@ -51,8 +49,8 @@
       id: 'feedback',
       label: 'Feedback',
       summary: 'Return practice evidence',
-      title: 'Execution pressures the canon.',
-      detail: 'Experiments declare which principles they test and accumulate evidence that can corroborate or refute the governing idea.',
+      title: 'Let live runs argue with the Canon.',
+      detail: 'Experiments name which rules they test, then collect evidence that backs a principle up or forces a rewrite.',
       tone: 'neutral',
       receipts: ['Experiment records', 'Evidence counts', 'Principle status']
     }
@@ -136,8 +134,8 @@
   <PerformanceNarrativeStage
     id="circle-proof-story"
     eyebrow="Three proofs"
-    title="Measure. Reveal. Return."
-    description="The experiment closes the circle through three inspectable proof states. Focus one state at a time without separating it from the complete argument."
+    title="Measure. Map. Return."
+    description="Writing rules is the easy part. This experiment tests them in three inspectable views without hiding the gaps."
     scenes={proofScenes}
     ariaLabel="The Circle Closes proof sequence"
   >
@@ -151,8 +149,8 @@
         Self-Audit
       </h2>
       <p class="section-description">
-        The codebase measures itself against its own philosophy. The Subtractive Triad applied
-        recursively: DRY, Rams, Heidegger.
+        The codebase grades itself against its own rules. DRY, Rams, and Heidegger, pointed back
+        at the people who wrote them down.
       </p>
 
       <div class="proof-content">
@@ -173,8 +171,8 @@
         Visibility
       </h2>
       <p class="section-description">
-        The hermeneutic circle rendered. Four properties, their connections, their gaps. What is
-        concealed becomes visible.
+        Four properties, their live links, and the gaps we haven't closed yet. Everything on the
+        table, missing wires included.
       </p>
 
       <div class="proof-content circle-container">
@@ -192,7 +190,7 @@
           <p class="proof-verdict valid">The circle closes.</p>
         {:else}
           <p class="proof-verdict pending">
-            {gaps.length} connection{gaps.length > 1 ? 's' : ''} awaiting.
+            {gaps.length} connection{gaps.length > 1 ? 's' : ''} still open.
           </p>
         {/if}
       {/if}
@@ -207,8 +205,8 @@
         Feedback
       </h2>
       <p class="section-description">
-        Practice informs philosophy. Experiments declare which principles they test; evidence
-        accumulates through execution.
+        Live runs keep the standards honest. Each experiment names the principle under test and
+        logs whether practice backed it up.
       </p>
 
       <div class="proof-content evidence-grid">
@@ -246,7 +244,7 @@
           {/each}
         {:else}
           <p class="no-evidence">
-            Evidence collection awaiting experiment executions. Practice to generate data.
+            No experiment runs logged yet. Run an experiment to record live evidence.
           </p>
         {/if}
       </div>
@@ -275,9 +273,9 @@
     </blockquote>
 
     <p class="synthesis-text">
-      This experiment is itself part of the circle—an experiment on .ltd that demonstrates how .ltd
-      connects to .space, .io, and .agency. The tool reveals its own concealment by measuring
-      itself, visualizing itself, and accumulating evidence about itself. Meta-hermeneutic.
+      Yes, running a self-audit on our own philosophy page is slightly recursive. That's the point.
+      This experiment connects .ltd to .space, .io, and .agency by grading our own code, mapping
+      the live links, and logging whether the rules actually hold up in practice.
     </p>
   </section>
 

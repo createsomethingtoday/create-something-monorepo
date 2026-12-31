@@ -20,14 +20,14 @@
 />
 
 <article class="playbook-detail">
-	<TaskOpening scene="preserve-sequence" caption="A runbook keeps the steps, exceptions, and receipt in one sequence.">
+	<TaskOpening scene="preserve-sequence" caption="One sequence for steps, exceptions, and receipts, so nobody wings a recovery under pressure.">
 <div class="playbook-detail__hero">
 		<a class="playbook-detail__back" href="/playbooks">← All playbooks</a>
 		<p>{playbook.label}</p>
 		<h1>{playbook.title}</h1>
 		<p class="playbook-detail__summary">{playbook.summary}</p>
 		<div class="playbook-detail__actions">
-			<Button href="/readiness">Assess this workflow</Button>
+			<Button href="/readiness">Check a workflow</Button>
 			<Button href="/canon" variant="secondary">Read the Canon</Button>
 		</div>
 
@@ -67,7 +67,7 @@
 	<section class="playbook-detail__runbook" aria-labelledby="runbook-title">
 		<div>
 			<p class="playbook-detail__eyebrow">The runbook</p>
-			<h2 id="runbook-title">Execute the decision without losing the boundary.</h2>
+			<h2 id="runbook-title">Follow the steps. Keep every stop point intact.</h2>
 		</div>
 		<ol>
 			{#each playbook.runbook as step, index}
@@ -81,7 +81,7 @@
 
 	<section class="playbook-detail__opposition" aria-labelledby="opposition-title">
 		<p class="playbook-detail__eyebrow">What this prevents</p>
-		<h2 id="opposition-title">Make the opposition visible before it takes possession of the work.</h2>
+		<h2 id="opposition-title">Name what usually breaks before it stalls the work.</h2>
 		<div>
 			{#each playbook.opposition as item}
 				<article>

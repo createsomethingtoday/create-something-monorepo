@@ -20,7 +20,7 @@ export const readinessDimensions = [
 	{
 		id: 'trust',
 		question: 'Can a teammate inspect why the workflow acted or stopped?',
-		gap: 'The automation is not yet trustworthy.',
+		gap: 'No one can inspect why the automation acted.',
 		detail: 'Keep the decision reason and source evidence visible at the handoff.'
 	},
 	{
@@ -47,7 +47,7 @@ export function assessWorkflowReadiness(answers: ReadinessAnswers): WorkflowRead
 		return {
 			state: 'ready',
 			gaps,
-			nextAction: { label: 'Choose a playbook', href: '/playbooks' }
+			nextAction: { label: 'Pick a playbook', href: '/playbooks' }
 		};
 	}
 

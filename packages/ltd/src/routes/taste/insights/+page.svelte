@@ -59,21 +59,21 @@
 	// Generate shareable profile text
 	function generateShareText(): string {
 		const lines: string[] = [];
-		lines.push('🎨 My Taste Profile');
+		lines.push('Taste Profile — CREATE SOMETHING .ltd');
 		lines.push('');
-		lines.push(`Exploration Score: ${data.profile.explorationScore}/100`);
+		lines.push(`Exploration score: ${data.profile.explorationScore}/100`);
 		lines.push(`${data.profile.summary}`);
 		lines.push('');
-		lines.push(`📊 Stats:`);
-		lines.push(`• ${data.stats.channelsExplored}/${data.stats.totalChannels} channels explored`);
-		lines.push(`• ${formatTime(data.stats.totalTimeSeconds)} invested`);
-		lines.push(`• ${data.stats.totalStudied} references deeply studied`);
+		lines.push('Stats:');
+		lines.push(`- ${data.stats.channelsExplored}/${data.stats.totalChannels} channels reviewed`);
+		lines.push(`- ${formatTime(data.stats.totalTimeSeconds)} spent reading`);
+		lines.push(`- ${data.stats.totalStudied} references studied`);
 		if (data.profile.focusAreas.length > 0) {
 			lines.push('');
 			lines.push(`Focus: ${data.profile.focusAreas.join(', ')}`);
 		}
 		lines.push('');
-		lines.push('Cultivate your taste at createsomething.ltd/taste');
+		lines.push('Inspect the references at createsomething.ltd/taste');
 		return lines.join('\n');
 	}
 
@@ -106,7 +106,7 @@
 
 <SEO
 	title="Reading Insights — Taste"
-	description="Explore your taste cultivation journey. Track channels explored, time invested, and references studied."
+	description="Track which Are.na channels you review, how long you spend with them, and which visual references keep pulling you back."
 	propertyName="ltd"
 	breadcrumbs={[
 		{ name: 'Home', url: 'https://createsomething.ltd' },
@@ -125,7 +125,7 @@
 		</nav>
 		<h1>Reading Insights</h1>
 		<p class="tagline">
-			Your taste cultivation journey, visualized.
+			What you actually studied, not what you meant to bookmark.
 		</p>
 	</div>
 </section>
@@ -138,7 +138,7 @@
 				<p class="error-message">{data.error}</p>
 				{#if !data.userId}
 					<p class="error-hint">
-						Sign in to track your taste exploration and build your profile.
+						Sign in to log the channels you review and inspect your reading history.
 					</p>
 				{/if}
 			</div>
@@ -195,12 +195,12 @@
 				</div>
 				<div class="stat-card">
 					<span class="stat-value">{formatTime(data.stats.totalTimeSeconds)}</span>
-					<span class="stat-label">invested</span>
+					<span class="stat-label">spent reading</span>
 					<span class="stat-name">Time Spent</span>
 				</div>
 				<div class="stat-card">
 					<span class="stat-value">{data.stats.totalStudied}</span>
-					<span class="stat-label">deeply reviewed</span>
+					<span class="stat-label">reviewed in full</span>
 					<span class="stat-name">Studied</span>
 				</div>
 				<div class="stat-card">
@@ -341,8 +341,8 @@
 				</div>
 			{:else}
 				<div class="growth-empty">
-					<p>No collections yet. Start curating your taste.</p>
-					<a href="/taste" class="growth-cta">Explore Channels</a>
+					<p>No collections yet. Save a few references worth arguing from.</p>
+					<a href="/taste" class="growth-cta">Browse channels</a>
 				</div>
 			{/if}
 		</div>
@@ -352,7 +352,7 @@
 	<section class="share-section">
 		<div class="max-w-4xl mx-auto px-6 text-center">
 			<p class="share-text">
-				Taste is cultivated, not consumed. Share your exploration journey.
+				Taste is easier to defend when you can point to the sources. Copy a plain-text summary of your reading log.
 			</p>
 			<button
 				class="share-button"
