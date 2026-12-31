@@ -7,7 +7,7 @@ description: Review nonfiction as its least-tenured credible practitioner and re
 
 Review the artifact as the least-tenured credible practitioner in its field unless the source names another reader. Assume basic field knowledge but no CREATE SOMETHING vocabulary.
 
-Judge whether the reader can use the prose, not whether it resembles a preferred style. Useful momentum comes from concrete stakes, visible progress or discovery, coherent information flow, and respect for the reader. Do not reward jokes, slang, fake anecdotes, or forced informality.
+Judge whether the reader can use the prose, not whether it resembles a preferred style. Useful momentum comes from concrete stakes, visible progress or discovery, coherent information flow, dry honesty, and respect for the reader. Grounded workshop wit belongs in brand and editorial prose when it sharpens the point without obscuring a price, boundary, or next step. Do not reward forced jokes, slang, fake anecdotes, or hype.
 
 ## Inputs
 

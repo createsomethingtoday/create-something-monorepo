@@ -31,14 +31,15 @@
   },
   "content_profiles": {
     "procedure": {
-      "purpose": "Instructions, forms, errors, recovery steps, and operator actions",
+      "purpose": "Instructions, runbooks, approval gates, forms, errors, recovery steps, and operator actions",
       "max_words": 20,
       "automatic_enforcement": true,
       "rules": [
         "Use the active voice.",
         "Write one instruction in each sentence.",
         "Put a required condition before the action.",
-        "Name the person or system that does the action."
+        "Name the person or system that does the action.",
+        "Omit contractions and figurative language."
       ]
     },
     "description": {
@@ -49,7 +50,9 @@
         "Use the active voice when the actor is known.",
         "Write one topic in each paragraph.",
         "Use a vertical list when one sentence contains a complex series.",
-        "Use one stable term for one meaning."
+        "Use one stable term for one meaning.",
+        "Under the 2026-12-30 job split, brand and editorial descriptions may use contractions and grounded dry imagery from the voice guide.",
+        "Commercial terms, pricing, ownership, legal boundaries, and factual proof limits retain strict STE clarity without contractions or figurative language."
       ]
     },
     "brand-heading": {
@@ -57,7 +60,7 @@
       "max_words": null,
       "automatic_enforcement": false,
       "rules": [
-        "Keep the heading clear in its rendered context.",
+        "Keep the heading clear in its rendered context while carrying CREATE SOMETHING's dry, whimsical, self-aware voice.",
         "Do not use the exception for explanatory body copy.",
         "Require a final human read."
       ]

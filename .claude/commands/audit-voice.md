@@ -24,7 +24,7 @@ The Voice Canon is the revision layer. It does not replace artifact structure, o
 3. **Operator path:** For instructions, simulate outcome, applicability, prerequisites, first action, expected result, recovery, and completion proof.
 4. **Information flow:** Keep the main character and action visible. Move from familiar context to important new information.
 5. **Evidence and limits:** Keep material claims beside the right proof, uncertainty, and scope boundary. Do not invent missing metrics.
-6. **Canon voice:** Read the approved voice guide. Assess precise, capable, human, and accountable writing in context, including property emphasis, sentence case, inclusive language, and honest verification status.
+6. **Canon voice:** Read the approved voice guide and verify the 2026-12-30 job split. Check the four voice traits (whimsical, dryly sarcastic, self-aware, helpful) on brand copy and STE clarity on operational, commercial, legal, and claim-boundary prose. Assess the four foundational pillars (precise, capable, human, accountable), property emphasis, sentence case, inclusive language, and honest verification status.
 7. **Revision:** Remove throat-clearing, repeated conclusions, hidden verbs, inflated phrasing, and unexplained owned terms. Restore natural voice after cutting.
 8. **Tool findings:** Run `pnpm prose:check -- <path> --format json` when possible. Report deterministic findings separately from judgment warnings.
 
@@ -38,6 +38,8 @@ Review these in context rather than applying automatic substitutions:
 - several choices before a recommended default
 - technical or owned terms without local meaning
 - commands without expected results or recovery
+- wit that delays, hides, or weakens a CTA, price, boundary, owner, or next step
+- sarcasm aimed at readers, clients, or beginners
 - machine-oriented tables or checklists that make human prose harder to read
 
 Exact UI labels, legal language, code, quotations, and precise field terms may remain technical. Use the vocabulary owned by the actual artifact; do not force `AI-native development`, `canonical standards`, `papers`, `experiments`, or `masters` into unrelated contexts.
