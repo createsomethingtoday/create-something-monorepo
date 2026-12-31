@@ -177,8 +177,17 @@
         ? [{ title: 'Quick Links', ariaLabel: 'Quick links', links: quickLinks }]
         : []
   );
-  const propertyDirectoryTitle = $derived(
-    usesPerformanceStyle ? 'CREATE SOMETHING' : 'Modes of Being'
+  const propertyDirectoryTitle = 'CREATE SOMETHING';
+  const editorialIdentityTagline = $derived(
+    mode === 'agency'
+      ? 'AI-native technical support. Built for your team to run and keep.'
+      : mode === 'io'
+        ? 'Tracked experiments, field notes, and claims tested in public.'
+        : mode === 'ltd'
+          ? 'Playbooks, standards, and operating rules for AI work.'
+          : mode === 'space'
+            ? 'Open workshop, live demos, and tools you can take apart.'
+            : 'Connected tools, written limits, and human sign-off.'
   );
 
   // Cross-property transition handler
@@ -309,7 +318,7 @@
 
   {#if usesEditorialStyle && footerCta}
     <MeridianOfferPanel
-      eyebrow={mode === 'agency' ? 'Next step' : 'Next possession'}
+      eyebrow="Next step"
       title={footerCta.title ?? footerCta.label}
       description={footerCta.description}
       actionLabel={footerCta.label}
@@ -328,7 +337,7 @@
         aria-label={`${brandAsset.label} home`}
       >
         <img class="footer-editorial-identity__asset" src={brandAsset.src} alt="" />
-        <p>{mode === 'agency' ? 'AI for useful business tasks. Built for your team to keep.' : 'Operating systems for work that has to hold up.'}</p>
+        <p>{editorialIdentityTagline}</p>
       </a>
     {:else}
       <a
@@ -340,7 +349,7 @@
           <span>CREATE</span>
           <span>SOMETHING</span>
         </div>
-        <p>{mode === 'agency' ? 'AI for useful business tasks. Built for your team to keep.' : 'Operating systems for work that has to hold up.'}</p>
+        <p>{editorialIdentityTagline}</p>
       </a>
     {/if}
   {/if}
@@ -449,7 +458,7 @@
           </div>
         {/if}
 
-        <!-- Modes of Being (REQUIRED) - With Hermeneutic Transitions -->
+        <!-- Cross-property directory - With Hermeneutic Transitions -->
         <nav aria-label="CREATE SOMETHING properties">
           <h3 class="section-title mb-4">{propertyDirectoryTitle}</h3>
           <ul class="space-y-3">
@@ -460,8 +469,8 @@
                 class:active={mode === 'space'}
                 onclick={(e) => handleCrossPropertyClick(e, 'space')}
               >
-                <div>.space <span class="link-label">— Explore</span></div>
-                <div class="link-description">Experiments, practice, learning by doing</div>
+                <div>.space <span class="link-label">— Workshop</span></div>
+                <div class="link-description">Open-source tools, drills, and live demos</div>
               </a>
             </li>
             <li>
@@ -472,7 +481,7 @@
                 onclick={(e) => handleCrossPropertyClick(e, 'learn')}
               >
                 <div>.learn <span class="link-label">— Study</span></div>
-                <div class="link-description">Structured courses and educational content</div>
+                <div class="link-description">Guided walkthroughs and study paths</div>
               </a>
             </li>
             <li>
@@ -483,7 +492,7 @@
                 onclick={(e) => handleCrossPropertyClick(e, 'io')}
               >
                 <div>.io <span class="link-label">— Research</span></div>
-                <div class="link-description">Papers, tools, documented discoveries</div>
+                <div class="link-description">Tracked builds, papers, and field notes</div>
               </a>
             </li>
             <li>
@@ -493,8 +502,8 @@
                 class:active={mode === 'agency'}
                 onclick={(e) => handleCrossPropertyClick(e, 'agency')}
               >
-                <div>.agency <span class="link-label">— Build</span></div>
-                <div class="link-description">Client services, commercial work</div>
+                <div>.agency <span class="link-label">— Support</span></div>
+                <div class="link-description">Technical support and custom AI workflows</div>
               </a>
             </li>
             <li>
@@ -504,8 +513,8 @@
                 class:active={mode === 'ltd'}
                 onclick={(e) => handleCrossPropertyClick(e, 'ltd')}
               >
-                <div>.ltd <span class="link-label">— Canon</span></div>
-                <div class="link-description">Philosophy, patterns, the source of truth</div>
+                <div>.ltd <span class="link-label">— Library</span></div>
+                <div class="link-description">Operating playbooks, patterns, and Canon</div>
               </a>
             </li>
             <li>
@@ -516,7 +525,7 @@
                 class="footer-link block"
               >
                 <div>GitHub <span class="link-label">— Source</span></div>
-                <div class="link-description">Open development, version control</div>
+                <div class="link-description">Public repositories and commit history</div>
               </a>
             </li>
           </ul>
