@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
 <title>SHIVWORKS // ZERO-TO-FIVE — CREATE SOMETHING</title>
-<link rel="modulepreload" href="./host.js?v=896bce59140e">
+<link rel="modulepreload" href="./host.js?v=963b38606443">
 <script>
 /* Live non-invasive boot telemetry: NEVER wraps game.wasm's Response stream so Chrome's
    WebAssembly.compileStreaming bytecode cache stays 100% intact. Tracks real bytes for
@@ -83,7 +83,7 @@ window.__swLoad = {
   const THREADS = false,
     n = +(new URLSearchParams(location.search).get('BONES_THREADS') || NaN),
     many = THREADS && globalThis.crossOriginIsolated && typeof Worker != 'undefined' && (Number.isInteger(n) ? n > 1 : navigator.hardwareConcurrency > 2),
-    url = many ? './game.wasm?v=896bce59140e'.replace('.wasm', '.threads.wasm') : './game.wasm?v=896bce59140e',
+    url = many ? './game.wasm?v=963b38606443'.replace('.wasm', '.threads.wasm') : './game.wasm?v=963b38606443',
     stop = new AbortController(),
     got = fetch(url, { signal: stop.signal });
   got.catch(() => {});
@@ -92,7 +92,7 @@ window.__swLoad = {
 /* Pre-warm the worker and WebGPU adapter immediately. */
 if (navigator.gpu && navigator.vendor != 'Apple Computer, Inc.' && 'transferControlToOffscreen' in HTMLCanvasElement.prototype && !/[?&](BONES_WORKER|BONES_GPU|gpu)=/.test(location.search)) {
   try {
-    const src = URL.createObjectURL(new Blob([`const q=[];onmessage=e=>q.push(e);self.bonesCard=navigator.gpu?.requestAdapter({powerPreference:'high-performance'}).catch(()=>null);import(${JSON.stringify(new URL('./host.js?v=896bce59140e', document.baseURI).href)}).then(m=>{m.serve();q.forEach(e=>onmessage(e))}).catch(e=>postMessage(['cannot',String(e)]))`], { type: 'text/javascript' })),
+    const src = URL.createObjectURL(new Blob([`const q=[];onmessage=e=>q.push(e);self.bonesCard=navigator.gpu?.requestAdapter({powerPreference:'high-performance'}).catch(()=>null);import(${JSON.stringify(new URL('./host.js?v=963b38606443', document.baseURI).href)}).then(m=>{m.serve();q.forEach(e=>onmessage(e))}).catch(e=>postMessage(['cannot',String(e)]))`], { type: 'text/javascript' })),
       w = new Worker(src, { type: 'module' }),
       q = [];
     w.onmessage = w.onerror = e => { e.preventDefault(); q.push(e); };
@@ -151,7 +151,7 @@ if (navigator.gpu && navigator.vendor != 'Apple Computer, Inc.' && 'transferCont
       <div class="sw-step" id="st-shaders">Shaders</div>
       <div class="sw-step" id="st-ready">Ready</div>
     </div>
-    <div class="sw-keys"><b>WASD</b> Move · <b>1–3</b> Verbal · <b>F</b> Fence · <b>Space</b> Guard · <b>V</b> Side View · <b>Esc</b> Menu</div>
+    <div class="sw-keys"><b>WASD</b> Move · <b>Hold Q/E</b> Peek · <b>RMB/Space</b> Guard · <b>LMB</b> Frame/Disrupt · <b>F</b> Voice · <b>Scroll</b> Tool</div>
   </div>
 </div>
 <div id="m"></div>
@@ -267,7 +267,7 @@ function tickUi() {
 }
 requestAnimationFrame(tickUi);
 
-const host = import('./host.js?v=896bce59140e');
+const host = import('./host.js?v=963b38606443');
 host.catch(() => {});
 let t8;
 const say = t => {
@@ -295,7 +295,7 @@ const gone = () =>
 
 try {
   const { boot } = await host;
-  window.bones = await boot('./game.wasm?v=896bce59140e', document.getElementById('c'), say);
+  window.bones = await boot('./game.wasm?v=963b38606443', document.getElementById('c'), say);
   gone();
 } catch (e) {
   console.error(e);
