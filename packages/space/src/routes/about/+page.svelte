@@ -7,48 +7,52 @@
 
 <SEO
   title="About the Workshop | CREATE SOMETHING .space"
-  description="Why CREATE SOMETHING shares tools, workflows, skills, and reusable code."
+  description="Why CREATE SOMETHING publishes its tools, workflows, skills, and small libraries in the open, along with what they won't do."
   propertyName="space"
   ogImage={canonTaskScenes['review-nook'].src}
 />
 <article class="workshop">
-  <TaskOpening scene="review-nook" caption="Keep the notes that make the next attempt useful.">
+  <TaskOpening scene="review-nook" caption="Keep the shop notes that save the next person an afternoon.">
 <div class="wrap section story-opening">
     <div>
       <p class="eyebrow">About the workshop</p>
-      <h1>Made through use.<br />Shared for reuse.</h1>
+      <h1>Used in real work.<br />Scuffs still on.</h1>
     </div>
 
   </div>
 </TaskOpening>
   <section class="wrap body">
     <p class="lead">
-      CREATE SOMETHING builds systems that connect tools and AI. This workshop is where we share the
-      useful parts: a way to verify code, a method for defining work, a small library that makes the
-      next project easier.
+      CREATE SOMETHING wires AI models into real tools and puts clear checks around what they can
+      do. This workshop is where we put the working parts out on the table: a code verifier, a
+      workflow compiler, agent skills, and small libraries we got tired of writing twice.
     </p>
     <p>
-      Each project starts with a particular problem. We publish the source and explain its
-      boundaries so you can decide whether it fits yours. Some entries are installable packages.
-      Others are building blocks to study and adapt.
+      Every project here started with a real snag, not a speculative feature list. We publish the
+      source alongside its limits so you don't discover the sharp edges in production. Some entries
+      install as packages. Others are building blocks meant to be read, trimmed, and adapted for
+      your codebase.
     </p>
-    <h2>The work continues in public.</h2>
+    <h2>Borrow a tool, no intake form required.</h2>
     <p>
-      Try something. Report a bug with a reproducible example. Improve the documentation, or
-      contribute a change through the project repository. You do not need to become a client to use
-      the public work.
+      Try a package, report a bug we can reproduce, fix a doc, or open a pull request in the
+      project repository. You don't need to hire us, book a demo, or trade a work email to use
+      what's here.
     </p>
-    <h2>One practice, several places.</h2>
+    <h2>Where the rest of the work lives.</h2>
     <p>
-      <a href="/workbench">The Workbench</a> holds our interactive tools.
+      <a href="/workbench">The Workbench</a> has the interactive tools you can test right in the
+      browser.
+      <a href="https://createsomething.ltd">.ltd</a> collects the operating library, design canon,
+      and principles we build by.
       <a href="https://createsomething.io">.io</a>
-      publishes the research and findings behind the work.
-      <a href="https://createsomething.agency">.agency</a> is where teams commission implementations and
-      ongoing operations.
+      publishes the research, tests, and field notes behind the patterns.
+      <a href="https://createsomething.agency">.agency</a> is where teams hire us to wire up and run
+      production workflows.
     </p>
   </section>
   <footer class="wrap section">
-    <h2>Find something worth using.</h2>
+    <h2>Pick a piece and test it.</h2>
     <div class="actions">
       <a class="primary" href="/projects">Explore projects ↗</a><a
         class="text-link"

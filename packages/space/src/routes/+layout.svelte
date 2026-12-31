@@ -46,7 +46,7 @@
     {
       id: 'nav-projects',
       label: 'All projects',
-      description: 'Tools, workflows, skills, plugins and building blocks',
+      description: 'Tools, workflows, skills, plugins, and building blocks you can inspect',
       href: '/projects',
       icon: '>',
       keywords: ['catalog', 'skills', 'plugins', 'building blocks']
@@ -54,7 +54,7 @@
     {
       id: 'nav-workbench',
       label: 'Workbench',
-      description: 'The playground, labs and data tools',
+      description: 'Interactive tools: Playground, Praxis, Motion Lab, Data Studio, and Discover',
       href: '/workbench',
       icon: '>',
       keywords: ['tools', 'practice']
@@ -70,15 +70,15 @@
     {
       id: 'nav-playground',
       label: 'Code Playground',
-      description: 'Execute JavaScript in Workers runtime',
+      description: 'Time XML tool calls against plain code and watch where your attention goes',
       href: '/playground',
       icon: '>',
-      keywords: ['code', 'run', 'execute', 'javascript']
+      keywords: ['code', 'code mode', 'xml', 'tool calling', 'zuhandenheit']
     },
     {
       id: 'nav-praxis',
       label: 'Praxis',
-      description: 'Learn integration patterns through code',
+      description: 'Fix five flawed integrations against a simulated API runner',
       href: '/praxis',
       icon: '>',
       keywords: ['practice', 'learn', 'patterns']
@@ -86,7 +86,7 @@
     {
       id: 'nav-motion',
       label: 'Motion Lab',
-      description: 'Analyze CSS animations from any URL',
+      description: 'Inspect CSS timing and easing from any public URL',
       href: '/motion',
       icon: '>',
       keywords: ['animation', 'css', 'motion', 'analyze']
@@ -94,23 +94,31 @@
     {
       id: 'nav-data',
       label: 'Data Studio',
-      description: 'Live data dashboards and analysis',
+      description: 'Live NBA dashboards backed by Worker caches and rate limits',
       href: '/data',
       icon: '>',
       keywords: ['data', 'dashboard', 'nba', 'live']
     },
     {
       id: 'nav-discover',
-      label: 'Discover Concepts',
-      description: 'Explore concepts across CREATE SOMETHING properties',
+      label: 'Discover concepts',
+      description: 'Trace six working ideas across all four CREATE SOMETHING domains',
       href: '/discover',
       icon: '>',
       keywords: ['discover', 'concepts', 'hermeneutic', 'map']
     },
     {
+      id: 'nav-ltd',
+      label: 'Go to .ltd',
+      description: 'Operating library: playbooks, design canon, and decision standards',
+      href: 'https://createsomething.ltd',
+      icon: '>',
+      keywords: ['canon', 'standards', 'playbooks', 'principles']
+    },
+    {
       id: 'nav-io',
       label: 'Go to .io',
-      description: 'Research papers and documentation',
+      description: 'Research papers, benchmarks, and field notes with methods and limits',
       href: 'https://createsomething.io',
       icon: '>',
       keywords: ['papers', 'research', 'read']
@@ -118,7 +126,7 @@
     {
       id: 'nav-agency',
       label: 'Go to .agency',
-      description: 'Custom MCP development',
+      description: 'Custom AI workflows and production builds where humans keep final sign-off',
       href: 'https://createsomething.agency',
       icon: '>',
       keywords: ['services', 'hire', 'build']
@@ -179,7 +187,7 @@
   <UnifiedSearch
     currentProperty="space"
     searchApiUrl="/api/workshop"
-    placeholder="Search workshop projects and tools..."
+    placeholder="Search projects, bench tools, or concepts..."
     localItems={quickAccessItems}
     showMobileButton={!mobileNavigationOpen}
     deferMobileButtonUntilCampaignExit={workshopShell ? false : ['/', '/workbench'].includes($page.url.pathname)}
@@ -218,7 +226,7 @@
     <Footer
       mode="space"
       showNewsletter={false}
-      aboutText="The public workshop. Tools, workflows, skills, and building blocks from CREATE SOMETHING."
+      aboutText="The public workshop for CREATE SOMETHING. Open-source tools, integration drills, and reusable parts straight off our own bench."
       quickLinks={[
         { label: 'Projects', href: '/projects' },
         { label: 'Skills', href: '/projects?type=Skill' },

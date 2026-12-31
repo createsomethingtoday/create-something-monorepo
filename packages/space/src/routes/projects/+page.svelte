@@ -18,19 +18,19 @@
 
 <SEO
   title="Projects | CREATE SOMETHING .space"
-  description="Browse tools, workflows, skills, plugins, and reusable code from the CREATE SOMETHING public workshop."
+  description="Browse open-source tools, workflows, skills, plugins, and building blocks from the CREATE SOMETHING workshop. Every entry lists its source, usage, and limits."
   propertyName="space"
   ogImage={canonTaskScenes['tool-fit'].src}
 />
 <div class="workshop">
-  <TaskOpening scene="tool-fit" caption="Check the fit before making the connection.">
+  <TaskOpening scene="tool-fit" caption="Check the fit before you glue anything down.">
 <div class="section wrap story-opening">
     <div>
-      <p class="eyebrow">The collection</p>
-      <h1>Find your<br />next useful thing.</h1>
+      <p class="eyebrow">The catalog</p>
+      <h1>Open-source tools.<br />Honest labels.</h1>
       <p class="lead">
-        Complete tools and small parts worth reusing. Each entry links to its source, instructions,
-        and boundaries.
+        Tools, workflows, agent skills, plugins, and reusable building blocks. Every entry gives
+        you the source repository, how to run it, and where it stops.
       </p>
     </div>
 
@@ -78,18 +78,21 @@
           ><span class="distribution">{project.distribution} <span aria-hidden="true">↗</span></span
           ></a
         >{:else}<div class="empty">
-          <h2>No matching projects.</h2>
-          <p>Try a broader word or clear the type filter.</p>
+          <h2>Nothing in that drawer.</h2>
+          <p>Try a broader word, or clear the type filter to see every project.</p>
           <a class="text-link" href="/projects">Show all projects</a>
         </div>{/each}
     </div>
     <p class="boundary">
-      Package links lead to installation instructions. Source entries are code to inspect and adapt;
-      they may need additional dependencies or configuration.
+      Package links open installation instructions and release pages. Source entries provide
+      repository code to inspect and adapt. Those entries may require extra dependencies or
+      configuration.
     </p>
   </section>
   <aside class="wrap section">
-    <p class="lead">Looking for the Playground, Motion Lab, or data tools?</p>
+    <p class="lead">
+      Want to try Code Playground, Praxis, Motion Lab, or Data Studio in the browser instead?
+    </p>
     <a class="text-link" href="/workbench">Open the Workbench ↗</a>
   </aside>
 </div>

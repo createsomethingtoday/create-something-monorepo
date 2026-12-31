@@ -40,10 +40,10 @@
 </script>
 
 <svelte:head>
-	<title>Claude Code Plugins | CREATE SOMETHING</title>
+	<title>Claude Code plugins | CREATE SOMETHING .io</title>
 	<meta
 		name="description"
-		content="Free Claude Code plugins for subtractive design methodology. Implement DRY, Dieter Rams, and Heideggerian principles in your AI-native development workflow."
+		content="Free, open-source Claude Code plugins for code review, design checks, voice audits, and lean docs. Built around DRY, Dieter Rams, and Heidegger."
 	/>
 	<meta name="keywords" content="Claude Code plugins, AI development tools, subtractive design, DRY principle, Dieter Rams, code quality, Claude AI" />
 	<link rel="canonical" href="https://createsomething.io/plugins" />
@@ -51,16 +51,16 @@
 	<!-- Open Graph -->
 	<meta property="og:type" content="website" />
 	<meta property="og:url" content="https://createsomething.io/plugins" />
-	<meta property="og:title" content="Claude Code Plugins | CREATE SOMETHING" />
-	<meta property="og:description" content="Free Claude Code plugins for subtractive design methodology. DRY → Rams → Heidegger." />
+	<meta property="og:title" content="Claude Code plugins | CREATE SOMETHING .io" />
+	<meta property="og:description" content="Free, open-source Claude Code plugins for code review, design checks, and lean docs." />
 	<meta property="og:image" content="https://createsomething.io/og-image.png" />
 	<meta property="og:site_name" content="CREATE SOMETHING" />
 
 	<!-- Twitter -->
 	<meta name="twitter:card" content="summary_large_image" />
 	<meta name="twitter:url" content="https://createsomething.io/plugins" />
-	<meta name="twitter:title" content="Claude Code Plugins | CREATE SOMETHING" />
-	<meta name="twitter:description" content="Free Claude Code plugins for subtractive design methodology." />
+	<meta name="twitter:title" content="Claude Code plugins | CREATE SOMETHING .io" />
+	<meta name="twitter:description" content="Free, open-source Claude Code plugins for code review, design checks, and lean docs." />
 	<meta name="twitter:image" content="https://createsomething.io/og-image.png" />
 
 	<!-- JSON-LD: ItemList for AEO (helps AI assistants list plugins) -->
@@ -68,7 +68,7 @@
 		'@context': 'https://schema.org',
 		'@type': 'ItemList',
 		name: 'Claude Code Plugins by CREATE SOMETHING',
-		description: 'Free plugins for Claude Code implementing subtractive design methodology',
+		description: 'Free open-source plugins for Claude Code built around subtractive design',
 		url: 'https://createsomething.io/plugins',
 		numberOfItems: plugins.length,
 		itemListElement: plugins.map((p, i) => ({
@@ -114,7 +114,7 @@
 				name: 'What is the Subtractive Triad methodology?',
 				acceptedAnswer: {
 					'@type': 'Answer',
-					text: 'The Subtractive Triad is a design philosophy with three levels: DRY (eliminate duplication), Rams (eliminate excess following Dieter Rams\' principle of less but better), and Heidegger (eliminate disconnection through hermeneutic understanding).'
+					text: 'The Subtractive Triad asks three questions in order: DRY (have we built this before?), Rams (does this earn its existence?), and Heidegger (does this fit the whole system?).'
 				}
 			},
 			{
@@ -122,7 +122,7 @@
 				name: 'Are these Claude Code plugins free?',
 				acceptedAnswer: {
 					'@type': 'Answer',
-					text: 'Yes, all CREATE SOMETHING Claude Code plugins are free and open source.'
+					text: 'Yes. Every CREATE SOMETHING Claude Code plugin is free and open source.'
 				}
 			}
 		]
@@ -130,23 +130,23 @@
 </svelte:head>
 
 <!-- Hero Section -->
-<TaskOpening scene="modular-port" caption="An agent checks the connection between a tool and its modular port.">
+<TaskOpening scene="modular-port" caption="Checking that the plug seats cleanly in the port.">
 <div class="pt-24 pb-16 px-6">
 	<div class="max-w-6xl mx-auto">
 		<div class="space-y-6 animate-reveal">
 			<div>
-				<h1 class="page-title">Plugins</h1>
+				<h1 class="page-title">Claude Code plugins</h1>
 				<p class="page-description">
-					Claude Code plugins for subtractive design methodology
+					Free, open-source plugins that push Claude Code to trim excess instead of piling on new abstractions. Built around DRY, Dieter Rams, and Heidegger.
 				</p>
 			</div>
 
 			<!-- Quick Start -->
 			<div class="quick-start">
-				<h2 class="quick-start-title">Quick Start</h2>
+				<h2 class="quick-start-title">Quick start</h2>
 				<div class="quick-start-steps">
 					<div class="quick-start-step">
-						<span class="step-label">1. Add marketplace</span>
+						<span class="step-label">1. Add the marketplace</span>
 						<div class="command-box">
 							<code class="command-text">{marketplaceCommand}</code>
 							<button class="copy-button" onclick={copyMarketplace} aria-label="Copy command">
@@ -240,7 +240,7 @@
 		{:else}
 			<div class="text-center py-16">
 				<p class="text-fg-secondary text-body-lg">
-					No plugins found in {selectedCategory} category.
+					No plugins in {selectedCategory} yet. Switch to All to browse the full set.
 				</p>
 			</div>
 		{/if}

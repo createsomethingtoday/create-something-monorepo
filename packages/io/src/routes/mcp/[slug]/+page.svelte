@@ -26,18 +26,18 @@
 </script>
 
 <svelte:head>
-	<title>{card.name} | MCP Trust Card | CREATE SOMETHING</title>
+	<title>{card.name} | MCP server card | CREATE SOMETHING .io</title>
 	<meta name="description" content={card.description} />
 	<link rel="canonical" href={url} />
 
 	<meta property="og:type" content="article" />
 	<meta property="og:url" content={url} />
-	<meta property="og:title" content="{card.name} | MCP Trust Card" />
+	<meta property="og:title" content="{card.name} | MCP server card | CREATE SOMETHING .io" />
 	<meta property="og:description" content={card.description} />
 	<meta property="og:image" content="https://createsomething.io/og-image.png" />
 
 	<meta name="twitter:card" content="summary_large_image" />
-	<meta name="twitter:title" content="{card.name} | MCP Trust Card" />
+	<meta name="twitter:title" content="{card.name} | MCP server card | CREATE SOMETHING .io" />
 	<meta name="twitter:description" content={card.description} />
 	<meta name="twitter:image" content="https://createsomething.io/og-image.png" />
 
@@ -102,7 +102,7 @@
 <section class="detail-section">
 	<div class="max-w-5xl mx-auto split">
 		<div>
-			<h2>Risk Summary</h2>
+			<h2>Risk summary</h2>
 			<p>{card.riskSummary}</p>
 		</div>
 		<div>
@@ -118,7 +118,7 @@
 
 <section class="detail-section">
 	<div class="max-w-5xl mx-auto">
-		<h2>Install Snippets</h2>
+		<h2>Install snippets</h2>
 		<div class="snippet-grid">
 			{#each card.installSnippets as snippet}
 				<div class="snippet">
@@ -141,7 +141,7 @@
 <section class="detail-section">
 	<div class="max-w-5xl mx-auto split">
 		<div>
-			<h2>Eval Gate</h2>
+			<h2>Eval gate</h2>
 			<ul>
 				<li>Suite: <code>{card.evalSuite}</code></li>
 				<li>Status: <code>{card.evalStatus}</code></li>
@@ -179,7 +179,7 @@
 			</ul>
 		</div>
 		<div>
-			<h2>Redacted Samples</h2>
+			<h2>Redacted samples</h2>
 			<ul>
 				{#each card.samples as sample}
 					<li><code>{sample.path}</code> - {sample.title}</li>
@@ -192,7 +192,7 @@
 
 <section class="detail-section">
 	<div class="max-w-5xl mx-auto">
-		<h2>External Listings</h2>
+		<h2>External listings</h2>
 		{#if externalListings.length}
 			<ul>
 				{#each externalListings as listing}

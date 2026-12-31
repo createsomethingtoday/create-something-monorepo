@@ -15,7 +15,7 @@
   ogImage={data.project.slug === 'ground' ? '/images/workshop/ground-share.png' : data.project.image}
 />
 <article class="workshop">
-  <TaskOpening scene={projectTaskScene(data.project.slug)} caption="Inspect the task, its boundary, and its evidence.">
+  <TaskOpening scene={projectTaskScene(data.project.slug)} caption="Check the source and the limits before you bolt it on.">
 <div class="wrap section story-opening">
     <div>
       <a class="text-link" href="/projects">← All projects</a>
@@ -56,12 +56,12 @@
   <footer class="wrap section continuation">
     <div>
       <p class="eyebrow">Keep exploring</p>
-      <h2>Follow the connections.</h2>
+      <h2>More from the bench.</h2>
     </div>
     <div>
       {#each data.related as project}<a href={`/projects/${project.slug}`}>{project.name} ↗</a
-        >{/each}<a href="/projects">Browse the whole collection ↗</a><a
-        href="https://createsomething.io">Read the research ↗</a
+        >{/each}<a href="/projects">Browse the catalog ↗</a><a
+        href="https://createsomething.io">Read the research on .io ↗</a
       >
     </div>
   </footer>

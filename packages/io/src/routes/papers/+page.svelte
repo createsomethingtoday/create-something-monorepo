@@ -113,16 +113,16 @@
 />
 
 <!-- Hero Section -->
-<TaskOpening scene="evidence-unknowns" caption="An agent separates the observed evidence from the part still unknown.">
+<TaskOpening scene="evidence-unknowns" caption="Sorting what held up under test from what's still a hunch.">
 <div class="hero-section research-index-header">
 	<div class="research-index-inner">
 		<div class="research-index-heading">
-			<h1 class="hero-title">Research Papers</h1>
+			<h1 class="hero-title">Research papers</h1>
 			<p class="hero-subtitle" role="status" aria-live="polite" aria-atomic="true">
 				{#if isFiltered}
 					{resultCount} of {papers.length} papers
 				{:else}
-					{papers.length} papers — methodology, data, and conclusions you can verify
+					{papers.length} papers. Methods, data, and the caveats we couldn't talk away.
 				{/if}
 			</p>
 		</div>
@@ -139,7 +139,7 @@
 						id="papers-search"
 						type="text"
 						bind:value={searchQuery}
-						placeholder="Search papers..."
+						placeholder="Search titles, methods, or topics..."
 						class="search-input"
 					/>
 					<svg
@@ -191,7 +191,7 @@
 						aria-pressed={categoryFilter === 'case-study'}
 						class="filter-chip {categoryFilter === 'case-study' ? 'active' : ''}"
 					>
-						Case Study
+						Case study
 					</button>
 					<button
 						onclick={() => categoryFilter = 'methodology'}
@@ -225,7 +225,7 @@
 						aria-pressed={sortBy === 'reading-time'}
 						class="sort-button {sortBy === 'reading-time' ? 'active' : ''}"
 					>
-						Quick Reads
+						Quick reads
 					</button>
 				</div>
 			</div>
@@ -312,13 +312,15 @@
 				</div>
 
 				<p class="pagination-info">
-					Page {currentPage} of {totalPages} • Showing {paginatedPapers.length} of {resultCount} papers
+					Page {currentPage} of {totalPages} · Showing {paginatedPapers.length} of {resultCount} papers
 				</p>
 			</nav>
 		{/if}
 	{:else}
 		<div class="empty-state">
-			<p class="empty-message">No papers match your search.</p>
+			<p class="empty-message">
+				No papers match that search. We haven't written it yet, or we gave it a needlessly philosophical title.
+			</p>
 			<button
 				onclick={() => { searchQuery = ''; categoryFilter = 'all'; }}
 				class="clear-button"

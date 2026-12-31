@@ -14,98 +14,98 @@
 
   const tools: PerformanceCardItem[] = [
     {
-      eyebrow: 'Execution',
+      eyebrow: 'Attention test',
       icon: 'settings',
       title: 'Code Playground',
       href: '/playground',
       detail:
-        'Execute JavaScript directly in the Workers runtime with console streaming, async support, and an inspectable request surface.'
+        'Write the same small task as XML tool calls, then in plain code. Time both runs and see which syntax keeps interrupting you.'
     },
     {
-      eyebrow: 'Guided practice',
+      eyebrow: 'Guided drills',
       icon: 'check',
       title: 'Praxis',
       href: '/praxis',
       detail:
-        'Learn integration patterns through guided challenges that turn runtime ideas into operator habits instead of abstract lessons.'
+        'Fix five flawed integration snippets against a simulated API, catch each failure mode, and see what the Subtractive Triad cuts back.'
     },
     {
-      eyebrow: 'Inspection',
+      eyebrow: 'UI inspection',
       icon: 'clock',
       title: 'Motion Lab',
       href: '/motion',
       detail:
-        'Analyze animation systems from any public URL with extracted timing, easing, sequencing, and motion architecture notes.'
+        'Point a headless browser at any public URL, extract its CSS timing and easing, and test whether the animation helps or gets in the way.'
     },
     {
-      eyebrow: 'Realtime data',
+      eyebrow: 'Live feeds',
       icon: 'document',
       title: 'Data Studio',
       href: '/data/nba',
       detail:
-        'Work with live dashboards, historical snapshots, and derived metrics that stay useful under real refresh and caching conditions.'
+        'Live NBA box scores, historical snapshots, and derived stats running behind Worker caches and rate limits.'
     },
     {
-      eyebrow: 'Concept graph',
+      eyebrow: 'Concept index',
       icon: 'search',
       title: 'Discover',
       href: '/discover',
       detail:
-        'Map concepts across CREATE SOMETHING properties and use the network to move from idea to implementation and back again.'
+        'Follow six shared ideas from philosophy to client builds without hunting through four separate domains.'
     }
   ];
 
   const decisionStates: PerformanceDecisionItem[] = [
     {
       label: 'Run',
-      summary: 'Live surface',
-      title: 'Execute against the runtime.',
+      summary: 'Hands on',
+      title: 'Put the idea under load.',
       detail:
-        'The workbench earns its place when the visitor can run, inspect, or compare something real instead of reading a static promise.',
+        'A workshop tool earns its drawer space when you can run it directly instead of taking our word for it.',
       tone: 'allow',
       evidence: [
-        'Route performs real work',
-        'Request and response shape stay visible',
-        'Output can be repeated or compared'
+        'You trigger the run yourself',
+        'Inputs and outputs stay in plain view',
+        'You can repeat the check and compare results'
       ],
-      receipts: ['console output', 'route state', 'timing result'],
+      receipts: ['run output', 'timing check', 'route state'],
       actions: [{ label: 'Open Playground', href: '/playground' }]
     },
     {
       label: 'Inspect',
-      summary: 'Behavior visible',
-      title: 'Show the state behind the result.',
+      summary: 'No black boxes',
+      title: 'Show what shifted underneath.',
       detail:
-        'When timing, easing, cache state, or data refresh affects the outcome, the interaction should surface that behavior directly.',
+        'When a slow cache, jittery easing curve, or missing timeout bends the result, the tool should point right at it.',
       tone: 'review',
       evidence: [
-        'The user can see what changed',
-        'Failure modes are part of the surface',
-        'The next route is chosen by behavior, not hype'
+        'State changes show up on screen',
+        'Failure cases stay visible in the output',
+        'Next steps follow observed behavior, not guesswork'
       ],
-      receipts: ['motion report', 'data snapshot', 'state trace'],
+      receipts: ['motion report', 'data snapshot', 'grade note'],
       actions: [
-        { label: 'Inspect Motion', href: '/motion' },
-        { label: 'Open Data', href: '/data/nba' }
+        { label: 'Open Motion Lab', href: '/motion' },
+        { label: 'Open Data Studio', href: '/data/nba' }
       ]
     },
     {
       label: 'Promote',
-      summary: 'Pattern survived',
-      title: 'Move useful behavior into the right property.',
+      summary: 'Survived contact',
+      title: 'Move working patterns into the right room.',
       detail:
-        'A successful workbench result should become research when it teaches, or delivery when the workflow needs controls and owners.',
+        'If an experiment proves a pattern worth documenting, it moves to .io. If a team needs it running with clear owners and guardrails, it moves to .agency.',
       tone: 'neutral',
       evidence: [
-        'The runtime behavior is repeatable',
-        'The artifact has a clear receiving property',
-        'Promotion path names the owner and next decision'
+        'The behavior repeats on demand',
+        'One property clearly owns the next step',
+        'The handoff names who decides and what gets checked'
       ],
-      receipts: ['research note', 'handoff link', 'workflow cue'],
+      receipts: ['field note', 'repo link', 'build handoff'],
       actions: [
-        { label: 'Read Pattern', href: 'https://createsomething.io' },
+        { label: 'Read on .io', href: 'https://createsomething.io' },
         {
-          label: 'Map Workflow',
+          label: 'Take it to .agency',
           href: 'https://createsomething.agency/practice?source=space&intent=runtime-to-practice&stage=qualify&lane=workflow_infrastructure'
         }
       ]
@@ -115,24 +115,25 @@
 
 <SEO
   title="Workbench | CREATE SOMETHING .space"
-  description="CREATE SOMETHING .space is the live workbench for testing tools, runtimes, and interaction patterns on Cloudflare Workers."
+  description="Five browser tools on CREATE SOMETHING .space: Code Playground, Integration Praxis, Motion Lab, Data Studio, and Discover. Run them yourself and inspect the output."
   keywords="developer tools, code playground, motion analysis, realtime dashboards, Cloudflare Workers, live workbench, automation practice"
   ogImage="/og-image.png"
   propertyName="space"
 />
 
 <div class="space-workbench">
-  <TaskOpening scene="bounded-sandbox" caption="Try an idea inside a clear boundary.">
+  <TaskOpening scene="bounded-sandbox" caption="Test an idea on the bench before it meets production.">
 <div data-mobile-search-boundary class="workshop section">
     <div class="wrap story-opening">
       <div>
         <p class="eyebrow">CREATE SOMETHING .space / The Workbench</p>
-        <h1>Try it.<br />Inspect what happens.</h1>
+        <h1>Test the hunch.<br />Read the meter.</h1>
         <p class="lead">
-          Code, motion, data, and guided practice. Pick a tool and work with its actual output.
+          Five small, working tools for testing code syntax, integration drills, CSS motion, live
+          feeds, and shared ideas. Open any of them directly, with nothing to install.
         </p>
         <div class="actions">
-          <Button href="/playground">Open The Playground</Button><Button
+          <Button href="/playground">Open the Playground</Button><Button
             href="/praxis"
             variant="secondary">Start Praxis</Button
           >
@@ -145,9 +146,9 @@
 
   <PerformancePageSection
     variant="white"
-    eyebrow="Live surfaces"
-    title="Pick a route and work with the system directly."
-    description="Each route exposes execution, analysis, or learning as a working surface—not a static marketing panel."
+    eyebrow="On the bench"
+    title="Pick a tool and put real input through it."
+    description="Every route below gives you something to run, time, or inspect instead of a screenshot promising it works."
   >
     {#snippet after()}
       <PerformanceCardGrid items={tools} columns={3} ariaLabel="Live workbench surfaces" />
@@ -158,26 +159,26 @@
     <div class="wrap">
       <WorkshopTrace />
       <details class="runtime-explanation">
-        <summary>How the workbench organizes a runtime decision</summary>
+        <summary>How an experiment moves from the bench to production</summary>
         <PerformanceDecisionPanel
           density="compact"
           id="runtime-decision"
-          eyebrow="Runtime decision path"
-          title="Use interaction to show what can run, what needs inspection, and what should move."
-          description="The workbench should communicate through visible state changes: execute, inspect, then promote only what survives runtime contact."
+          eyebrow="Bench to production"
+          title="Test it here, read the output, and promote only what survives."
+          description="Most clever ideas look sturdy until live input hits them. These three stages keep unverified experiments out of production workflows."
           items={decisionStates}
           ariaLabel="Runtime decision path"
         />
       </details>
       <div class="runtime-next">
-        <p class="eyebrow">Pick a surface</p>
-        <h2>Start with what<br />you want to inspect.</h2>
+        <p class="eyebrow">Two live checks</p>
+        <h2>Start with a live page<br />or a live feed.</h2>
         <p class="lead">
-          Open the playground to execute code, motion to inspect interaction systems, or data to
-          work against a live refresh loop.
+          Audit a site's CSS transitions in Motion Lab, or watch Worker caching handle live
+          basketball stats in Data Studio.
         </p>
         <div class="actions">
-          <Button href="/motion">Inspect Motion</Button><Button href="/data/nba" variant="secondary"
+          <Button href="/motion">Open Motion Lab</Button><Button href="/data/nba" variant="secondary"
             >Open Data Studio</Button
           >
         </div>
