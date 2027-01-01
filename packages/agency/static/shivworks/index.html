@@ -6,7 +6,7 @@
 <title>SHIVWORKS // ZERO-TO-FIVE</title>
 <link rel="preload" as="image" href="./loader-bg-desktop.jpg" media="(min-width:761px)" fetchpriority="high">
 <link rel="preload" as="image" href="./loader-bg-mobile.jpg" media="(max-width:760px)" fetchpriority="high">
-<link rel="modulepreload" href="./host.js?v=8ba680209f98">
+<link rel="modulepreload" href="./host.js?v=5c0416dd16cc">
 <script>
 window.__swPreview = new URLSearchParams(location.search).get('preview');
 window.__swLoad = {
@@ -89,7 +89,7 @@ if (!window.__swPreview) {
   }
   if (navigator.gpu && navigator.vendor != 'Apple Computer, Inc.' && 'transferControlToOffscreen' in HTMLCanvasElement.prototype && !/[?&](BONES_WORKER|BONES_GPU|gpu)=/.test(location.search)) {
     try {
-      const src = URL.createObjectURL(new Blob([`const q=[];onmessage=e=>q.push(e);self.bonesCard=navigator.gpu?.requestAdapter({powerPreference:'high-performance'}).catch(()=>null);import(${JSON.stringify(new URL('./host.js?v=8ba680209f98', document.baseURI).href)}).then(m=>{m.serve();q.forEach(e=>onmessage(e))}).catch(e=>postMessage(['cannot',String(e)]))`], { type: 'text/javascript' })),
+      const src = URL.createObjectURL(new Blob([`const q=[];onmessage=e=>q.push(e);self.bonesCard=navigator.gpu?.requestAdapter({powerPreference:'high-performance'}).catch(()=>null);import(${JSON.stringify(new URL('./host.js?v=5c0416dd16cc', document.baseURI).href)}).then(m=>{m.serve();q.forEach(e=>onmessage(e))}).catch(e=>postMessage(['cannot',String(e)]))`], { type: 'text/javascript' })),
         w = new Worker(src, { type: 'module' }),
         q = [];
       w.onmessage = w.onerror = e => { e.preventDefault(); q.push(e); };
@@ -466,7 +466,7 @@ if (window.__swPreview !== null) {
   }
   requestAnimationFrame(tickUi);
 
-  const host = import('./host.js?v=8ba680209f98');
+  const host = import('./host.js?v=5c0416dd16cc');
   host.catch(() => {});
   let t8;
   const say = t => {
