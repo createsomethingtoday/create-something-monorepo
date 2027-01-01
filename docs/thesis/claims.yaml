@@ -323,7 +323,7 @@ claims:
         relation: implements
         path: packages/agency/src/routes/practice/+page.svelte
         anchors:
-          - Make delegated work trustworthy.
+          - Rehearse the workflow with the cord unplugged.
           - PublicAtlasStoryCanvas
           - Governed Agent Delivery
         note: Local operator route joining the thesis, map, workbench, proof, defense, and practice handoff.

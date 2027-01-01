@@ -1,0 +1,15 @@
+set -eu -o pipefail
+source jobs/common
+inspect || { print "Cannot check orders.json. Inspect the input."; exit 1; }
+case "$1" in
+  research)
+    if [[ -d $run ]] && current; then print NO_REPLY; exit; fi
+    jq -r 'if (.conflicts|length)>0 then "Conflicting amounts for " + (.conflicts|join(", ")) + ". Check orders.json with a person. Stop the export."
+      elif (.repeated|length)>0 then "" + (.repeated|join(", ")) + " repeated in orders.json. Choose Manage → Prepare the reply → Run now."
+      else "NO_REPLY" end' <<< "$result" ;;
+  operations)
+    if [[ ! -d $run ]]; then print NO_REPLY
+    elif current; then print "Draft for review · Nothing sent. “$(cat "$run/reply.txt")”"
+    else print "Operations · The handoff no longer matches the evidence. Check the run."; exit 1; fi ;;
+  *) exit 2 ;;
+esac

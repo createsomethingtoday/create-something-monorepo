@@ -1,0 +1,138 @@
+#!/bin/zsh -f
+set -eu -o pipefail
+umask 077
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+cd -P "${0:A:h}"
+source jobs/common
+die() { print -u2 -- "$1"; exit 1 }
+(( $# <= 1 )) || die 'Use one command. See ./acme help.'
+cmd=${1:-help}
+case $cmd in
+  help|--help) print 'CREATE SOMETHING / Substrate Blood
+./acme open     Open the Acme workspace in Substrate Blood.
+./acme watch    Watch orders and look around for drafts. Ctrl+C stops.
+./acme run      Check orders and prepare an unsent reply.
+./acme scan     Check both agents once.
+./acme inbox    Read the current local alert.
+./acme draft    Read the draft for these exact orders.
+./acme dismiss  Clear this local alert without sending.
+./acme history  Read the Substrate Blood run ledger.
+./acme setup    Prepare an isolated store and list its jobs.'; exit ;;
+  setup|open|watch|run|scan|inbox|draft|dismiss|history) ;;
+  *) die 'Unknown command. Use ./acme help.' ;;
+esac
+app="${SUBSTRATE_APP:-$HOME/Applications/Substrate Blood.app}"
+if [[ ! -d $app && -z ${SUBSTRATE_APP:-} ]]; then app="/Applications/Substrate Blood.app"; fi
+exe="$app/Contents/MacOS/SubstrateBlood"
+[[ -x $exe && -x /usr/bin/jq ]] || die 'Use a Mac with Substrate Blood build 198 and system jq. See README.md.'
+build=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Contents/Info.plist")
+[[ $build == <-> && $build -ge 198 ]] || die 'Substrate Blood build 198 or newer is required.'
+[[ ! -L .acme ]] || die 'Use a local Acme workspace.'
+mkdir -p .acme
+if [[ -e .acme/.cs-fleet && -L .acme/.cs-fleet ]]; then die "Use a local roster."; fi
+store="$PWD/.acme/.substrate-blood"
+[[ ! -L $store && ! -L runs ]] || die 'Use a local workshop directory.'
+mkdir -p "$store"
+native() { /usr/bin/env -i HOME="$HOME" PATH="$PATH" "$exe" "$@" --store "$store"; }
+# Lock short operations only. A watcher never holds the lock while asleep.
+zmodload zsh/system
+lock() { zsystem flock -t 10 -f lockfd "$store/lock" || die 'Workshop busy. Try again.' }
+unlock() { zsystem flock -u "$lockfd" }
+touch "$store/lock"
+lock
+jq --arg root "$PWD" '.jobs[].cwd=$root' config/automations.json > "$store/candidate.json"
+if ! cmp -s "$store/candidate.json" "$store/jobs.json" || [[ ! -f $store/automations/automations-v1.json ]]; then
+  native --automations-import "$store/candidate.json"
+  mv -f "$store/candidate.json" "$store/jobs.json"
+else
+  rm "$store/candidate.json"
+fi
+unlock
+# Cache the evidence identity only after the native runner confirms the job.
+dispatch() {
+  local agent="$1" fingerprint="$2" msg
+  local marker="$store/$agent.seen"
+  if [[ -f $marker && $(<"$marker") == "$fingerprint" ]]; then return 0; fi
+  if ! msg=$(native --automations-run "acme-$agent"); then
+    print -u2 -- "$msg"
+    return 1
+  fi
+  [[ $key == $(digest orders.json) ]] || return 1
+  case "${msg%%$'\t'*}" in
+    completed)
+      local summary="${msg##*$'\t'}"
+      print -r -- "$summary"
+      print -r -- "$summary" > "$store/$agent.next"
+      mv "$store/$agent.next" "$store/$agent.alert" ;;
+    no_reply) rm -f "$store/$agent.alert" ;;
+    *) print -u2 -- "Unexpected job result. Check ./acme history."; return 1 ;;
+  esac
+  print -r -- "$fingerprint" > "$marker"
+}
+scan() {
+  inspect || return 1
+  if [[ -d $run ]]; then
+    current || { print -u2 'Cannot verify this handoff. Inspect the run.'; return 1; }
+    if [[ $1 == both ]]; then
+      dispatch operations "$key:$(digest "$run/reply.txt")" || return 1
+    fi
+  else
+    dispatch research "$key" || return 1
+  fi
+}
+case $cmd in
+  open)
+    touch .acme/window.lock
+    zsystem flock -t 0 -f windowfd .acme/window.lock || die "This Acme window is already open."
+    /bin/zsh -f jobs/fleet "$app"
+    ./acme scan
+    ./acme watch &
+    watcher=$!
+    trap 'kill -TERM "$watcher" 2>/dev/null || true; wait "$watcher" || true' EXIT
+    print "Open Inbox (Command Shift I). Use Automations (Command Shift A) to prepare the reply."
+    cd .acme
+    /usr/bin/env -i HOME="$HOME" PATH="$PATH" "$exe" --fleet-chat ;;
+  setup) native --automations-list ;;
+  history) native --automations-runs --json | jq -r '.[] | [.seq,.bot_name,.status,.summary] | @tsv' ;;
+  run) lock; /bin/zsh -f jobs/prepare; unlock ;;
+  draft) inspect; current || die 'No checked draft for the current orders.'; cat "$run/reply.txt" ;;
+  scan) lock; scan both; unlock ;;
+  inbox|dismiss)
+    lock; inspect
+    agent=research; expected="$key"
+    if [[ -d $run ]]; then
+      current || die 'Cannot verify this handoff.'
+      agent=operations; expected="$key:$(digest "$run/reply.txt")"
+    fi
+    if [[ -f $store/$agent.alert && -f $store/$agent.seen && $(<"$store/$agent.seen") == "$expected" ]]; then
+      if [[ $cmd == dismiss ]]; then
+        rm "$store/$agent.alert"
+        print 'Dismissed locally. Nothing sent.'
+      else cat "$store/$agent.alert"; fi
+    else print 'No open alert for this input. Run ./acme scan to check.'; fi
+    unlock ;;
+  watch)
+    poll=$(jq -er '.pollSeconds | select(type=="number" and floor==. and .>=1 and .<=60)' config/watch.json)
+    every=$(jq -er '.lookAroundSeconds | select(type=="number" and floor==. and .>=1 and .<=3600)' config/watch.json)
+    print "CREATE SOMETHING / Substrate Blood"
+    print "Watching orders.json · Looking around every ${every}s · Ctrl+C stops"
+    trap 'exit 0' INT TERM
+    next=0; previous=''; warned=0
+    while true; do
+      now=$SECONDS
+      change=$(shasum -a 256 orders.json 2>/dev/null || print missing)
+      if [[ $change != "$previous" || $now -ge $next ]]; then
+        mode=trigger
+        if (( now >= next )); then mode=both; next=$((now + every)); fi
+        lock
+        if scan "$mode" 2>"$store/last-error"; then
+          previous="$change"; warned=0
+        elif (( !warned )); then
+          print -u2 'Check orders.json or the handoff. See .acme/last-error. Retrying.'
+          warned=1
+        fi
+        unlock
+      fi
+      sleep "$poll"
+    done ;;
+esac

@@ -1,10 +1,39 @@
-# Create Something Monorepo
+# CREATE SOMETHING
 
-CREATE SOMETHING is a `pnpm` monorepo for the platform, services, and product surfaces behind our MCP-first tooling. The repo also carries client-specific packages, operational tooling, and a small number of polyglot apps such as Meeting Capture.
+## Give your agents something to watch.
 
-Start with the docs map in [docs/README.md](./docs/README.md). Strategy and operating model live in [docs/MCP_FIRST_THESIS.md](./docs/MCP_FIRST_THESIS.md) and [docs/THREE_TIER_FRAMEWORK.md](./docs/THREE_TIER_FRAMEWORK.md).
+Friday’s export arrives. **Research** notices the same order twice. You check the rows and run the fix. A few seconds later, **Operations** brings you a draft to review.
 
-Browse the [CREATE SOMETHING skill library](./docs/SKILL_LIBRARY.md) to find a skill for a Marketplace submission, an agent system, or a studio workflow.
+No one had to ask, “What needs attention?”
+
+[![The Substrate Blood inbox shows Research’s finding and the Operations draft.](docs/company-workshop/assets/acme-ui/operations.png)](https://createsomething.agency/#workshop)
+
+[Watch the 37-second film](https://createsomething.agency/#workshop) · [Download Acme for Mac](https://createsomething.agency/_astro/v1-Acme-Substrate-Blood.zip) · [Download configuration only](https://createsomething.agency/_astro/v1-Acme-config.zip)
+
+### Run Acme in Substrate Blood
+
+Acme is a fictional company you can open on your Mac. It uses the installed Substrate Blood app (tested on build 198) and system jq. The full ZIP includes the scripts needed by the configuration. No monorepo install or model account is required.
+
+1. Unzip the download and open **Acme.command**, or run `./examples/substrate-acme/Acme.command` from a local checkout. A separate Substrate Blood window opens with two agents.
+2. Click **Inbox**. Research has spotted A-17 twice. Compare the rows in [orders.json](examples/substrate-acme/orders.json).
+3. Choose **Manage → Prepare the reply → Run now**. Leave the schedules paused. Wait for the checked result.
+4. Click **Done** and reopen **Inbox**. Operations brings you the draft. Nothing was sent.
+
+The foreground watcher runs two local scripts while the window is open. All three schedules stay paused.
+
+**Make it yours.** Change the last ID from A-18 to A-17 and save. This time the amounts disagree. Research asks for a human decision and the correction stops. Use **Refresh** in Automations to see new results.
+
+[Take the standalone example](examples/substrate-acme/README.md) · [Inspect the automation config](examples/substrate-acme/config/automations.json) · [See the Bloodshot storyboard](docs/company-workshop/STORYBOARD.md)
+
+### How we work
+
+- [Trace the alert from input to decision](docs/company-workshop/OPERATIONS.md) and explore six departments.
+- [Check what an outsider can run](docs/company-workshop/AUDIT.md), including prerequisites and private dependencies.
+- [Browse the skill library](docs/SKILL_LIBRARY.md) or [build an MCP server](scripts/create-mcp.ts).
+
+### Develop the platform
+
+This pnpm monorepo also contains our MCP services, client integrations and product surfaces. See the [setup instructions](#getting-started), [documentation map](docs/README.md), [MCP thesis](docs/MCP_FIRST_THESIS.md) and [three-tier framework](docs/THREE_TIER_FRAMEWORK.md).
 
 ## Workspace Model
 

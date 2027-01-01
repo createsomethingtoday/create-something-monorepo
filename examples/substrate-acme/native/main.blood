@@ -1,0 +1,79 @@
+namespace acme_check
+
+@derive(std.Json)
+struct Order { id: str, cents: u64 }
+
+fn valid_id(id: str) -> bool {
+    if id.len() < 1 || id.len() > 24 { return false }
+    for i in 0..id.len() {
+        let b = id.byte(i)
+        if !((b >= 65 && b <= 90) || (b >= 48 && b <= 57) || b == 45) { return false }
+    }
+    true
+}
+
+// No output is released until the entire input has passed validation.
+fn corrected(input: str) -> Option<str> {
+    let parsed: Option<Vec<Order>> = try std.json.decode<Vec<Order>>(input)
+    let .Some(rows) = parsed else { return .None }
+    if rows.len() < 1 || rows.len() > 5000 { return .None }
+    let seen = Map.new<str, u64>()
+    let unique = Vec.new<Order>()
+    for row in rows {
+        if !valid_id(row.id) { return .None }
+        if seen.lookup(row.id) is .Some(amount) {
+            if amount != row.cents { return .None }
+        } else {
+            seen.insert(row.id.clone(), row.cents)
+            unique.push(row.clone())
+        }
+    }
+    .Some(std.json.encode(unique))
+}
+
+fn run() -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let input: Option<str> = try std.sys.Fs.read_text("orders.json")
+    let .Some(text) = input else {
+        std.sys.Stdio.eprintln("acme-check: cannot read orders.json")
+        return 1
+    }
+    let .Some(output) = corrected(text) else {
+        std.sys.Stdio.eprintln("acme-check: invalid orders or conflicting duplicate ID")
+        return 1
+    }
+    let written: Option<()> = try std.sys.Stdio.write_out(output)
+    if written.is_none() { return 1 }
+    0
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } { run() }
+}
+
+test "unique rows retain first occurrence order" {
+    assert corrected(r#"[{"id":"B-2","cents":10},{"id":"A1","cents":0},{"id":"B-2","cents":10}]"#) == .Some(r#"[{"id":"B-2","cents":10},{"id":"A1","cents":0}]"#)
+}
+
+test "conflicting duplicate stops output" {
+    assert corrected(r#"[{"id":"A","cents":1},{"id":"A","cents":2}]"#).is_none()
+}
+
+test "invalid shape and amounts are rejected" {
+    for input in ["[]", "{}", "null", "broken", r#"[{"id":"A"}]"#, r#"[{"id":"A","cents":-1}]"#, r#"[{"id":"A","cents":1.5}]"#, r#"[{"id":"A","cents":"1"}]"#] {
+        assert corrected(input).is_none()
+    }
+}
+
+test "ID constraints" {
+    assert valid_id("AZ09-")
+    assert valid_id("ABCDEFGHIJKLMNOPQRSTUVWX")
+    for id in ["", "a", "A B", "A_B", "É", "ABCDEFGHIJKLMNOPQRSTUVWXY"] { assert !valid_id(id) }
+}
+
+test "row bounds apply before deduplication" {
+    let rows = Vec.new<Order>()
+    for _i in 0..5000 { rows.push(Order { id: "A", cents: 0 }) }
+    assert corrected(std.json.encode(rows)).is_some()
+    rows.push(Order { id: "A", cents: 0 })
+    assert corrected(std.json.encode(rows)).is_none()
+}
