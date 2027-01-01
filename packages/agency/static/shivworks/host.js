@@ -101,6 +101,12 @@ const face = canvas => {
   // A relay that gives out the game says so in the page (`relay --serve`), and what friends open to get here. Behind such an address `#CODE` is a room:
   // whoever comes first opens it, everybody else joins. The number of this tab keeps their place when the page is loaded anew.
   const said = n => document.querySelector(`meta[name=bones-${n}]`)?.content, relay = said('relay'), code = relay && /^#([A-Za-z0-9-]{4,24})$/.exec(location.hash)?.[1], home = { BONES_PAGE: said('page') || location.origin + location.pathname }
+  const phone = navigator.userAgentData?.mobile || /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.maxTouchPoints > 0 && matchMedia('(pointer: coarse)').matches)
+  if (phone) { home.BONES_PHONE = '1'; home.BONES_LIGHT = '1' }
+  const phoneBox = v => {
+    const k = Math.min(1, 600 / Math.min(...v), 1280 / Math.max(...v))
+    return v.map(x => x * k)
+  }
   if (relay) { home.BONES_RELAY = new URL(relay, location.origin + location.pathname).href.replace(/^http/, 'ws'); try { home.BONES_TOKEN = sessionStorage.bones ??= String(crypto.getRandomValues(new BigUint64Array(1))[0]) } catch { } }
   // What stands before the code of a room in a link to it: BONES_SHARE. With a relay that only the address names, the link has to name it as well.
   if (relay) home.BONES_SHARE = home.BONES_PAGE + '#'; else if (params.get('BONES_RELAY')) home.BONES_SHARE = home.BONES_PAGE + '?' + new URLSearchParams({ BONES_RELAY: params.get('BONES_RELAY'), BONES_NET: 'meet', BONES_ROOM: '' })
@@ -124,12 +130,12 @@ const face = canvas => {
     const c = [canvas.clientWidth, canvas.clientHeight], d = devicePixelRatio || 1; if (size) return [+size[1], +size[2]]
     const told = exact && near(exact[0], c[0]) && near(exact[1], c[1]), s = told || getComputedStyle(canvas), v = told ? exact : [s.width, s.height].map((v, i) => Math.ceil((Math.abs(parseFloat(v) - c[i]) < 0.51 ? parseFloat(v) : c[i]) * d - 0.5))
     const how = told || capped(v, cap) !== v || most(v[0]) < v[0] || most(v[1]) < v[1] ? smooth : 'pixelated'; if (canvas.style.imageRendering !== how) canvas.style.imageRendering = how; return v }
-  let cap = 0; const room = () => { const [w, h] = (size ? box() : capped(box(), cap)).map(most); W = w; H = h; return [w, h] }
+  let cap = 0; const room = () => { const [w, h] = (size ? box() : phone ? phoneBox(capped(box(), cap)) : capped(box(), cap)).map(most); W = w; H = h; return [w, h] }
   // Sound: `on.sound` gets the way to the worklet, `on.heard` whether the browser lets it sound. Where memory may be shared the worklet gets a ring (`r`), with counts of what it
   // played and what was written into it (`c`). Elsewhere, and for what the ring has no room for, blocks come as messages, and it tells every four blocks, 11 ms, what it
   // played, and at once when it runs dry: a message for each block costs more time than the block itself.
   let AC; const sound = () => { const src = `registerProcessor('bones',class extends AudioWorkletProcessor{constructor(){super();this.q=[];this.o=this.n=this.a=0;const from=p=>{this.to=p;p.onmessage=({ports:[p],data:d})=>{if(p)from(p);else if(Array.isArray(d))[this.c,this.r]=d;else this.q.push(d)}};from(this.port)}process(_,[c]){let n=0;if(this.r){const w=Atomics.load(this.c,1);for(;n<c[0].length&&this.a!==w;n++){const k=(this.a&${RING-1})*2;c[0][n]=this.r[k];(c[1]||c[0])[n]=this.r[k+1];this.a=this.a+1|0}}for(;n<c[0].length&&this.q.length;n++){const b=this.q[0];c[0][n]=b[this.o++];(c[1]||c[0])[n]=b[this.o++];if(this.o>=b.length){this.q.shift();this.o=0}}if(this.c)Atomics.add(this.c,0,n);else if((this.n+=n)>=512||this.n&&!this.q.length){this.to.postMessage(this.n);this.n=0}return true}})`
-    speakers.then(() => { AC = new AudioContext({ sampleRate: 48000 }); return AC.audioWorklet.addModule(URL.createObjectURL(new Blob([src], { type: 'text/javascript' }))) }).then(() => { const node = new AudioWorkletNode(AC, 'bones', { outputChannelCount: [2] }), tell = () => on.heard?.(AC.state === 'running'); AC.onstatechange = tell; on.sound?.(node.port); tell(); node.connect(AC.destination) }) }
+    speakers.then(() => { AC = new AudioContext({ sampleRate: 48000 }); return AC.audioWorklet.addModule(phone ? new URL('./phone-audio.js?v=3680e8f336f8', import.meta.url).href : URL.createObjectURL(new Blob([src], { type: 'text/javascript' }))) }).then(() => { const node = new AudioWorkletNode(AC, 'bones', { outputChannelCount: [2] }), tell = () => on.heard?.(AC.state === 'running'); AC.onstatechange = tell; on.sound?.(node.port); tell(); node.connect(AC.destination) }).catch(err => { console.warn('[bones] Audio unavailable',err); AC?.close().catch(()=>{}); AC = null }) }
   // For a finger browsers count the lift, not the touch: without it the first tap gave no sound. On the window, so that a page's own buttons wake it too.
   const wake = () => { if (AC && AC.state !== 'running') AC.resume().catch(() => {}) }; addEventListener('pointerup', wake, true)
   // Browsers only give the mouse after a press on the page, and take it back at Escape: while the game wants it, every press asks again.
