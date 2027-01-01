@@ -505,16 +505,17 @@ const play = async (wasmUrl, canvas, stopped, page) => {
   const flush = async () => { while (late.length && !quit) { let w; try { w = late[0]() } catch (e) { if (e !== 0) fail(String(e)) } if (w) await w; else late.shift() } }
   const inked = new WeakSet()
   const protectIndices = apple() && !old
-  const reinked = (id, encoder) => {
+  const reinked = (id, encoder, replacements) => {
     const b = get(BUF, id)
     if (!inked.has(b)) return b
     const fresh = D.createBuffer({size: b.size, usage: b.usage})
     fresh.born = b.born
     const copy = encoder ?? D.createCommandEncoder()
+    if (encoder) replacements.push([id & SLOT, b, fresh])
     copy.copyBufferToBuffer(b, 0, fresh, 0, b.size)
+    if (!encoder) { post(copy); send(); b.destroy() }
+    unpack()
     T[BUF][id & SLOT] = fresh
-    if (encoder) doomed.push(b)
-    else { post(copy); send(); b.destroy() }
     return fresh
   }
   const writeBuf = (id, off, bytes) => { const b = get(BUF, id), n = bytes.length & ~3; if (after(b)) { const c = bytes.slice(); late.push(() => { putBuf(protectIndices ? reinked(id) : b, off, c, n) }) } else putBuf(protectIndices ? reinked(id) : b, off, given(bytes), n) }
@@ -765,6 +766,9 @@ const play = async (wasmUrl, canvas, stopped, page) => {
   // Work that such pipelines compute, when a submit has nothing else, is sent when they are there, and nothing waits for it.
   const SKIP = { 8: 4, 9: 5, 10: 2, 11: 2, 14: 3, 15: 2 }
   const encode = (w, look) => { if (doomed.length && !sheaf.length) for (const t of doomed.splice(0)) t.destroy(); const wait = [], apart = [], E = D.createCommandEncoder(); let i = 0, P = null, whole = null, pack = null, drawn = false, skip = false, still = false, lacks = false, head = -1, open = null, bounds = false, one = null; if (!look && ++clock % 256 === 0) for (const [k, v] of packs) if (clock - v.at > 256) packs.delete(k)
+      // Later commands must see the replacement, but discarded encoders must leave no trace.
+      let replacements, posted = false
+      try {
       const x = () => w[i++], tex = id => { if (id === 1 && !look) touch(false); return get(TEX, id) }, tw = s => { if (!ts || look || resting || !s || s > 64) return undefined; qused.add(s - 1); qnow.add(s - 1); return { querySet: qs, beginningOfPassWriteIndex: s * 2 - 2, endOfPassWriteIndex: s * 2 - 1 } }
       while (i < w.length) { const op = x(); if (skip && SKIP[op]) { i += SKIP[op]; if (op > 11) still = true; continue } switch (op) {
         case 1: { drawn = true; skip = lacks = false; const from = head = i; if (!look) for (let k = 0, a = i + 1; k < w[i]; k++, a += 8) if (w[a] === SEEN || w[a + 1] === SEEN) if (touch(w[a] !== SEEN || !!w[a + 2], !wait.length)) { hold(w.slice(from - 1)); w = w.subarray(0, i = from - 1) } if (w.length < from) break; one = null; if (TILED) judge(w, from); const colorAttachments = Array.from({ length: x() }, () => ({ view: view(x()), resolveTarget: view(x()), loadOp: x() ? 'clear' : 'load', storeOp: x() ? 'store' : 'discard', clearValue: [F(x()), F(x()), F(x()), F(x())] })), dv = x(), dl = x(), ds = x(), dc = F(x()), ro = x(), t = x(); P = open ?? E.beginRenderPass({ colorAttachments, depthStencilAttachment: dv ? { view: view(dv), depthReadOnly: !!ro, ...(ro ? {} : { depthLoadOp: dl ? 'clear' : 'load', depthStoreOp: ds ? 'store' : 'discard', depthClearValue: dc }) } : undefined, timestampWrites: tw(t) }); open = null
@@ -784,7 +788,7 @@ const play = async (wasmUrl, canvas, stopped, page) => {
         case 13: skip = one = false; P = E.beginComputePass({ timestampWrites: tw(x()) }); break
         case 14: P.dispatchWorkgroups(x(), x(), x()); break
         case 15: P.dispatchWorkgroupsIndirect(get(BUF, x()), x()); break
-        case 16: { const a = x(), from = x(), b = reinked(x(), E); E.copyBufferToBuffer(get(BUF, a), from, b, x(), x()); break }
+        case 16: { const a = x(), from = x(), id = x(), b = protectIndices ? reinked(id, E, replacements ??= []) : get(BUF, id); E.copyBufferToBuffer(get(BUF, a), from, b, x(), x()); break }
         case 17: { const b = { buffer: get(BUF, x()), offset: x(), bytesPerRow: x(), rowsPerImage: x() }, o = tex(x()), t = { texture: o.t, mipLevel: x(), origin: [x(), x(), x()] }, size = [x(), x(), x()]; if (o.turned) swap(E, b, t, size, false); else E.copyBufferToTexture(b, t, size); break }
         case 18: { const o = tex(x()); heed(o); const t = { texture: o.t, mipLevel: x(), origin: [x(), x(), x()] }, b = { buffer: get(BUF, x()), offset: x(), bytesPerRow: x(), rowsPerImage: x() }, size = [x(), x(), x()]; if (o.turned) swap(E, b, t, size, true); else E.copyTextureToBuffer(t, b, size); break }
         case 19: { const o = tex(x()); heed(o); E.copyTextureToTexture({ texture: o.t, mipLevel: x(), origin: [x(), x(), x()] }, { texture: tex(x()).t, mipLevel: x(), origin: [x(), x(), x()] }, [x(), x(), x()]); break }
@@ -792,7 +796,18 @@ const play = async (wasmUrl, canvas, stopped, page) => {
         default: throw Error('submit: bad opcode ' + op) } }
       if (still && (wait.length || drawn)) { for (const q of apart) wait.push(want(q)) } else { const alone = still && !look && !wait.length, all = apart.map(q => want(q, alone ? 2 : true)); if (alone) { const c = w.slice(); asides++; Promise.all(all).then(() => { if (!quit) { encode(c); send() } }).catch(e => { if (e !== 0) fail(String(e)) }).then(() => { if (!--asides) for (const f of kept.splice(0)) f() }); return } }
       if (wait.length) return Promise.all(wait); if (look) return
-      if (w.length) post(E) }
+      if (w.length) { post(E); posted = true }
+      } finally {
+        if (replacements?.length) {
+          if (!posted) unpack()
+          for (let j = replacements.length - 1; j >= 0; j--) {
+            const [slot, previous, fresh] = replacements[j]
+            if (posted) doomed.push(previous)
+            else { T[BUF][slot] = previous; fresh.destroy() }
+          }
+        }
+      }
+  }
   // Some pipeline draws into a scene without weighing its light: the mask of its target has bit 256. Bit 512: it leaves its cover in alpha.
   let plain = 0, covers = 0; const masked = m => { if (m & 256) plain = 1; if (m & 512) covers = 1; return m & 15 }
   // Somebody reads what a frame may leave out: a shader that says so, or a group, view or copy of a texture that a frame asked to be told of.
