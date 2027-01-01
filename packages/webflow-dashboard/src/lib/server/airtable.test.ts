@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
 	airtableFormulaValue,
 	buildAssetListFormula,
@@ -16,6 +16,8 @@ import {
 	cleanMarketplaceType,
 	firstUpdatedAirtableRecord,
 	mapAssetRecord,
+	readRequestedCategories,
+	REQUESTED_CATEGORIES_FIELD_NAME,
 	recordMatchesCreatorEmail,
 	resolveAssetType,
 	validateEmail,
@@ -651,5 +653,43 @@ describe('gateRequiredFixesByVersion — silenced rounds never surface, even sta
 		);
 
 		expect(gated.map((g) => g.id)).toEqual(['released']);
+	});
+});
+
+describe('readRequestedCategories', () => {
+	const fakeBase = (all: () => Promise<Array<{ id: string; fields: Record<string, unknown> }>>) => {
+		const select = vi.fn(() => ({ all }));
+		return { base: (() => ({ select })) as never, select };
+	};
+
+	it('reads the field by name and treats empty and missing values as untagged', async () => {
+		const { base, select } = fakeBase(async () => [
+			{ id: 'recA', fields: { [REQUESTED_CATEGORIES_FIELD_NAME]: ['Links', 'licenses'] } },
+			{ id: 'recB', fields: { [REQUESTED_CATEGORIES_FIELD_NAME]: [] } },
+			{ id: 'recC', fields: {} }
+		]);
+		const result = await readRequestedCategories(base, ['recA', 'recB', 'recC']);
+		expect(REQUESTED_CATEGORIES_FIELD_NAME).toBe('Requested categories');
+		expect(result.get('recA')).toEqual(['links', 'licenses']);
+		expect(result.has('recB')).toBe(false);
+		expect(result.has('recC')).toBe(false);
+		const options = (select.mock.calls[0] as unknown[])[0] as { fields: string[]; returnFieldsByFieldId?: boolean };
+		expect(options.fields).toEqual(['Requested categories']);
+		expect(options.returnFieldsByFieldId).toBeUndefined();
+	});
+
+	it('gives an empty map when the field does not exist yet (Airtable refuses the read)', async () => {
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		const { base } = fakeBase(async () => {
+			throw Object.assign(new Error('UNKNOWN_FIELD_NAME'), { statusCode: 422 });
+		});
+		expect((await readRequestedCategories(base, ['recA'])).size).toBe(0);
+		warn.mockRestore();
+	});
+
+	it('makes no read for no versions', async () => {
+		const { base, select } = fakeBase(async () => []);
+		expect((await readRequestedCategories(base, [])).size).toBe(0);
+		expect(select).not.toHaveBeenCalled();
 	});
 });

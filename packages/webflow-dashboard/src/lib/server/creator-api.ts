@@ -12,6 +12,8 @@ import {
 	type ApiKeyScope
 } from './api-keys';
 import { applyTemplateViews } from './template-views';
+import { replyGateUrlChangeHold } from './reply-gate';
+import type { ReplyGateHold } from '$lib/utils/reply-gate';
 import { sanitizeLongDescriptionHtml } from '@create-something/webflow-dashboard-core/long-description';
 import { shouldCreateAssetVersionForChanges } from '$lib/utils/asset-version-changes';
 
@@ -86,6 +88,7 @@ export type CreatorApiErrorCode =
 	| 'INVALID_BODY'
 	| 'ASSET_NOT_EDITABLE'
 	| 'NAME_TAKEN'
+	| 'REPLY_GATE_HOLD'
 	| 'ASSET_NOT_FOUND'
 	| 'PROFILE_NOT_FOUND'
 	| 'NOT_FOUND'
@@ -780,6 +783,7 @@ export type ListingUpdateResult =
 	| { outcome: 'not_found' }
 	| { outcome: 'not_editable' }
 	| { outcome: 'name_taken' }
+	| { outcome: 'reply_gate_hold'; hold: ReplyGateHold }
 	| { outcome: 'unchanged'; asset: Asset }
 	| { outcome: 'updated'; asset: Asset; changedFields: string[]; reviewRecorded: boolean };
 
@@ -809,6 +813,10 @@ export async function updateCreatorListing(
 
 	const { data, changes } = buildListingChange(original, update);
 	if (Object.keys(changes).length === 0) return { outcome: 'unchanged', asset: original };
+
+	// Same URL gate as the dashboard editor: a new published URL must pass the Validator while a version is in review.
+	const urlHold = await replyGateUrlChangeHold(env, airtable, assetId, original.websiteUrl, data.websiteUrl);
+	if (urlHold) return { outcome: 'reply_gate_hold', hold: urlHold };
 
 	if (data.name !== undefined) {
 		const nameCheck = await airtable.checkAssetNameUniqueness(data.name, assetId);

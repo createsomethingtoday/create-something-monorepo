@@ -47,7 +47,10 @@ beforeEach(() => {
   vi.clearAllMocks();
   getReviewRounds.mockReset();
   grantRead.mockResolvedValue(null);
-  getAssetForOwner.mockResolvedValue({ asset: { id: 'recAsset1', type: 'App' }, isOwner: true });
+  getAssetForOwner.mockResolvedValue({
+    asset: { id: 'recAsset1', type: 'Template', websiteUrl: 'https://creator-site.webflow.io' },
+    isOwner: true
+  });
   getReviewRounds.mockResolvedValue([
     {
       id: 'recVer2',
@@ -205,6 +208,7 @@ describe('GET /api/assets/[id]/comments', () => {
   });
 
   it('is off for asset types outside REVIEW_COMMENTS_ASSET_TYPES', async () => {
+    getAssetForOwner.mockResolvedValue({ asset: { id: 'recAsset1', type: 'App' }, isOwner: true });
     const env = { ...ENV, REVIEW_COMMENTS_ASSET_TYPES: 'Template' };
     await expect(GET(event('GET', undefined, env))).rejects.toMatchObject({ status: 404 });
     expect(workerFetch).not.toHaveBeenCalled();
@@ -292,6 +296,259 @@ describe('POST /api/assets/[id]/comments', () => {
       POST(event('POST', { versionId: 'recVer2', body: 'x'.repeat(20_001) }))
     ).rejects.toMatchObject({ status: 400 });
     expect(getAssetForOwner).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST /api/assets/[id]/comments reply gate', () => {
+  const GATE_ENV = {
+    ...ENV,
+    REPLY_GATE_URL: 'https://validation.example',
+    REPLY_GATE_TOKEN: 'gate-secret',
+    REPLY_GATE_POLICY: 'enforce'
+  };
+  const reply = () => workerReply({ id: 'c2', body: 'Fixed it' }, 201);
+  const gateAnswer = (answer: Record<string, unknown>, status = 200) =>
+    new Response(JSON.stringify(answer), { status });
+  const gateCalls = () =>
+    workerFetch.mock.calls.filter(([url]) => String(url).includes('/app-validator/reply-gate'));
+  function route(gate: () => Response | Promise<Response>) {
+    workerFetch.mockImplementation(async (url: unknown) =>
+      String(url).includes('/app-validator/reply-gate') ? gate() : reply()
+    );
+  }
+  const send = (env: Record<string, unknown> = GATE_ENV) =>
+    POST(event('POST', { versionId: 'recVer2', body: 'Fixed it' }, env));
+
+  it('allows: marks the round responded, sends the asset URL, site ID and categories, and adds no gate field', async () => {
+    getReviewRounds.mockResolvedValue([
+      {
+        id: 'recVer2',
+        versionNumber: 2,
+        rawStatus: '📤Changes Requested',
+        requestedCategories: ['licenses', 'links'],
+        firstSubmittedSiteId: 'site_abc'
+      }
+    ]);
+    route(() => gateAnswer({ status: 'pass', decision: 'allow', blocking: [] }));
+
+    const response = await send();
+    const body = (await response.json()) as { version: { status: string }; gate?: unknown };
+    expect(response.status).toBe(201);
+    expect(markRoundResponded).toHaveBeenCalledWith('recVer2');
+    expect(body.version.status).toBe('Response Received');
+    expect(body.gate).toBeUndefined();
+
+    const [url, init] = gateCalls()[0] as [URL, RequestInit];
+    expect(url.pathname).toBe('/app-validator/reply-gate');
+    expect(url.searchParams.get('publishedUrl')).toBe('https://creator-site.webflow.io');
+    expect(url.searchParams.get('expectedSiteId')).toBe('site_abc');
+    expect(url.searchParams.get('categories')).toBe('licenses,links');
+    expect(init.headers).toMatchObject({ 'X-Reply-Gate-Token': 'gate-secret' });
+  });
+
+  it('holds: saves the reply, skips markRoundResponded, keeps the status and returns the gate', async () => {
+    getReviewRounds.mockResolvedValue([
+      { id: 'recVer2', versionNumber: 2, rawStatus: '📤Changes Requested', requestedCategories: ['licenses'] }
+    ]);
+    const blocking = [{ id: 'licenses-ai-not-identified', category: 'licenses', message: 'AI images are not labeled', pages: ['/licenses'] }];
+    route(() => gateAnswer({ status: 'fail', decision: 'hold', blocking }));
+
+    const response = await send();
+    const body = (await response.json()) as {
+      comment: { id: string };
+      version: { status: string };
+      gate: { status: string; blocking: unknown[]; message: string };
+    };
+    expect(response.status).toBe(201);
+    expect(body.comment.id).toBe('c2');
+    expect(markRoundResponded).not.toHaveBeenCalled();
+    expect(body.version.status).toBe('Changes Requested');
+    expect(body.gate.status).toBe('fail');
+    expect(body.gate.blocking).toEqual(blocking);
+    expect(body.gate.message).toMatch(/^Your reply is saved\./);
+  });
+
+  it('fail text: the tagged text names the items the reviewer asked about', async () => {
+    getReviewRounds.mockResolvedValue([
+      { id: 'recVer2', versionNumber: 2, rawStatus: '📤Changes Requested', requestedCategories: ['links'] }
+    ]);
+    route(() => gateAnswer({ status: 'fail', decision: 'hold', tagged: true, blocking: [] }));
+    const body = (await (await send()).json()) as { gate: { message: string } };
+    expect(body.gate.message).toContain('for the items the reviewer asked about');
+    expect(body.gate.message).not.toContain('with no errors');
+  });
+
+  it('fail text: the untagged text asks for a pass with no errors and lists every error', async () => {
+    const blocking = [
+      { id: 'a', category: 'links', message: 'Link one', pages: ['/'] },
+      { id: 'b', category: 'seo-title', message: 'Title two', pages: [] }
+    ];
+    // The worker says untagged. A version with no categories and no "tagged" field in the answer is untagged too.
+    for (const answer of [{ tagged: false }, {}]) {
+      route(() => gateAnswer({ status: 'fail', decision: 'hold', blocking, ...answer }));
+      const body = (await (await send()).json()) as { gate: { message: string; blocking: unknown[] } };
+      expect(body.gate.message).toBe(
+        'Your reply is saved. Before we review your template again, the Webflow Way Validator must pass on your published site with no errors. Fix the items below, publish your site, run the Validator again, then send a short reply here.'
+      );
+      expect(body.gate.blocking).toEqual(blocking);
+    }
+  });
+
+  it('stale text: a run below the minimum ruleset has its own text; a publish after the run keeps the time text', async () => {
+    route(() => gateAnswer({ status: 'stale', decision: 'hold', reason: 'ruleset_below_minimum', blocking: [] }));
+    const rules = (await (await send()).json()) as { gate: { message: string; reason: string } };
+    expect(rules.gate.reason).toBe('ruleset_below_minimum');
+    expect(rules.gate.message).toBe('Your reply is saved. Your last Validator run is older than the current rules. Run the Validator again on the published site, then send a short reply here.');
+    route(() => gateAnswer({ status: 'stale', decision: 'hold', reason: 'published_after_run', blocking: [] }));
+    const time = (await (await send()).json()) as { gate: { message: string } };
+    expect(time.gate.message).toContain('Your site was published after your last Validator run.');
+  });
+
+  it('holds with status unavailable when the gate is down and the policy is enforce', async () => {
+    for (const down of [
+      () => Promise.reject(new Error('network')),
+      () => gateAnswer({ error: 'x' }, 500),
+      () => gateAnswer({ error: 'no token' }, 401),
+      () => gateAnswer({ nonsense: true })
+    ]) {
+      markRoundResponded.mockClear();
+      route(down);
+      const response = await send();
+      const body = (await response.json()) as { gate: { status: string; message: string }; version: { status: string } };
+      expect(response.status).toBe(201);
+      expect(body.gate.status).toBe('unavailable');
+      expect(body.gate.message).toBe(
+        'Your reply is saved. We could not check your Validator result just now. Try again in a few minutes by sending a short reply here.'
+      );
+      expect(body.version.status).toBe('Changes Requested');
+      expect(markRoundResponded).not.toHaveBeenCalled();
+    }
+  });
+
+  it('treats a malformed REPLY_GATE_URL as no answer: holds under enforce, goes on under shadow', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    route(() => gateAnswer({ status: 'pass', decision: 'allow', blocking: [] }));
+    const held = await send({ ...GATE_ENV, REPLY_GATE_URL: 'validation.example' });
+    expect(held.status).toBe(201);
+    expect(((await held.json()) as { gate: { status: string } }).gate.status).toBe('unavailable');
+    expect(markRoundResponded).not.toHaveBeenCalled();
+    const shadow = await send({ ...GATE_ENV, REPLY_GATE_URL: 'validation.example', REPLY_GATE_POLICY: 'shadow' });
+    expect(shadow.status).toBe(201);
+    expect(markRoundResponded).toHaveBeenCalledTimes(1);
+    log.mockRestore();
+  });
+
+  it('a gate setting error never fails or changes a reply under off or shadow, and holds as unavailable under enforce', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    route(() => gateAnswer({ status: 'pass', decision: 'allow', blocking: [] }));
+    // A malformed URL, and a setting of the wrong type that throws when it is read.
+    const broken = [{ REPLY_GATE_URL: 'not a url' }, { REPLY_GATE_URL: { toString: () => { throw new Error('bad'); } } }];
+    for (const bad of broken) {
+      for (const policy of ['off', 'shadow']) {
+        markRoundResponded.mockClear();
+        const response = await send({ ...GATE_ENV, ...bad, REPLY_GATE_POLICY: policy } as never);
+        const body = (await response.json()) as { gate?: unknown; comment: { id: string } };
+        expect(response.status, policy).toBe(201);
+        expect(body.comment.id).toBe('c2');
+        expect(body.gate).toBeUndefined();
+        expect(markRoundResponded).toHaveBeenCalledTimes(1);
+      }
+      markRoundResponded.mockClear();
+      const held = await send({ ...GATE_ENV, ...bad, REPLY_GATE_POLICY: 'enforce' } as never);
+      expect(held.status).toBe(201);
+      expect(((await held.json()) as { gate: { status: string } }).gate.status).toBe('unavailable');
+      expect(markRoundResponded).not.toHaveBeenCalled();
+    }
+    log.mockRestore();
+    err.mockRestore();
+  });
+
+  it('holds when the gate is not configured and the policy is enforce', async () => {
+    route(() => gateAnswer({ status: 'pass', decision: 'allow', blocking: [] }));
+    const response = await send({ ...ENV, REPLY_GATE_POLICY: 'enforce' });
+    expect(((await response.json()) as { gate: { status: string } }).gate.status).toBe('unavailable');
+    expect(gateCalls()).toHaveLength(0);
+    expect(markRoundResponded).not.toHaveBeenCalled();
+  });
+
+  it('with the policy off (unset or "off"), makes no gate call and marks the round as before', async () => {
+    route(() => Promise.reject(new Error('gate is down')));
+    for (const env of [ENV, { ...GATE_ENV, REPLY_GATE_POLICY: 'off' }, { ...GATE_ENV, REPLY_GATE_POLICY: 'typo' }]) {
+      markRoundResponded.mockClear();
+      const response = await send(env);
+      expect(((await response.json()) as { gate?: unknown }).gate).toBeUndefined();
+      expect(markRoundResponded).toHaveBeenCalledWith('recVer2');
+    }
+    expect(gateCalls()).toHaveLength(0);
+  });
+
+  it('with the policy shadow, calls the gate and still marks the round, even when the gate holds or is down', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    route(() => gateAnswer({ status: 'fail', decision: 'hold', blocking: [] }));
+    const held = await send({ ...GATE_ENV, REPLY_GATE_POLICY: 'shadow' });
+    expect(((await held.json()) as { gate?: unknown }).gate).toBeUndefined();
+    expect(markRoundResponded).toHaveBeenCalledTimes(1);
+    route(() => Promise.reject(new Error('down')));
+    await send({ ...GATE_ENV, REPLY_GATE_POLICY: 'shadow' });
+    expect(markRoundResponded).toHaveBeenCalledTimes(2);
+    expect(gateCalls()).toHaveLength(2);
+    log.mockRestore();
+  });
+
+  it('REPLY_GATE_ENFORCE_ASSETS: a listed asset is held under shadow, an unlisted one is not, and off stays off', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    route(() => gateAnswer({ status: 'fail', decision: 'allow', blocking: [] })); // the worker is in shadow too
+    const shadow = { ...GATE_ENV, REPLY_GATE_POLICY: 'shadow' };
+
+    const listed = await send({ ...shadow, REPLY_GATE_ENFORCE_ASSETS: 'recOther, recAsset1' });
+    expect(((await listed.json()) as { gate: { status: string } }).gate.status).toBe('fail');
+    expect(markRoundResponded).not.toHaveBeenCalled();
+
+    const unlisted = await send({ ...shadow, REPLY_GATE_ENFORCE_ASSETS: 'recOther' });
+    expect(((await unlisted.json()) as { gate?: unknown }).gate).toBeUndefined();
+    expect(markRoundResponded).toHaveBeenCalledTimes(1);
+
+    // The listed asset passes when the Validator passes.
+    markRoundResponded.mockClear();
+    route(() => gateAnswer({ status: 'pass', decision: 'allow', blocking: [] }));
+    await send({ ...shadow, REPLY_GATE_ENFORCE_ASSETS: 'recAsset1' });
+    expect(markRoundResponded).toHaveBeenCalledWith('recVer2');
+
+    // The listed asset is held when the gate cannot answer.
+    markRoundResponded.mockClear();
+    route(() => Promise.reject(new Error('down')));
+    const down = await send({ ...shadow, REPLY_GATE_ENFORCE_ASSETS: 'recAsset1' });
+    expect(((await down.json()) as { gate: { status: string } }).gate.status).toBe('unavailable');
+
+    // Policy off: no call, even for a listed asset.
+    workerFetch.mockClear();
+    route(() => Promise.reject(new Error('down')));
+    markRoundResponded.mockClear();
+    await send({ ...GATE_ENV, REPLY_GATE_POLICY: 'off', REPLY_GATE_ENFORCE_ASSETS: 'recAsset1' });
+    expect(gateCalls()).toHaveLength(0);
+    expect(markRoundResponded).toHaveBeenCalledTimes(1);
+    log.mockRestore();
+  });
+
+  it('omits the optional query parameters for an untagged version with no known site', async () => {
+    route(() => gateAnswer({ status: 'pass', decision: 'allow', blocking: [] }));
+    await send();
+    const [url] = gateCalls()[0] as [URL];
+    expect(url.searchParams.has('categories')).toBe(false);
+    expect(url.searchParams.has('expectedSiteId')).toBe(false);
+  });
+
+  it('does not call the gate for a round that would not return to the queue', async () => {
+    getReviewRounds.mockResolvedValue([
+      { id: 'recVer2', versionNumber: 2, rawStatus: '🏃🏾In Review' },
+      { id: 'recVer1', versionNumber: 1, rawStatus: '📤Changes Requested' }
+    ]);
+    route(() => gateAnswer({ status: 'fail', decision: 'hold', blocking: [] }));
+    await POST(event('POST', { versionId: 'recVer1', body: 'older round' }, GATE_ENV));
+    await POST(event('POST', { versionId: 'recVer2', body: 'in review' }, GATE_ENV));
+    expect(gateCalls()).toHaveLength(0);
+    expect(markRoundResponded).not.toHaveBeenCalled();
   });
 });
 
@@ -471,5 +728,78 @@ describe('bounded support restoration', () => {
     expect(result.summaries).toEqual([]);
     expect(result.events).toEqual([]);
     expect(JSON.stringify(result)).not.toContain('@example.com');
+  });
+});
+
+describe('reply gate on a reply in a restored conversation', () => {
+  const GATE_ENV = {
+    ...ENV,
+    REPLY_GATE_URL: 'https://validation.example',
+    REPLY_GATE_TOKEN: 'gate-secret',
+    REPLY_GATE_POLICY: 'enforce'
+  };
+  const gateCalls = () =>
+    workerFetch.mock.calls.filter(([url]) => String(url).includes('/app-validator/reply-gate'));
+  function route(gate: Record<string, unknown>) {
+    workerFetch.mockImplementation(async (url: unknown, init?: RequestInit) =>
+      String(url).includes('/app-validator/reply-gate')
+        ? new Response(JSON.stringify(gate), { status: 200 })
+        : workerReply(init?.method === 'POST' ? { id: 'reply', body: 'Fixed' } : [], init?.method === 'POST' ? 201 : 200)
+    );
+  }
+  const send = (env: Record<string, unknown>) => POST(event('POST', { versionId: 'recVer2', body: 'Fixed' }, env));
+
+  it('a held reply is saved, the round is not requeued, and the answer carries the gate', async () => {
+    supportGrant();
+    route({ status: 'stale', decision: 'hold', blocking: [] });
+    const response = await send(GATE_ENV);
+    const body = (await response.json()) as { comment: { id: string }; gate: { status: string; message: string } };
+    expect(response.status).toBe(201);
+    expect(body.comment.id).toBe('reply');
+    expect(body.gate.status).toBe('stale');
+    expect(body.gate.message).toMatch(/^Your reply is saved\. /);
+    expect(markRoundResponded).not.toHaveBeenCalled();
+  });
+
+  it('a passed reply requeues the round with the restoration guard and sends no gate field', async () => {
+    supportGrant();
+    route({ status: 'pass', decision: 'allow', blocking: [] });
+    const response = await send(GATE_ENV);
+    expect(response.status).toBe(201);
+    expect(await response.json()).not.toHaveProperty('gate');
+    expect(gateCalls()).toHaveLength(1);
+    expect(markRoundResponded).toHaveBeenCalledWith('recVer2', { rawStatus: silentStatus, statusModifiedAt });
+  });
+
+  it('policy off and shadow: no hold, the round is requeued as before', async () => {
+    for (const REPLY_GATE_POLICY of ['off', 'shadow']) {
+      vi.clearAllMocks();
+      supportGrant();
+      markRoundResponded.mockResolvedValue(true);
+      route({ status: 'fail', decision: 'hold', blocking: [] });
+      const response = await send({ ...GATE_ENV, REPLY_GATE_POLICY });
+      expect(response.status).toBe(201);
+      expect(await response.json()).not.toHaveProperty('gate');
+      expect(markRoundResponded).toHaveBeenCalledWith('recVer2', { rawStatus: silentStatus, statusModifiedAt });
+    }
+  });
+
+  it('an App listing is not gated, in a restored conversation or not: the reply requeues as before', async () => {
+    for (const restored of [true, false]) {
+      vi.clearAllMocks();
+      getAssetForOwner.mockResolvedValue({
+        asset: { id: 'recAsset1', type: 'App', websiteUrl: 'https://app.example' },
+        isOwner: true
+      });
+      if (restored) supportGrant();
+      else getReviewRounds.mockResolvedValue([{ id: 'recVer2', versionNumber: 2, rawStatus: '📤Changes Requested' }]);
+      markRoundResponded.mockResolvedValue(true);
+      route({ status: 'fail', decision: 'hold', blocking: [] });
+      const response = await send(GATE_ENV);
+      expect(response.status).toBe(201);
+      expect(await response.json()).not.toHaveProperty('gate');
+      expect(gateCalls()).toHaveLength(0);
+      expect(markRoundResponded).toHaveBeenCalled();
+    }
   });
 });
