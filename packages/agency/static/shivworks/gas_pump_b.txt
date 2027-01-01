@@ -1,14 +1,14 @@
 model gas_pump_b ground=yes
 style curve=0.003
 material pump_red = paint old color=#82201d rough=0.50 wear=0.50 uneven=0.24
-material pump_dark = gunmetal old color=#171c23 rough=0.54 wear=0.52 uneven=0.22
-material pump_trim = steel old color=#727c88 rough=0.46 wear=0.46 uneven=0.22
-material pump_skirt = steel old color=#444c58 rough=0.58 wear=0.66 uneven=0.34
+material pump_dark = gunmetal old color=#242528 rough=0.50 wear=0.52 uneven=0.22
+material pump_trim = steel old color=#aba99f rough=0.40 wear=0.46 uneven=0.22
+material pump_skirt = steel old color=#636364 rough=0.52 wear=0.66 uneven=0.34
 material scuff_dark = iron color=#20252d rough=0.64 wear=0.70
 material grime_drip = enamel color=#13110f rough=0.20 wear=0.74
 material grime_scuff = rubber color=#1a1c20 rough=0.86 wear=0.76 uneven=0.36
 material noz_alum = aluminium color=#c2cad4 rough=0.32 wear=0.28
-material hose_rub = rubber color=#262b33 rough=0.60 wear=0.44
+material hose_rub = rubber color=#444340 rough=0.39 wear=0.44
 material apron_rub = rubber color=#181c22 rough=0.78 wear=0.48
 material boot_red = rubber color=#b62b23 rough=0.52 wear=0.34
 material boot_yel = rubber color=#c49321 rough=0.52 wear=0.34

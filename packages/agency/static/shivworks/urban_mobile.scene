@@ -359,7 +359,7 @@ entity z1_canopy_rib_4 at=0.4,4.455,2.35 tags=ghost,floats,soft
 entity z1_canopy_flood_box at=0.6,4.44,-1.8 tags=ghost,floats,soft
   mesh box size=0.68,0.08,0.68 color=#181c22 rough=0.42 metal=0.68
 entity z1_canopy_flood_lens at=0.6,4.424,-1.8 tags=ghost,floats,soft
-  mesh box size=0.52,0.018,0.52 color=#fff8eb glow=3.8
+  mesh box size=0.52,0.018,0.52 color=#ffe3bb glow=1.45
 // Directional 3/4 warm side-key sculpting chiaroscuro on Stage 1 NPC face (H08 trimmed ~22% for R01 contrast) + subtle cool night side-rim
 entity z1_canopy_key at=-1.65,4.28,-1.55 tags=ghost,floats
   light kind=spot power=5.0 range=14 kelvin=3850 angle=48 inner=18 aim=0.36,-0.92,-0.08 shadow=yes contact=0.45
@@ -418,7 +418,7 @@ entity z1_canopy_open24h_neon at=0.40,3.48,-3.55 tags=ghost,floats,soft
   light kind=rect size=2.8,0.65 power=4.2 range=3.8 color=#ef1c18 offset=0,0.68,0.04 aim=0,1,0 shadow=no
 // H09 dedicated upward-directed crimson soffit bounce right above OPEN 24H (tight 5.5 m range matching R01_gas_ref.jpg canopy glow without washing outer bays)
 entity z1_open24h_soffit_bounce at=0.40,3.92,-3.38 tags=ghost,floats
-  light kind=spot power=14.0 range=5.5 color=#ff1c24 angle=68 inner=26 aim=0,0.96,0.28 shadow=no
+  light kind=spot power=3.1 range=5.5 color=#ff2724 angle=66 inner=33 aim=0,0.99,-0.12 shadow=no
 entity z1_canopy_open24h_spill at=0.40,3.74,-3.38 tags=ghost,floats
   light kind=rect size=2.2,0.44 power=1.75 range=5.2 color=#e6201c aim=0,-0.32,0.95 shadow=no
 // Flanking recessed square canopy LED housings visible alongside OPEN 24H under the dark canopy soffit (R01 architectural rhythm, H08 trimmed ~22%)
@@ -447,7 +447,7 @@ entity z1_led_frame_l at=-1.1,4.45,-1.1 tags=ghost,floats,soft
 entity z1_led_baffle_l at=-1.1,4.432,-1.1 tags=ghost,floats,soft
   mesh box size=0.72,0.022,1.20 color=#14181f rough=0.55 metal=0.45
 entity z1_led_l at=-1.1,4.422,-1.1 tags=ghost,floats,soft
-  mesh box size=0.62,0.016,1.10 color=#fffdf6 glow=4.2
+  mesh box size=0.62,0.016,1.10 color=#ffeacc glow=3.5
 entity z1_led_rib_l1 at=-1.1,4.414,-1.42 tags=ghost,floats,soft
   mesh box size=0.64,0.012,0.032 color=#222730 rough=0.45 metal=0.60
 entity z1_led_rib_l2 at=-1.1,4.414,-0.78 tags=ghost,floats,soft
@@ -457,7 +457,7 @@ entity z1_led_frame_r at=1.9,4.45,-1.1 tags=ghost,floats,soft
 entity z1_led_baffle_r at=1.9,4.432,-1.1 tags=ghost,floats,soft
   mesh box size=0.72,0.022,1.20 color=#14181f rough=0.55 metal=0.45
 entity z1_led_r at=1.9,4.422,-1.1 tags=ghost,floats,soft
-  mesh box size=0.62,0.016,1.10 color=#fffdf6 glow=4.2
+  mesh box size=0.62,0.016,1.10 color=#ffeacc glow=3.5
 entity z1_led_rib_r1 at=1.9,4.414,-1.42 tags=ghost,floats,soft
   mesh box size=0.64,0.012,0.032 color=#222730 rough=0.45 metal=0.60
 entity z1_led_rib_r2 at=1.9,4.414,-0.78 tags=ghost,floats,soft

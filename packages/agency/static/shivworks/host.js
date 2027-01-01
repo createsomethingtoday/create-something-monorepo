@@ -144,7 +144,7 @@ const face = canvas => {
   // mostly the same key or button being let go.
   let copy = null; const clip = t => { copy = null; navigator.clipboard?.writeText(t).catch(() => { copy = [t, performance.now()] }) }, again = () => { if (copy && performance.now() - copy[1] < 5000) clip(copy[0]); copy = null }
   for (const n of ['keydown', 'keyup', 'pointerdown', 'pointerup']) addEventListener(n, again, true)
-  let wanted = false, finger = matchMedia('(pointer: coarse)').matches; const grab = () => { if (wanted && !finger && document.pointerLockElement !== canvas) canvas.requestPointerLock?.()?.catch?.(() => {}) }
+  let wanted = false, finger = matchMedia('(pointer: coarse)').matches; const grab = (mousePress = false) => { if ((!phone || mousePress) && wanted && !finger && document.pointerLockElement !== canvas) canvas.requestPointerLock?.()?.catch?.(() => {}) }
   // Escape gives the mouse back and is mostly not told to the page. The game gets it as the key it was, unless the window went away.
   let locked = false, told = -1e9; const recent = () => performance.now() - told < 300
   document.addEventListener('pointerlockchange', () => { const was = locked; locked = document.pointerLockElement === canvas; if (was && !locked && wanted && document.hasFocus() && !recent()) { told = performance.now(); ev(1, 41); ev(2, 41) } })
@@ -205,7 +205,7 @@ const face = canvas => {
   let raw = false; const early = () => { if ('onpointerrawupdate' in canvas) { raw = true; canvas.addEventListener('pointerrawupdate', moved) } }
   const moved = e => { const [x, y] = at(e); if (e.pointerType === 'touch') return ev(12, e.pointerId, x, y); finger = false; ev(3, 0, x, y); ev(4, 0, e.movementX, e.movementY); press(e.buttons, x, y) }
   canvas.addEventListener('pointermove', e => { if (!raw || !e.isTrusted) moved(e); /* a page's own thumbs send only these */ else if (e.pointerType !== 'touch') press(e.buttons, ...at(e)) })
-  canvas.addEventListener('pointerdown', e => { wake(); finger = e.pointerType === 'touch'; if (!finger) grab(); else if (locked) { told = performance.now(); document.exitPointerLock(); return } const [x, y] = at(e); if (finger) ev(11, e.pointerId, x, y); else press(e.buttons, x, y)
+  canvas.addEventListener('pointerdown', e => { wake(); finger = e.pointerType === 'touch'; if (!finger) grab(e.pointerType === 'mouse'); else if (locked) { told = performance.now(); document.exitPointerLock(); return } const [x, y] = at(e); if (finger) ev(11, e.pointerId, x, y); else press(e.buttons, x, y)
     // A caught mouse cannot be captured as well: browsers throw then.
     try { canvas.setPointerCapture?.(e.pointerId) } catch {} })
   for (const n of ['pointerup', 'pointercancel']) canvas.addEventListener(n, e => { const [x, y] = at(e); if (e.pointerType === 'touch') ev(13, e.pointerId, x, y); else press(n === 'pointerup' ? e.buttons : 0, x, y) })
@@ -503,7 +503,21 @@ const play = async (wasmUrl, canvas, stopped, page) => {
   const late = []; let turn = 0
   const born = o => { o.born = turn; return o }, after = o => late.length && !above && o.born !== turn
   const flush = async () => { while (late.length && !quit) { let w; try { w = late[0]() } catch (e) { if (e !== 0) fail(String(e)) } if (w) await w; else late.shift() } }
-  const writeBuf = (id, off, bytes) => { const b = get(BUF, id), n = bytes.length & ~3; if (after(b)) { const c = bytes.slice(); late.push(() => { putBuf(b, off, c, n) }) } else putBuf(b, off, given(bytes), n) }
+  const inked = new WeakSet()
+  const protectIndices = apple() && !old
+  const reinked = (id, encoder) => {
+    const b = get(BUF, id)
+    if (!inked.has(b)) return b
+    const fresh = D.createBuffer({size: b.size, usage: b.usage})
+    fresh.born = b.born
+    const copy = encoder ?? D.createCommandEncoder()
+    copy.copyBufferToBuffer(b, 0, fresh, 0, b.size)
+    T[BUF][id & SLOT] = fresh
+    if (encoder) doomed.push(b)
+    else { post(copy); send(); b.destroy() }
+    return fresh
+  }
+  const writeBuf = (id, off, bytes) => { const b = get(BUF, id), n = bytes.length & ~3; if (after(b)) { const c = bytes.slice(); late.push(() => { putBuf(protectIndices ? reinked(id) : b, off, c, n) }) } else putBuf(protectIndices ? reinked(id) : b, off, given(bytes), n) }
   const putBuf = (b, off, bytes, n) => { send(); if (n) Q.writeBuffer(b, off >>> 0, bytes, 0, n); if (bytes.length > n) { const t = new Uint8Array(4); t.set(bytes.subarray(n)); Q.writeBuffer(b, (off >>> 0) + n, t) } }
   const writeTex = (id, r, bytes) => { if (id === 1) touch(false); const o = get(TEX, id), go = bytes => { send(); if (o.turned) { bytes = bytes.slice(); for (let i = 0; i + 2 < bytes.length; i += 4) { const b = bytes[i]; bytes[i] = bytes[i + 2]; bytes[i + 2] = b } } Q.writeTexture({ texture: o.t, mipLevel: r[0], origin: [r[1], r[2], r[3]] }, bytes, { bytesPerRow: r[7], rowsPerImage: r[8] }, [r[4], r[5], r[6]]) }; if (after(o)) { const c = bytes.slice(); late.push(() => go(c)) } else go(given(bytes)) }
   const stage = (l) => l.length ? D.createPipelineLayout({ bindGroupLayouts: l.map(i => get(LAY, i)) }) : 'auto'
@@ -594,10 +608,14 @@ const play = async (wasmUrl, canvas, stopped, page) => {
   // What waits for a pipeline that is made again before its turn came waits for the new one; the old one, if it comes late, counts for nothing.
   const build = (q, d, make, soon) => { const last = q.last = later(d.fragment ?? d.compute ?? d.vertex); if (last && !q.off && !last.includes(q)) last.push(q); fresh = made = true; const now = q.now = () => q.p ??= D[make](real(d)); q.p = undefined; q.asked = false; if (d.layout === 'auto') { q.now(); q.done?.(); return }
     q.wait = new Promise(r => { const before = q.done, done = q.done = () => { before?.(); r() }
-      q.start = () => { q.start = null; making++; const t = performance.now(); D[soon](real(d)).then(p => { if (q.now === now) q.p ??= p }, () => { if (q.now === now) { loose = true; if (q.from.some(m => tried.has(m))) q.bad = true; else q.now() } }).then(() => { making--; seen = moved = performance.now(); if (starting) { step('pipelines'); timed.pipes = seen - timed.at; if (seen - t > slow) { slow = seen - t; slowest = d.compute?.entryPoint ?? d.vertex.entryPoint + ' ' + (d.fragment?.entryPoint ?? '') } } done(); fill() }) } }); q.quick = !!d.compute; q.size = () => letters(d); q.name = called(d); if (!q.off) (q.calm ? swaps : last || q.until ? idle : starting && past[0]?.has(q.name) ? first : starting && past[1]?.has(q.name) ? extra : spare).push(q); if (fox()) queueMicrotask(fill); else fill() } // there what this frame needs goes first
+      q.start = () => { q.start = null; making++; const t = performance.now(); D[soon](real(d)).then(p => { if (q.now === now) q.p ??= p }, () => { if (q.now === now) { loose = true; if (q.from.some(m => tried.has(m))) q.bad = true; else q.now() } }).then(() => { making--; seen = moved = performance.now(); if (starting) { step('pipelines'); timed.pipes = seen - timed.at; if (seen - t > slow) { slow = seen - t; slowest = d.compute?.entryPoint ?? d.vertex.entryPoint + ' ' + (d.fragment?.entryPoint ?? '') } } done(); fill() }) } }); q.quick = !!d.compute; q.size = () => letters(d); q.name = called(d); if (!q.off) (q.calm ? swaps : last || q.until ? idle : starting && (past[0]?.has(q.name) || promote(q.name)) ? first : starting && past[1]?.has(q.name) ? extra : spare).push(q); if (fox()) queueMicrotask(fill); else fill() } // there what this frame needs goes first
   // What the last visit's first picture waited for, and behind a `|` what the game asked for besides until it ran. A pipeline is called by the length of its texts, its entry points and formats, not by
   // the order in which the game asked. So the browser gets the first as soon as the game names them, and the others not before the picture stands: a game that builds its world in one long frame
   // gave it all, and what the picture needed stood in line with what nothing draws. A list that is wrong, as after a new build, changes only the order.
+  const sceneFirst = !!page.home.BONES_PHONE && params.get('BONES_PRIORITY') !== '0'
+  const opening = new Set(sceneFirst ? (old ? ["7479shape_noise","7479fine_noise","7479halve","7479heaps","7479weather_map","7479milky_way","5871volume","5871swirl","5871puffs","1439vs,1439fsrgba8unorm-srgb","1439vs,1439halvergba8unorm-srgb","1439vs,1439fsrgba8unorm","1439vs,1439halvergba8unorm","109590capture","3139shrink","3139blur","1509harmonics","118155transmittance","118155scattering","118155sky_view","131960shadow_map","131960screen","117735resolve","112893tiles","124803light","113663sum","113663whole","131960cube_face","131225vs_skin,131225fsrgba16float","131988vs_skin,131988fsrgba16float","145186vs_skin,145186fsrgba16float","142612vs,142612skyrgba16float","142612vs_star,142612starrgba16float","20527vs,20527copyrgba16float","335vs,335depthr32float","20527vs,20527shrinkrgba16float","142612vs_fall,142612fallrgba16float","121201label_skin,121201fsrgba32float","13358vs,13358taa_fsrgba16float,rg32float","20527vs,20527firstrgba16float","3155splat","3155spread","20527vs,20527growrgba16float","20527vs,20527tonebgra8unorm","12881vs,12881fsbgra8unorm","7598vs_skin","1736vs,1736firstrgba8unorm","1736vs,1736halvergba8unorm","111576cluster","111650lay","7598vs","7598vs_mask_skin,7598fs_mask","131225vs,131225fsrgba16float","131988vs,131988fsrgba16float","145186vs_skin,145186fs_shapergba16float","131225vs,131225fs_glass_farrgba16float","131225vs,131225fs_pane_tintrgba16float","131225vs,131225fs_pane_addrgba16float","131988vs,131988fs_blendrgba16float","121201label,121201fsrgba32float","121201label_skin,121201fs_cutrgba32float","20527vs,20527occluderg16float","20527vs,20527softenrg16float"] : ["7479shape_noise","7479fine_noise","7479halve","7479heaps","7479weather_map","7479milky_way","1439vs,1439fsrgba8unorm-srgb","1439vs,1439halvergba8unorm-srgb","1439vs,1439fsrgba8unorm","1439vs,1439halvergba8unorm","109590capture","3139shrink","3139blur","3139harmonics","118155transmittance","118155scattering","118155sky_view","131960shadow_map","131960screen","118308resolve","125333light","131960cube_face","131342vs_skin,131342fsrgba16float","132105vs_skin,132105fsrgba16float","145303vs_skin,145303fsrgba16float","142612vs,142612skyrgba16float","20527vs,20527copyrgba16float","335vs,335depthr32float","20527vs,20527shrinkrgba16float","121318label_skin,121318fsrgba32float","13358vs,13358taa_fsrgba16float,rg32float","99312vs,99312fsrgba16float","4674first","4674shrink","3953splat","3953spread","4674grow","20527vs,20527tonebgra8unorm","12881vs,12881fsbgra8unorm","7832vs_skin","25734make","25734point","25734near","25734pack","25734half","1439vs,1439dentrgba8unorm","1736vs,1736firstrgba8unorm","1736vs,1736halvergba8unorm","109590ease","111895cluster","112346store","112346sort","7832vs","7832vs_mask_skin,7832fs_mask","131342vs,131342fsrgba16float","132105vs,132105fsrgba16float","145303vs_skin,145303fs_shapergba16float","121318label,121318fsrgba32float","121318label_skin,121318fs_cutrgba32float","20527vs,20527occluderg16float","20527vs,20527softenrg16float","5871volume","5871swirl","5871puffs","142612vs_star,142612starrgba16float","142612vs_fall,142612fallrgba16float","130518vs,130518fs_glass_farrgba16float","130518vs,130518fs_pane_tintrgba16float","130518vs,130518fs_pane_addrgba16float","132105vs,132105fs_blendrgba16float"]) : [])
+  let promoted = 0
+  const promote = name => { if (shown || !opening.has(name)) return false; promoted++; return true }
   const DRAWN = '~drawn', called = d => STAGES.filter(k => d[k]).map(k => d[k].module.code.length + d[k].entryPoint + (d[k].targets ?? []).map(t => t.format)).join(), past = [null, null, null, null], drawn = [new Set(), new Set()]; let told = ''
   // Behind a second `|` the parts that were spared. Read before the card is there, for the game names its parts before that.
   try { told = page.kept(DRAWN) ?? ''; if (told) told.split('|').forEach((l, i) => { past[i] = new Set(l.split(' ')) }) } catch { }
@@ -657,7 +675,9 @@ const play = async (wasmUrl, canvas, stopped, page) => {
   const few = () => mac() ? 1 : starting ? 4 : 2; let rested = 0
   // Another part may have joined before the turn of one came that takes another's place (`over`): then it is not made at all.
   const renew = () => { let q; while ((q = swaps.shift())?.over()) { const i = q.last?.indexOf(q) ?? -1; if (i >= 0) q.last.splice(i, 1) } return q }
-  const rest = () => { if (fox()) return calmly(); if (!chrome()) return hurry.shift() ?? extra.shift() ?? aside.shift() ?? spare.shift() ?? idle.shift()
+  const rest = () => {
+    if (sceneFirst && !shown && !patience) return hurry.shift() ?? extra.shift() ?? aside.shift()
+    if (fox()) return calmly(); if (!chrome()) return hurry.shift() ?? extra.shift() ?? aside.shift() ?? spare.shift() ?? idle.shift()
     const from = performance.now(), before = starting && !shown; if (before && (lacking || !patience)) return beside(); if (lacking || making >= few() || from < rested) return
     const q = hurry.shift() ?? extra.shift() ?? renew() ?? ((before ? aside.length : from - stood > 700) ? (mac() ? small() : undefined) ?? aside.shift() ?? spare.shift() ?? (starting ? undefined : idle.shift()) : undefined)
     if (mac() && q?.start) q.wait.then(() => { const took = performance.now() - from; if (took < 8) return; const n = Math.max(16, took / 2); rested = performance.now() + n; setTimeout(fill, n + 1) }); return q }
@@ -668,7 +688,7 @@ const play = async (wasmUrl, canvas, stopped, page) => {
   // A game that asks for its pipelines and then builds its world in the same frame leaves the graphics card idle for seconds. After a tenth of one Chrome gets
   // the others all the same, on a Mac as many as `most` allows: show_players sent 57 so and stood still for 3.2 s. It would keep them to itself until the frame ends, if nothing were submitted.
   // On a second visit `past` knows which those are, and the others can wait.
-  const rush = () => { if (!chrome()) return fill(); if (!starting || past[0] || !spare.length && !extra.length && !aside.length || performance.now() - seen < 100) return; if (making >= most) return; for (let q; making < most && (q = extra.shift() ?? aside.shift() ?? spare.shift());) q.start?.(); Q.submit([]) }
+  const rush = () => { if (sceneFirst && !shown && !patience) return fill(); if (!chrome()) return fill(); if (!starting || past[0] || !spare.length && !extra.length && !aside.length || performance.now() - seen < 100) return; if (making >= most) return; for (let q; making < most && (q = extra.shift() ?? aside.shift() ?? spare.shift());) q.start?.(); Q.submit([]) }
   // The content of a mapped buffer would make the page wait in the same way.
   const mapped = b => b.mapAsync(1).then(() => calm)
   // A graphics card that falls behind would pile up frames without end, dozens on a weak one, and answer the player that much later. So three at most are on their way
@@ -692,7 +712,7 @@ const play = async (wasmUrl, canvas, stopped, page) => {
     const ms = n > 2 ? 46 : (n < 2 ? went + cost * .75 : Math.max(ended, flown[0]) + cost * 1.1) - now; if (!(ms > .3)) return false
     soonAt = setTimeout(retake, Math.min(ms, 46)); return eager = true
   }
-  const show = (cover = loads) => { if (!due) return; due = false; soonest(() => { if (cover) coming = false; else if (!shown) { shown = true; stood = performance.now(); setTimeout(fill, 710) } fill() }); step(steps.has('first picture') ? 'last picture' : 'first picture'); if (!stale) { const E = D.createCommandEncoder(); E.copyTextureToTexture({ texture: T[TEX][1].t }, { texture: glass().getCurrentTexture() }, [W, H]); post(E) } send(); fly() }
+  const show = (cover = loads) => { if (!due) return; due = false; soonest(() => { if (cover) coming = false; else if (!shown) { shown = true; stood = performance.now(); if (sceneFirst) console.info('[bones] prioritized pipelines ' + promoted); setTimeout(fill, 710) } fill() }); step(steps.has('first picture') ? 'last picture' : 'first picture'); if (!stale) { const E = D.createCommandEncoder(); E.copyTextureToTexture({ texture: T[TEX][1].t }, { texture: glass().getCurrentTexture() }, [W, H]); post(E) } send(); fly() }
   let fence = null, refusals = 0, again = 0; const way = new Map
   // Whether a name stays below the fence: first by its letters, then by what the browser makes of it, which drops tabs, line breaks and
   // leading spaces from an address. Words like `con` are devices on Windows, with any ending, and no game shall work on one system only.
@@ -753,7 +773,7 @@ const play = async (wasmUrl, canvas, stopped, page) => {
         case 2: { let q = get(PIPE, x()); if (q.d && P && (one ??= lone(w, head))) q = solo(q); else rouse(q); if (skip = q.bad) break; if (q.again && q.asks !== asks) q.again(); if (!q.p && q.until) { lacks = true; if (fox() && !starting) want(q, 2); q = q.until; if (q.again && q.asks !== asks) q.again() } skip = !q.used && bare() && !!q.last?.some(o => !o.p); if (skip) { made = short = lacks = true; for (const o of q.last) if (!o.p) apart.push(o); break } if (!q.used) q.used = fresh = true; if (q.p) P.setPipeline(q.p); else wait.push(want(q)); break }
         case 3: { const s = x(), id = x(), own = !look && seers.has(id); if (own) touch(false); const item = own ? seer(id) : materialized(get(GRP, id)), g = TILED ? bound(item) : item, n = x(); if (n) P.setBindGroup(s, g, Array.from({ length: n }, x)); else P.setBindGroup(s, g); break }
         case 4: { const s = x(), b = get(BUF, x()), o = x(), n = x(); P.setVertexBuffer(s, b, o, n || undefined); break }
-        case 5: { const b = get(BUF, x()), f = x(); P.setIndexBuffer(b, f ? 'uint32' : 'uint16', x()); break }
+        case 5: { const b = get(BUF, x()), f = x(); if (protectIndices && b.usage === 0x1c) inked.add(b); P.setIndexBuffer(b, f ? 'uint32' : 'uint16', x()); break }
         case 6: bounds = true; P.setViewport(F(x()), F(x()), F(x()), F(x()), F(x()), F(x())); break
         case 7: bounds = true; P.setScissorRect(x(), x(), x(), x()); break
         case 8: P.draw(x(), x(), x(), x()); break
@@ -764,7 +784,7 @@ const play = async (wasmUrl, canvas, stopped, page) => {
         case 13: skip = one = false; P = E.beginComputePass({ timestampWrites: tw(x()) }); break
         case 14: P.dispatchWorkgroups(x(), x(), x()); break
         case 15: P.dispatchWorkgroupsIndirect(get(BUF, x()), x()); break
-        case 16: E.copyBufferToBuffer(get(BUF, x()), x(), get(BUF, x()), x(), x()); break
+        case 16: { const a = x(), from = x(), b = reinked(x(), E); E.copyBufferToBuffer(get(BUF, a), from, b, x(), x()); break }
         case 17: { const b = { buffer: get(BUF, x()), offset: x(), bytesPerRow: x(), rowsPerImage: x() }, o = tex(x()), t = { texture: o.t, mipLevel: x(), origin: [x(), x(), x()] }, size = [x(), x(), x()]; if (o.turned) swap(E, b, t, size, false); else E.copyBufferToTexture(b, t, size); break }
         case 18: { const o = tex(x()); heed(o); const t = { texture: o.t, mipLevel: x(), origin: [x(), x(), x()] }, b = { buffer: get(BUF, x()), offset: x(), bytesPerRow: x(), rowsPerImage: x() }, size = [x(), x(), x()]; if (o.turned) swap(E, b, t, size, true); else E.copyTextureToBuffer(t, b, size); break }
         case 19: { const o = tex(x()); heed(o); E.copyTextureToTexture({ texture: o.t, mipLevel: x(), origin: [x(), x(), x()] }, { texture: tex(x()).t, mipLevel: x(), origin: [x(), x(), x()] }, [x(), x(), x()]); break }
