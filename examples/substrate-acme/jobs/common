@@ -1,0 +1,15 @@
+# File paths never come from the order data.
+digest() { /usr/bin/shasum -a 256 < "$1" | /usr/bin/cut -d' ' -f1 }
+inspect() {
+  [[ -f orders.json && ! -L orders.json ]] || { print -u2 "Missing orders.json"; return 1; }
+  key=$(digest orders.json)
+  result=$(/usr/bin/jq -ces 'if length == 1 then .[0] else error("Expected one array") end' orders.json | /usr/bin/jq -ce -f jobs/orders.jq) || return 1
+  [[ $key == $(digest orders.json) ]] || return 1
+  run="runs/$key"
+}
+current() {
+  [[ -d $run && ! -L $run && -s $run/reply.txt && -f $run/input.json ]] &&
+    cmp -s orders.json "$run/input.json" &&
+    /usr/bin/jq -e --arg k "$key" --arg draft "$(digest "$run/reply.txt")" '.draft == $draft and .input == $k and .checks == "passed" and .sent == false' "$run/receipt.json" >/dev/null &&
+    /usr/bin/jq -e --argjson expected "$result" '. == $expected.corrected' "$run/after.json" >/dev/null
+}

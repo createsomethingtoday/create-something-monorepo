@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "name": "Operations",
+  "purpose": "Look around for a current unsent Acme draft that needs human review.",
+  "agentHint": "codex",
+  "skills": [
+    {
+      "name": "review-handoff"
+    }
+  ],
+  "tools": [],
+  "connectors": [],
+  "schedules": [],
+  "eventSuggestions": [],
+  "memory": [],
+  "setupNote": "Fictional offline example. No accounts or tools. Local file triggers and periodic notifications belong to the companion watcher; no schedules are imported."
+}

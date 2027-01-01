@@ -1,0 +1,52 @@
+#!/bin/zsh -f
+set -eu -o pipefail
+umask 077
+cd -P "${0:A:h}"
+work=$(mktemp -d "${TMPDIR:-/tmp}/Acme review.XXXXXXXX")
+pid=''
+stop() {
+  if [[ -n $pid ]]; then kill -TERM "$pid" 2>/dev/null || true; wait "$pid" || true; pid=''; fi
+}
+trap 'stop; rm -rf -- "$work"' EXIT
+cp -R acme config orders.json jobs "$work/"
+if [[ -x native/acme-check ]]; then mkdir "$work/native"; cp native/acme-check "$work/native/"; fi
+cd -P "$work"
+cp orders.json original
+./acme setup
+./acme watch > notices 2>&1 &
+pid=$!
+seen() {
+  local i
+  for i in {1..150}; do
+    if grep -Fq "$1" notices; then grep -F "$1" notices; return; fi
+    sleep .1
+  done
+  cat notices; print -u2 "Missing $1"; exit 1
+}
+seen 'A-17 repeated'
+./acme run
+seen 'Draft for review'
+./acme inbox | grep 'Draft for review'
+./acme draft | grep '3 distinct orders'
+jq -e '.sent == false and .orders == 3 and .rows == 4' runs/*/receipt.json
+./acme dismiss
+./acme scan
+./acme inbox | grep 'No open alert'
+jq '.[3].id="A-17"' original > changed && mv changed orders.json
+seen 'Conflicting amounts'
+if ./acme run; then exit 1; fi
+if ./acme draft; then exit 1; fi
+stop
+[[ $(grep -c 'A-17 repeated' notices) == 1 && $(grep -c 'Draft for review' notices) == 1 ]]
+jq -e '[.runs[] | select(.unread and .status=="completed")] | length==3' .acme/.substrate-blood/automations/runs-v1.json
+./acme history
+print 'PASS Native trigger, periodic handoff, local dismissal, conflict and quiet repeats'
+jq 'unique_by(.id)' original > orders.json
+./acme scan
+./acme history | grep 'no_reply'
+print 'bad data' > orders.json
+if ./acme scan 2>/dev/null; then exit 1; fi
+cp original orders.json
+print 'altered' >> runs/*/reply.txt
+if ./acme draft; then exit 1; fi
+print 'PASS Quiet clean data, invalid input and changed draft'

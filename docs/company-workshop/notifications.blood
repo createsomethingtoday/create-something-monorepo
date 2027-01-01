@@ -1,0 +1,113 @@
+/// Private notification revision. Authored synthetic demonstration; silent approval stills.
+namespace bloodshot.company_workshop
+priv const BLACK: ui.Color = ui.Color.srgb(6u8,6u8,5u8,1.0)
+priv const WHITE: ui.Color = ui.Color.srgb(242u8,240u8,230u8,1.0)
+priv const MUTED: ui.Color = ui.Color.srgb(164u8,164u8,154u8,1.0)
+priv const LINE: ui.Color = ui.Color.srgb(65u8,65u8,59u8,1.0)
+priv const OAT: ui.Color = ui.Color.srgb(221u8,205u8,174u8,1.0)
+priv fn panel(mut v: ui.View<bloodshot.PreviewMsg>, key:str,x:f32,y:f32,w:f32,h:f32,c:ui.Color,r:f32) {
+ let _=bloodshot.draw_panel_spec(mut v,key,ui.Rect.new(x,y,w,h),bloodshot.PanelSpec{fill:c,radius:r})
+}
+priv fn text(mut v:ui.View<bloodshot.PreviewMsg>,mut st:bloodshot.Stage,key:str,s:str,x:f32,y:f32,size:f32,c:ui.Color) {
+ bloodshot.draw_text_spec(mut v,mut st,key,s,bloodshot.TextSpec{x,y,size_pt:size,face:201u8,ink:c,loose:1.0})
+}
+priv fn bold(mut v:ui.View<bloodshot.PreviewMsg>,mut st:bloodshot.Stage,key:str,s:str,x:f32,y:f32,size:f32) {
+ bloodshot.draw_text_spec(mut v,mut st,key,s,bloodshot.TextSpec{x,y,size_pt:size,face:202u8,ink:WHITE})
+}
+priv fn ease(t:f32)->f32 {let u=std.f32.max(0.0,std.f32.min(1.0,t));1.0-(1.0-u)*(1.0-u)*(1.0-u)}
+priv fn card(mut v:ui.View<bloodshot.PreviewMsg>,mut st:bloodshot.Stage,key:str,label:str,x:f32,y:f32,w:f32,active:bool) {
+ let fill=if active {ui.Color.srgb(65u8,59u8,47u8,1.0)} else {ui.Color.srgb(27u8,28u8,26u8,1.0)}
+ panel(mut v,"${key}shadow",x+3.0,y+9.0,w,59.0,ui.Color.srgb(1u8,1u8,1u8,1.0),10.0)
+ panel(mut v,key,x,y,w,57.0,fill,10.0)
+ // Stable tiny fiber marks plus an embroidered seam; all authored in Blood.
+ for i in 0u64..36u64 {
+  let px=x+7.0+((i*137u64)%1009u64).to_f32()*(w-14.0)/1009.0
+  let py=y+5.0+((i*79u64)%941u64).to_f32()*46.0/941.0
+  panel(mut v,"${key}fiber$i",px,py,0.7+(i%5u64).to_f32()*0.4,0.35,ui.Color.srgb(155u8,145u8,120u8,0.40),0.0)
+ }
+ for i in 0u64..30u64 {panel(mut v,"${key}stitch$i",x+8.0+i.to_f32()*(w-16.0)/30.0,y+51.0,4.0,1.1,OAT,0.0)}
+ text(mut v,mut st,"${key}label",label,x+16.0,y+11.0,26.0,if active {OAT} else {WHITE})
+}
+@derive(Copy)
+pub struct Workshop {}
+impl bloodshot.Painter for Workshop {
+ fn draw(r:Workshop,sample:bloodshot.Sample,mut stage:bloodshot.Stage,mut v:ui.View<bloodshot.PreviewMsg>) {
+ let t=bloodshot.secs(sample.t_ns)
+ let root=v.style(ui.Style{bg:.Some(BLACK)})
+ v.stack("root",ui.Box{style:root,w:ui.Sizing.Fill,h:ui.Sizing.Fill}) {mut v=>
+  if t<5.0 || t>=33.0 {
+  panel(mut v,"toprule",48.0,49.0,864.0,0.7,LINE,0.0)
+  text(mut v,mut stage,"brand","Substrate Blood / CREATE SOMETHING",48.0,22.0,11.0,WHITE)
+  text(mut v,mut stage,"scope","Local Substrate Blood demo",650.0,22.0,11.0,MUTED)
+  text(mut v,mut stage,"fiction","Acme · Synthetic orders",48.0,497.0,11.0,MUTED)
+  text(mut v,mut stage,"medium","A Bloodshot film",777.0,497.0,11.0,MUTED)
+  panel(mut v,"bottomrule",48.0,481.0,864.0,0.7,LINE,0.0)
+  }
+  if t<5.0 {
+   text(mut v,mut stage,"intro","Substrate Blood",48.0,105.0,24.0,OAT)
+   bold(mut v,mut stage,"hook1","Give your agents",48.0,182.0,29.0)
+   bold(mut v,mut stage,"hook2","something to watch.",48.0,228.0,29.0)
+   card(mut v,mut stage,"felt17a","A-17",650.0,164.0,230.0,true)
+   card(mut v,mut stage,"felt17b","A-17",638.0,243.0,230.0,true)
+   text(mut v,mut stage,"hook3","Friday at Acme",48.0,355.0,23.0,MUTED)
+  } else if t<9.0 {
+   text(mut v,mut stage,"rostertitle","Open Acme.command. Meet your local team.",48.0,23.0,16.0,WHITE)
+   stage.image(4u32,ui.Rect.new(60.0,52.0,840.0,472.5),1.0)
+  } else if t<15.0 {
+   text(mut v,mut stage,"researchtitle","A-17 appears twice. Manage →",48.0,23.0,14.0,WHITE)
+   let u=ease((t-9.0-1.0)/2.0)
+   let z=1.0+0.25*u
+   let w=840.0*z
+   let h=472.5*z
+   let x=60.0-105.0*u
+   let y=52.0
+   stage.image_clipped(1u32,ui.Rect.new(x,y,w,h),ui.Rect.new(60.0,52.0,840.0,472.5),1.0,false)
+  } else if t<21.0 {
+   text(mut v,mut stage,"preparetitle","Manage → Prepare the reply → Run now",48.0,23.0,16.0,WHITE)
+   let u=ease((t-15.0-1.0)/2.0)
+   let z=1.0+0.25*u
+   let w=840.0*z
+   let h=472.5*z
+   let x=60.0+(420.0-595.000*z)*u
+   let y=52.0+(236.25-179.375*z)*u
+   stage.image_clipped(2u32,ui.Rect.new(x,y,w,h),ui.Rect.new(60.0,52.0,840.0,472.5),1.0,false)
+  } else if t<27.0 {
+   text(mut v,mut stage,"checkedtitle","4 rows → 3 orders. Refresh, then Done.",48.0,23.0,15.0,WHITE)
+   stage.image(5u32,ui.Rect.new(60.0,52.0,840.0,472.5),1.0)
+  } else if t<33.0 {
+   text(mut v,mut stage,"operationstitle","Operations found the draft. Nothing sent.",48.0,23.0,16.0,WHITE)
+   let u=ease((t-27.0-1.0)/2.0)
+   let z=1.0+0.25*u
+   let w=840.0*z
+   let h=472.5*z
+   let x=60.0-105.0*u
+   let y=52.0
+   stage.image_clipped(3u32,ui.Rect.new(x,y,w,h),ui.Rect.new(60.0,52.0,840.0,472.5),1.0,false)
+  } else {
+   bold(mut v,mut stage,"end1","Substrate Blood",48.0,145.0,35.0)
+   card(mut v,mut stage,"open","Open Acme.command",48.0,260.0,500.0,true)
+   card(mut v,mut stage,"close16","A-16",650.0,145.0,230.0,false)
+   card(mut v,mut stage,"close17","A-17",638.0,220.0,230.0,false)
+   card(mut v,mut stage,"close18","A-18",650.0,295.0,230.0,false)
+   text(mut v,mut stage,"endbody","A local example. Your decision.",48.0,370.0,23.0,WHITE)
+  }
+ }
+ }
+}
+pub fn scene()->bloodshot.Scene<Workshop> needs {std.sys.Fs,bloodshot.TextHost} fails {bloodshot.Error} {
+ let seq=bloodshot.Seq.new()
+ let _=seq.beat("Give your agents something to watch")
+ seq.seek(bloodshot.ms(5000));let _=seq.beat("Meet the team")
+ seq.seek(bloodshot.ms(9000));let _=seq.beat("Research notification")
+ seq.seek(bloodshot.ms(15000));let _=seq.beat("Prepare the reply")
+ seq.seek(bloodshot.ms(21000));let _=seq.beat("Checked result")
+ seq.seek(bloodshot.ms(27000));let _=seq.beat("Operations notification")
+ seq.seek(bloodshot.ms(33000));let _=seq.beat("Open Acme.command")
+ seq.seek(bloodshot.ms(37000))
+ bloodshot.Scene<Workshop>{title:"Give your agents something to watch.",duration_ns:bloodshot.ms(37000),tl:seq.compile_timeline()?,rig:Workshop{},audio:[],
+ spec:bloodshot.CanvasSpec{fps:bloodshot.Fps(30u32),..bloodshot.CanvasSpec.hd1080p60()},
+ fonts:[bloodshot.FontSpec{slot:201u8,spec:"assets/fonts/openmono-kinky-400.ttf"},bloodshot.FontSpec{slot:202u8,spec:"assets/fonts/openmono-brand-700.ttf"}],
+ images:[bloodshot.ImageSpec{slot:1u32,path:"assets/acme-ui/research.png"},bloodshot.ImageSpec{slot:2u32,path:"assets/acme-ui/prepare.png"},bloodshot.ImageSpec{slot:3u32,path:"assets/acme-ui/operations.png"},bloodshot.ImageSpec{slot:4u32,path:"assets/acme-ui/roster.png"},bloodshot.ImageSpec{slot:5u32,path:"assets/acme-ui/checked.png"}],
+ cuts:[bloodshot.ms(5000),bloodshot.ms(9000),bloodshot.ms(15000),bloodshot.ms(21000),bloodshot.ms(27000),bloodshot.ms(33000)],auto_glide:false}
+}
+pub fn main()->u8 {provide {bloodshot.FilmHost} {try {bloodshot.run_cli(scene()?)} catch {e=>{std.sys.Stdio.eprintln(e.detail);1u8}}}}

@@ -1,0 +1,52 @@
+set -eu -o pipefail
+umask 077
+source jobs/common
+zmodload zsh/system
+touch .acme/prepare.lock
+zsystem flock -t 10 -f fd .acme/prepare.lock
+inspect
+if [[ $(jq '.conflicts|length' <<< "$result") != 0 ]]; then
+  print -u2 "Conflicting amounts. Ask a person before preparing the export."
+  exit 1
+fi
+mkdir -p runs
+[[ ! -L runs ]] || exit 1
+if [[ -e $run ]]; then
+  current || { print -u2 "Existing evidence changed. Preserve the run and inspect it."; exit 1; }
+  print "Already checked. Read the draft with ./acme draft."
+  exit
+fi
+tmp=$(mktemp -d runs/.pending-XXXXXXXX)
+trap 'rm -rf -- "$tmp"' EXIT
+cp orders.json "$tmp/input.json"
+[[ $key == $(digest "$tmp/input.json") ]] || exit 1
+jq '.corrected' <<< "$result" > "$tmp/after.json"
+if [[ -x native/acme-check ]]; then
+  cp "$tmp/input.json" "$tmp/orders.json"
+  checker="$PWD/native/acme-check"
+  (cd "$tmp"; "$checker") > "$tmp/native.json"
+  jq -e --slurpfile expected "$tmp/after.json" '. == $expected[0]' "$tmp/native.json" >/dev/null
+  print 'Blood cross-check passed.'
+fi
+jq -e --slurpfile input "$tmp/input.json" '
+  (map(.id)|sort) == ($input[0] | map(.id) | unique) and
+  all(.[]; . as $row | any($input[0][]; .id == $row.id and .cents == $row.cents))
+' "$tmp/after.json" >/dev/null
+rows=$(jq '.rows' <<< "$result")
+count=$(jq 'length' "$tmp/after.json")
+print "We found $rows rows for $count distinct orders. The revised export lists each order once." > "$tmp/reply.txt"
+jq -n --arg draft "$(digest "$tmp/reply.txt")" --arg input "$key" --argjson rows "$rows" --argjson orders "$count" '{draft:$draft,input:$input,rows:$rows,orders:$orders,checks:"passed",sent:false}' > "$tmp/receipt.json"
+cmp -s orders.json "$tmp/input.json" || exit 1
+mv "$tmp" "$run"
+print "Checked $rows rows → $count orders. Draft saved. Nothing sent."
+# A native Run now reloads the inbox at completion. Give the independent
+# watcher one bounded opportunity to deliver before that reload.
+if [[ -n ${SUBSTRATE_BLOOD_ROOT:-} ]]; then
+  expected="$key:$(digest "$run/reply.txt")"
+  seen=.acme/.substrate-blood/operations.seen
+  for i in {1..40}; do
+    if [[ -f $seen && $(<"$seen") == "$expected" ]]; then exit 0; fi
+    sleep .25
+  done
+  print "Still waiting for Operations. Check the watcher and refresh Automations."
+fi
