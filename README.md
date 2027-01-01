@@ -2,9 +2,7 @@
 
 ## Give your agents something to watch.
 
-Friday’s export arrives. **Research** notices the same order twice. You check the rows and run the fix. A few seconds later, **Operations** brings you a draft to review.
-
-No one had to ask, “What needs attention?”
+What do you keep having to check? Clone a small team that watches Friday’s orders. **Research** flags a duplicate, you choose whether to correct it, and **Operations** brings the unsent reply to your inbox.
 
 [![The Substrate Blood inbox shows Research’s finding and the Operations draft.](docs/company-workshop/assets/acme-ui/operations.png)](https://createsomething.agency/#workshop)
 
@@ -19,11 +17,23 @@ Acme is a fictional company you can open on your Mac. It uses the installed Subs
 3. Choose **Manage → Prepare the reply → Run now**. Leave the schedules paused. Wait for the checked result.
 4. Click **Done** and reopen **Inbox**. Operations brings you the draft. Nothing was sent.
 
-The foreground watcher runs two local scripts while the window is open. All three schedules stay paused.
+### Build your own recurring check
 
-**Make it yours.** Change the last ID from A-18 to A-17 and save. This time the amounts disagree. Research asks for a human decision and the correction stops. Use **Refresh** in Automations to see new results.
+While the Acme window is open, a local watcher checks the order file every second and looks for a draft every five seconds. All three native schedules stay paused. You can follow each decision in the source.
+
+| Responsibility | Where to start |
+| --- | --- |
+| Notice a change | Set the polling intervals in [watch.json](examples/substrate-acme/config/watch.json) and follow the [watch loop](examples/substrate-acme/acme#L114). |
+| Decide when to speak up | Inspect [the order rules](examples/substrate-acme/jobs/orders.jq) and [the two notifications](examples/substrate-acme/jobs/notice). A clean file gets no alert. |
+| Keep a decision with a person | [Prepare the reply](examples/substrate-acme/jobs/prepare) refuses to correct conflicting amounts. The watcher keeps running. |
+
+**Make it yours.** Change the last ID from A-18 to A-17 and save. This time the amounts disagree. Research asks for a human decision and the correction stops. Restore A-18, save and use **Refresh** in Automations to see the new result. Run `./examples/substrate-acme/verify` to test the loop on disposable data.
 
 [Take the standalone example](examples/substrate-acme/README.md) · [Inspect the automation config](examples/substrate-acme/config/automations.json) · [See the Bloodshot storyboard](docs/company-workshop/STORYBOARD.md)
+
+### Where to go next
+
+[Explore the workshop](https://createsomething.space/) · [Build a guided exercise](https://learn.createsomething.space/) · [Read the research](https://createsomething.io/) · [Find a playbook](https://createsomething.ltd/) · [Map a task with us](https://createsomething.agency/book)
 
 ### How we work
 
