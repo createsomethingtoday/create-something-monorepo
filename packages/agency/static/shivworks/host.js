@@ -987,6 +987,19 @@ const play = async (wasmUrl, canvas, stopped, page) => {
     page.isolate()
   }
   // The input script must be there before the first frame.
+  // Character material tables
+  const encMaterials = new TextEncoder()
+  ready.set("characters/civ_blade.map", encMaterials.encode("skin = none\neyes = eye_9\nhair = hair_8, hair_12\n"))
+  ready.set("characters/civ_flanker.map", encMaterials.encode("skin = none\neyes = eye_9\nhair = hair_8, hair_12\n"))
+  ready.set("characters/civ_heavy.map", encMaterials.encode("skin = none\neyes = eye_9\nhair = hair_8, hair_12\n"))
+  ready.set("characters/civ_hoodie.map", encMaterials.encode("skin = none\neyes = eye_9\nhair = hair_8, hair_12\n"))
+  ready.set("characters/civ_leather.map", encMaterials.encode("skin = none\neyes = eye_9\nhair = hair_8, hair_12\n"))
+  ready.set("characters/civ_panhandler.map", encMaterials.encode("skin = none\neyes = eye_9\nhair = hair_8, hair_12\n"))
+  ready.set("characters/player_defender.map", encMaterials.encode("skin = none\neyes = eye_9\nhair = hair_8, hair_12\n"))
+  ready.set("characters/player_fp_arms.map", encMaterials.encode("skin = none\neyes = none\nhair = none\n"))
+  ready.set("characters/player_fp_arms_hd.map", encMaterials.encode("skin = none\neyes = none\nhair = none\n"))
+  ready.set("characters/rock_sparring.map", encMaterials.encode("skin = none\neyes = eye_ball\nhair = none\n"))
+  // End material tables
   const script = params.get('BONES_SCRIPT'); if (script) { const r = await page.fetch(script); if (r.ok) ready.set(script, new Uint8Array(await r.arrayBuffer())) }
   // The last finished frame, for tools: { w, h, rgba }. After one that was drawn into the canvas itself it is the next, which a page without pictures draws for this.
   const picture = async () => { wants++; for (let n = 1; stale && !quit && n < 150; n++) { await new Promise(r => setTimeout(r, 20)); if (stale && n % 25 === 0) round(performance.now()) } if (behind) await calm; const w = W, h = H, row = Math.ceil(w / 64) * 256, b = D.createBuffer({ size: row * h, usage: 9 }), E = D.createCommandEncoder(); E.copyTextureToBuffer({ texture: T[TEX][1].t }, { buffer: b, bytesPerRow: row }, [w, h]); post(E); send(); wants--
