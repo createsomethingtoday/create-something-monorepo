@@ -81,7 +81,7 @@ if (!window.__swPreview) {
     const THREADS = false,
       n = +(new URLSearchParams(location.search).get('BONES_THREADS') || NaN),
       many = THREADS && globalThis.crossOriginIsolated && typeof Worker != 'undefined' && (Number.isInteger(n) ? n > 1 : navigator.hardwareConcurrency > 2),
-      url = many ? './game.wasm?v=a94cc310940d'.replace('.wasm', '.threads.wasm') : './game.wasm?v=a94cc310940d',
+      url = many ? './game.wasm?v=0fa2217107f0'.replace('.wasm', '.threads.wasm') : './game.wasm?v=0fa2217107f0',
       stop = new AbortController(),
       got = fetch(url, { signal: stop.signal });
     got.catch(() => {});
@@ -493,7 +493,7 @@ if (window.__swPreview !== null) {
 
   try {
     const { boot } = await host;
-    window.bones = await boot('./game.wasm?v=a94cc310940d', document.getElementById('c'), say);
+    window.bones = await boot('./game.wasm?v=0fa2217107f0', document.getElementById('c'), say);
     gone();
   } catch (e) {
     console.error(e);
