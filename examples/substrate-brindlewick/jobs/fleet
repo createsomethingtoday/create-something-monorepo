@@ -1,0 +1,18 @@
+# Read bundled portraits locally. No roster, account or existing Space is imported.
+set -eu -o pipefail
+app=$1
+[[ ! -L .brindlewick/.cs-fleet && ! -L .brindlewick/.cs-fleet/portraits ]] || exit 1
+mkdir -p .brindlewick/.cs-fleet/portraits
+fleet="$PWD/.brindlewick/.cs-fleet"
+for name portrait skill in watch loupe watch-lanternwake recovery flick recovery-lanternwake studio nib studio-lanternwake; do
+  file="$fleet/portraits/$name.png"
+  cp "$app/Contents/Resources/portraits/$portrait.png" "$file"
+  avatar=$(shasum -a 256 < "$file" | cut -c 1-16)
+  src="config/bots/$name"
+  jq -n --arg id "brindlewick-$name" --arg name "${(C)name}" --arg avatar "$avatar" \
+    --arg skill "skills/$skill/SKILL.md" --rawfile soul "$src/SOUL.md" \
+    --rawfile body "$src/skills/$skill/SKILL.md" \
+    '{id:$id,folder:"",name:$name,agent:"codex",avatar:$avatar,soul:$soul,skills:[{path:$skill,body:$body,nested:false}],connectors:[],paused:false}' > "$fleet/$name.json"
+done
+jq -s '.' "$fleet/watch.json" "$fleet/recovery.json" "$fleet/studio.json" > "$fleet/library.json"
+printf %s "$(shasum -a 256 < "$fleet/library.json" | cut -c 1-64)" > "$fleet/library.sha256"

@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "kind": "bot",
+  "packageId": "brindlewick-studio",
+  "versionId": "v1",
+  "name": "brindlewick-studio",
+  "displayName": "Studio",
+  "description": "Turn player feedback into a small product experiment.",
+  "createdAt": "2027-01-01T00:00:00Z",
+  "files": [
+    {
+      "path": "SOUL.md",
+      "role": "soul",
+      "size": 243,
+      "executable": false,
+      "classification": "text",
+      "sha256": "10b001de7785dcaef61d0de634732457bebcc254cdf7aef06ed58e66fc7ed3bc",
+      "identitySha256": "10b001de7785dcaef61d0de634732457bebcc254cdf7aef06ed58e66fc7ed3bc"
+    },
+    {
+      "path": "dev.orca.bot-sharing/bot.json",
+      "role": "manifest",
+      "size": 475,
+      "executable": false,
+      "classification": "text",
+      "sha256": "ea90884a352974cf10e96617c421097b9e70d3275e8511d076aabc0895a3f5f4",
+      "identitySha256": "ea90884a352974cf10e96617c421097b9e70d3275e8511d076aabc0895a3f5f4"
+    },
+    {
+      "path": "skills/studio-lanternwake/SKILL.md",
+      "role": "skill:studio-lanternwake",
+      "size": 369,
+      "executable": false,
+      "classification": "text",
+      "sha256": "474309bff260aad52681e006073350ae3d4a829e3b49842b2345e1759ca90023",
+      "identitySha256": "474309bff260aad52681e006073350ae3d4a829e3b49842b2345e1759ca90023"
+    }
+  ],
+  "botDigest": "970ab68bf9108c1800c5f9d7d1e6b8f6d01a5a0c3959e853893f69bf300386f4"
+}

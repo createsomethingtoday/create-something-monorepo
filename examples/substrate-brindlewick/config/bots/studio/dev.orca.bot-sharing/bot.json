@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "name": "Studio",
+  "purpose": "Turn player feedback into a small product experiment.",
+  "agentHint": "codex",
+  "skills": [
+    {
+      "name": "studio-lanternwake"
+    }
+  ],
+  "tools": [],
+  "connectors": [],
+  "schedules": [],
+  "eventSuggestions": [],
+  "memory": [],
+  "setupNote": "Fictional offline example. No accounts or tools. Local file triggers and periodic notifications belong to the companion watcher; no schedules are imported."
+}

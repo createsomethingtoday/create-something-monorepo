@@ -1,3 +1,0 @@
-# Review handoff
-
-Look only in the chosen fictional Acme workspace. Compute the SHA256 of the exact orders.json bytes and inspect runs/<input SHA256>/. Require receipt.json with checks passed and sent false, input.json identical to orders.json, after.json, and a nonempty reply.txt. If current, identify the local reply.txt with a short request for human review. Use ./acme inbox to see active notifications. Otherwise stay quiet or report unavailable evidence. Suppress unchanged repeats and retire outdated findings. Never send the draft. No schedule is imported; the companion watcher owns the actual periodic local scan.

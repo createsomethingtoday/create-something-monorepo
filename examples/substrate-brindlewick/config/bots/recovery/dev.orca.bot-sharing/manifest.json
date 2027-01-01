@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "kind": "bot",
+  "packageId": "brindlewick-recovery",
+  "versionId": "v1",
+  "name": "brindlewick-recovery",
+  "displayName": "Recovery",
+  "description": "Check a local rollback and test a candidate build.",
+  "createdAt": "2027-01-01T00:00:00Z",
+  "files": [
+    {
+      "path": "SOUL.md",
+      "role": "soul",
+      "size": 242,
+      "executable": false,
+      "classification": "text",
+      "sha256": "00906f08075ab79bae989a2d61c0ec1e4ab4789c9e8ecf407b20a1d194cf06a0",
+      "identitySha256": "00906f08075ab79bae989a2d61c0ec1e4ab4789c9e8ecf407b20a1d194cf06a0"
+    },
+    {
+      "path": "dev.orca.bot-sharing/bot.json",
+      "role": "manifest",
+      "size": 476,
+      "executable": false,
+      "classification": "text",
+      "sha256": "8fd2baff755cde8be2927cb848c2abbeacb7e38de80bc3b26999199a387875c2",
+      "identitySha256": "8fd2baff755cde8be2927cb848c2abbeacb7e38de80bc3b26999199a387875c2"
+    },
+    {
+      "path": "skills/recovery-lanternwake/SKILL.md",
+      "role": "skill:recovery-lanternwake",
+      "size": 360,
+      "executable": false,
+      "classification": "text",
+      "sha256": "381cdddbc903dd9d84d146124a6e310c8c3347ff168aa7125a21f693951dda8a",
+      "identitySha256": "381cdddbc903dd9d84d146124a6e310c8c3347ff168aa7125a21f693951dda8a"
+    }
+  ],
+  "botDigest": "add5cff27720e371b123174de093f78b60ac33a91a44d3bd0797fed4172a44e4"
+}

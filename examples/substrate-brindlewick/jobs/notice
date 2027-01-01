@@ -1,0 +1,35 @@
+set -eu -o pipefail
+umask 077
+source jobs/common
+[[ -d runs && ! -L runs && ! -L runs/transition.lock ]] || exit 1
+zmodload zsh/system
+touch runs/transition.lock
+zsystem flock -t 10 -f fd runs/transition.lock
+inspect || { print -u2 'Cannot reproduce the runtime log. Ask a developer.'; exit 1; }
+case "$1" in
+  watch)
+    case "$active" in
+      1.1) print 'Harbor Run failed on 1.1. Only 2/3 beacons lit in 12 ticks. Check the tower at tick 11.' ;;
+      1.2) print 'Lanternwake 1.2 passed Harbor Run. 3/3 beacons lit in 12 ticks. Local update only.' ;;
+      *) print NO_REPLY ;;
+    esac ;;
+  recovery)
+    if [[ $active == 1.1 ]]; then commit_build recover; inspect; fi
+    if [[ $active == 1.0 ]]; then
+      print 'Restored 1.0 locally. Harbor Run passed with 3/3 beacons. Choose Manage → Try update 1.2 → Run now.'
+    else print NO_REPLY; fi ;;
+  update)
+    if [[ $active == 1.2 ]]; then print NO_REPLY; exit; fi
+    commit_build update
+    inspect
+    print 'Fixed the one-cell boundary in 1.2. Harbor Run passed. Nothing published.' ;;
+  studio)
+    jq -ers 'if length != 1 or (.[0]|type)!="array" then error("Check feedback.json") else .[0] end
+      | if all(.[]; (.player|type)=="string" and (.request|type)=="string")
+        then . else error("Check feedback rows") end
+      | (map(select(.request=="challenge").player)|unique|length) as $c
+      | (map(select(.request=="replay").player)|unique|length) as $r
+      | if $c>0 and $r>0 then "Player requests for challenges (\($c)) and replays (\($r)). Try a weekly player-made course and a shared replay library. Measure return visits."
+        else "NO_REPLY" end' feedback.json ;;
+  *) exit 2 ;;
+esac

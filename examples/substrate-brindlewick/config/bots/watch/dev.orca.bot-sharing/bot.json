@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "name": "Watch",
+  "purpose": "Notice a failed Harbor Run replay or a verified local update.",
+  "agentHint": "codex",
+  "skills": [
+    {
+      "name": "watch-lanternwake"
+    }
+  ],
+  "tools": [],
+  "connectors": [],
+  "schedules": [],
+  "eventSuggestions": [],
+  "memory": [],
+  "setupNote": "Fictional offline example. No accounts or tools. Local file triggers and periodic notifications belong to the companion watcher; no schedules are imported."
+}
