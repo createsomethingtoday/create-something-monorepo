@@ -1,6 +1,6 @@
 # Bundle Scanner (Blood Phase 1 Pilot)
 
-**Deterministic Webflow Marketplace bundle scanner, source-map analyzer, and review-queue analytics engine — implemented in Blood `v0.0.25`.**
+**Deterministic Webflow Marketplace bundle scanner, source-map analyzer, and review-queue analytics engine — implemented in Blood `v0.0.30`.**
 
 This is the Phase 1 shadow/parity port of [`packages/bundle-scanner-core`](../bundle-scanner-core) tracked under **CRE-2971** and authorized under [ADR: Phased Adoption of the Blood Language](../../docs/internal/ADR_BLOOD_LANGUAGE_PHASED_ADOPTION_2026-12-27.md).
 
@@ -38,7 +38,7 @@ This is the Phase 1 shadow/parity port of [`packages/bundle-scanner-core`](../bu
 
 ## Quick Start
 
-Requires Blood `0.0.25` (invoke `$HOME/.blood/toolchains/v0.0.25/blood` directly when your default toolchain is pinned to another version):
+Requires Blood `0.0.30` (invoke `$HOME/.blood/toolchains/v0.0.30/blood` directly when your default toolchain is pinned to another version):
 
 ```bash
 cd packages/bundle-scanner-blood

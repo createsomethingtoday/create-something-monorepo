@@ -1,6 +1,6 @@
 # Verified Triad (Blood Phase 1 Pilot)
 
-**Computation-constrained synthesis for AI code analysis — implemented in Blood `v0.0.25`.**
+**Computation-constrained synthesis for AI code analysis — implemented in Blood `v0.0.30`.**
 
 This is the Phase 1 shadow/parity pilot of [Verified Triad (Zig)](../verified-triad-zig) authorized under [ADR: Phased Adoption of the Blood Language](../../docs/internal/ADR_BLOOD_LANGUAGE_PHASED_ADOPTION_2026-12-27.md).
 
@@ -24,7 +24,7 @@ This is the Phase 1 shadow/parity pilot of [Verified Triad (Zig)](../verified-tr
 
 ## Quick Start
 
-Requires Blood `0.0.25` (`export PATH="$HOME/.blood/bin:$PATH"`):
+Requires Blood `0.0.30` (`export PATH="$HOME/.blood/bin:$PATH"`):
 
 ```bash
 cd packages/verified-triad-blood

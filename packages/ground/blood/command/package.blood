@@ -1,0 +1,9 @@
+/// Program root for the Ground CLI.
+Package {
+    name: "ground_command"
+    version: "0.1.0"
+    entry: "ground_command.main"
+    // No C symbols: this only admits `std.os.Libc`, as `ground_cli` does.
+    ffi: Ffi { symbols: [] }
+    deps: [Dep { name: "ground_cli", source: .Path { path: "../cli" }, caps: [.Clock, .Fs, .Stdio, .Env, .Process, .Random], allow_ffi: true }, Dep { name: "ground_ts", source: .Path { path: "../ts" }, allow_ffi: true }]
+}

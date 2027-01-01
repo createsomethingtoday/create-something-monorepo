@@ -1,6 +1,6 @@
 # Render Pipeline (Blood Phase 1 Shadow/Parity Pilot)
 
-**Deterministic architectural SVG generation, render-recipe normalization, ControlNet prompt helpers, and glTF 2.0 binary (`GLB`) export & inspection — implemented in Blood `v0.0.25` (native CLI + `wasm32-unknown-unknown` cdylib).**
+**Deterministic architectural SVG generation, render-recipe normalization, ControlNet prompt helpers, and glTF 2.0 binary (`GLB`) export & inspection — implemented in Blood `v0.0.30` (native CLI + `wasm32-unknown-unknown` cdylib).**
 
 This is the Phase 1 shadow/parity port of the deterministic kernel of [`packages/render-pipeline`](../render-pipeline) tracked under Linear issue **CRE-2971** and authorized under the Blood phased adoption ADR.
 
@@ -72,11 +72,11 @@ packages/render-pipeline-blood/
 
 ## Quick Start
 
-Requires Blood `0.0.25` (invoke `$HOME/.blood/toolchains/v0.0.25/blood` directly if your default toolchain is pinned to another version):
+Requires Blood `0.0.30` (invoke `$HOME/.blood/toolchains/v0.0.30/blood` directly if your default toolchain is pinned to another version):
 
 ```bash
 cd packages/render-pipeline-blood
-BLOOD="${BLOOD_BIN:-$HOME/.blood/toolchains/v0.0.25/blood}"
+BLOOD="${BLOOD_BIN:-$HOME/.blood/toolchains/v0.0.30/blood}"
 
 $BLOOD check
 $BLOOD lint

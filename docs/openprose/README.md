@@ -11,8 +11,8 @@ explains which controls stay with the host.
 
 ## Inspect before running
 
-Use Blood 0.0.25. The launcher finds the pinned installation under
-`$HOME/.blood/toolchains/v0.0.25`, then checks `blood` on PATH. Set
+Use Blood 0.0.30. The launcher finds the pinned installation under
+`$HOME/.blood/toolchains/v0.0.30`, then checks `blood` on PATH. Set
 `BLOOD_BIN` to an absolute path to select that version explicitly. It never
 changes the global toolchain. Use the Node version in [the repository pin](../../.nvmrc)
 for the integration tests. No package installation or model credentials are

@@ -1,4 +1,5 @@
 Package {
+ toolchain: "0.0.30"
  name: "agency_visual"
  version: "0.1.0"
  ffi: Ffi { symbols: ["mat4_ortho", "mat4_persp", "mat4_look_at", "mat4_mul", "project_point", "paper_morph", "pipeline_step"] }

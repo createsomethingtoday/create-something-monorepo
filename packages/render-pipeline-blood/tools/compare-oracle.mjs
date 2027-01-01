@@ -25,7 +25,7 @@ const TS_PKG_ROOT = resolve(PKG_ROOT, '..', 'render-pipeline');
 
 function resolveBloodBin() {
   if (process.env.BLOOD_BIN && existsSync(process.env.BLOOD_BIN)) return process.env.BLOOD_BIN;
-  const pinned = join(homedir(), '.blood', 'toolchains', 'v0.0.25', 'blood');
+  const pinned = join(homedir(), '.blood', 'toolchains', 'v0.0.30', 'blood');
   if (existsSync(pinned)) return pinned;
   const def = join(homedir(), '.blood', 'bin', 'blood');
   if (existsSync(def)) return def;

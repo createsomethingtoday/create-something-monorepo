@@ -1,6 +1,6 @@
 # Subtractive Triad Audit (Blood Phase 1 Native CLI + MCP Stdio Server)
 
-**Pure Blood `v0.0.25` native CLI and JSON-RPC 2.0 MCP stdio server port of [packages/triad-audit](../triad-audit).**
+**Pure Blood `v0.0.30` native CLI and JSON-RPC 2.0 MCP stdio server port of [packages/triad-audit](../triad-audit).**
 
 Implemented under Linear issue `CRE-2971` with **zero external dependencies**, **zero subprocesses** (no `npx jscpd`), and **zero unaudited cryptography**.
 
@@ -30,7 +30,7 @@ Implemented under Linear issue `CRE-2971` with **zero external dependencies**, *
 
 ```bash
 cd packages/triad-audit-blood
-BLOOD="${BLOOD_BIN:-$HOME/.blood/toolchains/v0.0.25/blood}"
+BLOOD="${BLOOD_BIN:-$HOME/.blood/toolchains/v0.0.30/blood}"
 "$BLOOD" check
 "$BLOOD" lint
 "$BLOOD" test

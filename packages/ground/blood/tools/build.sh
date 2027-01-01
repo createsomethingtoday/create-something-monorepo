@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds build/ground and build/ground-mcp from the Blood sources, with the commit and the target in `build-info`.
-# Needs: blood 0.0.22 on PATH, a C compiler, and ts/vendor (tools/vendor-tree-sitter.sh).
+# Needs: blood 0.0.30 on PATH, a C compiler, and ts/vendor (tools/vendor-tree-sitter.sh).
 # GROUND_TARGET=<triple> builds for another target (x86_64-apple-darwin on an Apple Silicon Mac).
 # GROUND_SOURCE_SHA=<commit> sets the commit in `build-info`; the default is the checkout's HEAD.
 set -eu
@@ -34,6 +34,6 @@ sed -e "s|^pub const SOURCE_SHA: str = .*|pub const SOURCE_SHA: str = \"$sha\"|"
 mkdir -p build
 # $cross is empty or two words.
 # shellcheck disable=SC2086
-blood build ground_cli.main --release $cross -o "build/ground$exe"
+blood build ground_command.main --release $cross -o "build/ground$exe"
 # shellcheck disable=SC2086
 blood build ground_mcp.main --release $cross -o "build/ground-mcp$exe"

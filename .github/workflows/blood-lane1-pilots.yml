@@ -12,6 +12,7 @@ on:
       - 'packages/zellij-cockpit-blood/**'
       - 'packages/exception-flow-blood/**'
       - '.github/workflows/blood-lane1-pilots.yml'
+      - 'scripts/blood-parity.sh'
   workflow_dispatch:
 
 permissions:
@@ -22,9 +23,9 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  BLOOD_VERSION: '0.0.25'
-  # Commit SHA of the v0.0.25 tag of anomalyco/blood. Update together with BLOOD_VERSION.
-  BLOOD_INSTALLER_SHA: 427981f4d5a53da52eaa1f70b75170bd23c2de46
+  BLOOD_VERSION: '0.0.30'
+  # Commit SHA of the v0.0.30 tag of anomalyco/blood. Update together with BLOOD_VERSION.
+  BLOOD_INSTALLER_SHA: c28f09053cb2fdabfd3bd6ee6aa8222ad3614309
 
 jobs:
   verify:
@@ -74,85 +75,8 @@ jobs:
           curl --proto '=https' --tlsv1.2 -fsSLo "$RUNNER_TEMP/blood-install.sh" \
             "https://raw.githubusercontent.com/anomalyco/blood/${BLOOD_INSTALLER_SHA}/tools/install/install.sh"
           sh "$RUNNER_TEMP/blood-install.sh" --version "$BLOOD_VERSION"
+          "$HOME/.blood/bin/blood" --version | grep -F "blood $BLOOD_VERSION "
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
 
-      - name: Check, lint, and test all 7 Lane 1 Blood packages
-        run: |
-          blood --version
-          for pkg in \
-            simulation-blood \
-            ascii-renderer-blood \
-            bundle-scanner-blood \
-            render-pipeline-blood \
-            triad-audit-blood \
-            zellij-cockpit-blood \
-            exception-flow-blood; do
-            echo "=== $pkg ==="
-            (cd "packages/$pkg" && blood check && blood lint && blood test)
-          done
-
-      - name: Release builds, Wasm validation, and all 7 differential oracles
-        run: |
-          OUT="$RUNNER_TEMP/blood-lane1"
-          mkdir -p "$OUT"
-          BLOOD_EXEC="$(command -v blood)"
-
-          # 1. simulation-blood (native + wasm32 + Rust differential oracle)
-          (
-            cd packages/simulation-blood
-            blood build simulation_cli.main --release -o "$OUT/simulation-blood"
-            blood build simulation_wasm --release --target wasm32-unknown-unknown --emit cdylib -o "$OUT/simulation.wasm"
-            ls -lh "$OUT/simulation-blood" "$OUT/simulation.wasm"
-            BLOOD_BIN="$BLOOD_EXEC" node tools/compare-oracle.mjs
-          )
-
-          # 2. ascii-renderer-blood (native + wasm32 + TS/CLI/Wasm differential oracle)
-          (
-            cd packages/ascii-renderer-blood
-            blood build ascii_renderer_cli.main --release -o "$OUT/ascii-renderer-blood"
-            blood build ascii_renderer_wasm --release --target wasm32-unknown-unknown --emit cdylib -o "$OUT/ascii-renderer.wasm"
-            ls -lh "$OUT/ascii-renderer-blood" "$OUT/ascii-renderer.wasm"
-            BLOOD_BIN="$BLOOD_EXEC" node tools/compare-oracle.mjs
-          )
-
-          # 3. bundle-scanner-blood (native + wasm32 + TS/CLI/Wasm differential oracle)
-          (
-            cd packages/bundle-scanner-blood
-            blood build bundle_scanner_cli.main --release -o "$OUT/bundle-scanner-blood"
-            blood build bundle_scanner_wasm --target wasm32-unknown-unknown --emit cdylib -o "$OUT/bundle-scanner.wasm"
-            ls -lh "$OUT/bundle-scanner-blood" "$OUT/bundle-scanner.wasm"
-            node tools/compare-oracle.mjs --bin "$OUT/bundle-scanner-blood" --wasm "$OUT/bundle-scanner.wasm"
-          )
-
-          # 4. render-pipeline-blood (native + wasm32 + TS/CLI/Wasm differential oracle)
-          (
-            cd packages/render-pipeline-blood
-            blood build render_pipeline_cli.main --release -o "$OUT/render-pipeline-blood"
-            blood build render_pipeline_wasm --target wasm32-unknown-unknown --emit cdylib -o "$OUT/render-pipeline.wasm"
-            ls -lh "$OUT/render-pipeline-blood" "$OUT/render-pipeline.wasm"
-            BLOOD_BIN="$BLOOD_EXEC" BLOOD_CLI="$OUT/render-pipeline-blood" BLOOD_WASM="$OUT/render-pipeline.wasm" node tools/compare-oracle.mjs
-          )
-
-          # 5. triad-audit-blood (native + schema/CLI/live MCP stdio oracle)
-          (
-            cd packages/triad-audit-blood
-            blood build --release -o "$OUT/triad-audit-blood"
-            ls -lh "$OUT/triad-audit-blood"
-            BLOOD_BIN="$OUT/triad-audit-blood" node tools/compare-oracle.mjs
-          )
-
-          # 6. zellij-cockpit-blood (native + Rust source/render parity oracle)
-          (
-            cd packages/zellij-cockpit-blood
-            blood build --release -o "$OUT/zellij-cockpit-blood"
-            ls -lh "$OUT/zellij-cockpit-blood"
-            BLOOD_BIN="$OUT/zellij-cockpit-blood" node tools/compare-oracle.mjs
-          )
-
-          # 7. exception-flow-blood (native + flow.ts verbatim parity oracle)
-          (
-            cd packages/exception-flow-blood
-            blood build --release -o "$OUT/exception-flow-blood"
-            ls -lh "$OUT/exception-flow-blood"
-            BLOOD_BIN="$OUT/exception-flow-blood" node tools/compare-oracle.mjs
-          )
+      - name: Check, lint, test, build and compare all seven pilots
+        run: bash scripts/blood-parity.sh

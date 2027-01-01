@@ -1,6 +1,6 @@
 # ASCII Renderer (Blood Phase 1 Parity Port)
 
-**Shape-aware 6D ASCII renderer with directional/global contrast enhancement and quantized k-d tree lookup — exact parity port of [`packages/ascii-renderer`](../ascii-renderer) (TypeScript) in Blood `v0.0.25`.**
+**Shape-aware 6D ASCII renderer with directional/global contrast enhancement and quantized k-d tree lookup — exact parity port of [`packages/ascii-renderer`](../ascii-renderer) (TypeScript) in Blood `v0.0.30`.**
 
 Authorized under [CRE-2971] as a Phase 1 shadow/parity port using pure Blood `std` (zero external Blood dependencies, zero unaudited crypto/TLS, strict minimal `caps`).
 
@@ -43,10 +43,10 @@ packages/ascii-renderer-blood/
 
 ## Quick Start
 
-Use Blood `v0.0.25` directly (without modifying `~/.blood/default`):
+Use Blood `v0.0.30` directly (without modifying `~/.blood/default`):
 
 ```bash
-BLOOD="${BLOOD_BIN:-$HOME/.blood/toolchains/v0.0.25/blood}"
+BLOOD="${BLOOD_BIN:-$HOME/.blood/toolchains/v0.0.30/blood}"
 cd packages/ascii-renderer-blood
 
 $BLOOD check

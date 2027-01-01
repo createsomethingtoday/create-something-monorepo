@@ -1,6 +1,6 @@
 # Simulation Engine (Blood Phase 1 Parity Port)
 
-**Deterministic, time-aware simulation engine — exact parity port of [`packages/simulation`](../simulation) (Rust) in Blood `v0.0.25`.**
+**Deterministic, time-aware simulation engine — exact parity port of [`packages/simulation`](../simulation) (Rust) in Blood `v0.0.30`.**
 
 Authorized under [CRE-2971] as a Phase 1 shadow/parity port using pure Blood `std` (zero external Blood dependencies, zero unaudited crypto/TLS, strict minimal `caps`).
 
@@ -42,10 +42,10 @@ packages/simulation-blood/
 
 ## Quick Start
 
-Use Blood `v0.0.25` directly (without modifying `~/.blood/default`):
+Use Blood `v0.0.30` directly (without modifying `~/.blood/default`):
 
 ```bash
-BLOOD="${BLOOD_BIN:-$HOME/.blood/toolchains/v0.0.25/blood}"
+BLOOD="${BLOOD_BIN:-$HOME/.blood/toolchains/v0.0.30/blood}"
 cd packages/simulation-blood
 
 $BLOOD check

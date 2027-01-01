@@ -1,6 +1,6 @@
 # Exception Flow (Blood Phase 1 Deterministic Timeline & Canon SVG Renderer)
 
-**Pure Blood `v0.0.25` deterministic timeline, frame evaluator, 1920x1080 Canon SVG frame exporter, and Bloodshot-compatible storyboard descriptor port of [packages/exception-flow-video](../exception-flow-video).**
+**Pure Blood `v0.0.30` deterministic timeline, frame evaluator, 1920x1080 Canon SVG frame exporter, and Bloodshot-compatible storyboard descriptor port of [packages/exception-flow-video](../exception-flow-video).**
 
 Implemented under Linear issue `CRE-2971`.
 
@@ -26,7 +26,7 @@ Implemented under Linear issue `CRE-2971`.
 
 ```bash
 cd packages/exception-flow-blood
-BLOOD="${BLOOD_BIN:-$HOME/.blood/toolchains/v0.0.25/blood}"
+BLOOD="${BLOOD_BIN:-$HOME/.blood/toolchains/v0.0.30/blood}"
 "$BLOOD" check
 "$BLOOD" lint
 "$BLOOD" test

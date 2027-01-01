@@ -2,7 +2,7 @@
 
 Use the [repository guide](../../docs/openprose/README.md) for setup and
 the [registry](../../.agents/prose/registry.json) for workflow ownership.
-This package targets Blood 0.0.25 with no third-party language dependencies.
+This package targets Blood 0.0.30 with no third-party language dependencies.
 
 | Member | Responsibility | Capabilities |
 | --- | --- | --- |

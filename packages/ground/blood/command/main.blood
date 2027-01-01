@@ -1,0 +1,6 @@
+namespace ground_command
+
+pub fn main() -> u8 {
+    // `std.Unsafe`: a directory read reaches an indirect call in a Windows build.
+    provide { std.Unsafe, std.sys.Host, std.os.Libc, std.sys.FsSys, ground_ts.Abi } { ground_cli.command() }
+}
