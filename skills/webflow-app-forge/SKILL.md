@@ -66,7 +66,7 @@ Writes `submission-packet/packet.json` and `CHECKLIST.md`: the form's field valu
 2. Demo video, 2 to 5 minutes, install to usage, English or English subtitles, private link.
 3. Published `.webflow.io` testing site with the App installed.
 4. Two-factor auth on an admin of the submitting Workspace. One developer account.
-5. Run **App Review Preflight** in the Designer on the exact `bundle.zip` and `.map` from this build. Paste the `wfpre_` receipt.
+5. Run **App Review Preflight** in the Designer on the exact `bundle.zip` and `.map` from this build. Paste the `wfpre_` receipt. If the review shows the **Check that the extension opens** card, run the boot test. Fix a failure before you submit, and fix any method that changes the site in its list of what the extension did while opening. If the test cannot run, the cause is not the bundle; continue.
 6. Fill the form at <https://developers.webflow.com/submit> from the packet and submit. The developer clicks.
 
 ## Reporting
