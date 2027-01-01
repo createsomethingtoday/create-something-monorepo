@@ -16,12 +16,13 @@ REQUIRED_VARS=(
   "WEBFLOW_BETTERMODE_CLIENT_ID:BETTERMODE_CLIENT_ID"
   "WEBFLOW_BETTERMODE_CLIENT_SECRET:BETTERMODE_CLIENT_SECRET"
   "WEBFLOW_BETTERMODE_SIGNING_SECRET:BETTERMODE_SIGNING_SECRET"
-  "WEBFLOW_OPENAI_API_KEY:OPENAI_API_KEY"
 )
 
-# Optional. The Dify key activates the Dify agent path; without it the
-# worker falls back to direct OpenAI drafting (no policy KB grounding).
+# Optional. The model key is the Webflow OpenRouter key. It is stored in
+# Infisical `prod` (not `dev`), so a run with `--env=dev` skips it; see the
+# README for the command that pushes it. Never map a direct OpenAI key here.
 OPTIONAL_VARS=(
+  "OPENROUTER_API_KEY:OPENAI_API_KEY"
   "AIRTABLE_API_KEY:AIRTABLE_API_KEY"
   "WEBFLOW_DIFY_AGENT_API_KEY:DIFY_AGENT_API_KEY"
   "WEBFLOW_BETTERMODE_REPLY_POST_TYPE_ID:BETTERMODE_REPLY_POST_TYPE_ID"

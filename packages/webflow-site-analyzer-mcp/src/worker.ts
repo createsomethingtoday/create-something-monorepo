@@ -30,7 +30,7 @@ interface Env {
   BROWSER_RUN_ENABLED?: string;
   WEBFLOW_SITE_ANALYZER_MCP_API_KEY?: string;
   WEBFLOW_GROQ_API_KEY?: string;
-  WEBFLOW_OPENAI_API_KEY?: string;
+  OPENROUTER_API_KEY?: string;
   LANGFUSE_PUBLIC_KEY?: string;
   LANGFUSE_SECRET_KEY?: string;
   LANGFUSE_HOST?: string;
@@ -59,7 +59,7 @@ function jsonResponse(body: unknown, status = 200): Response {
 function injectLegacyNonBrowserSecrets(env: Env): void {
   const keys: Array<
     | 'WEBFLOW_GROQ_API_KEY'
-    | 'WEBFLOW_OPENAI_API_KEY'
+    | 'OPENROUTER_API_KEY'
     | 'LANGFUSE_PUBLIC_KEY'
     | 'LANGFUSE_SECRET_KEY'
     | 'LANGFUSE_HOST'
@@ -68,7 +68,7 @@ function injectLegacyNonBrowserSecrets(env: Env): void {
     | 'ENVIRONMENT'
   > = [
     'WEBFLOW_GROQ_API_KEY',
-    'WEBFLOW_OPENAI_API_KEY',
+    'OPENROUTER_API_KEY',
     'LANGFUSE_PUBLIC_KEY',
     'LANGFUSE_SECRET_KEY',
     'LANGFUSE_HOST',

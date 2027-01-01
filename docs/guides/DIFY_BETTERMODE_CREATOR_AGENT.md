@@ -168,4 +168,4 @@ The new draft should:
 - **Dify app API key**: rotate in Studio → API Access → Create new key → archive old. Update `WEBFLOW_DIFY_AGENT_API_KEY` in Infisical, run `pnpm secrets:push`. No worker redeploy needed.
 - **MCP bearer token**: `openssl rand -hex 32`, set new in Infisical (`WEBFLOW_BETTERMODE_CREATOR_MCP_BEARER`), `wrangler secret put MCP_BEARER_TOKEN` in `packages/bettermode-creator-mcp/worker`, then update the Dify MCP server config to the new value.
 - **Bettermode app secrets**: rotate in Bettermode app dev panel; update `WEBFLOW_BETTERMODE_CLIENT_SECRET` and `WEBFLOW_BETTERMODE_SIGNING_SECRET`; `pnpm secrets:push` for the agent worker, `wrangler secret put` for the MCP worker.
-- **OpenAI**: still used as the fallback path; rotate `WEBFLOW_OPENAI_API_KEY` periodically.
+- **OpenRouter**: drafts go through OpenRouter with the Webflow OpenRouter key (Infisical `prod`, `OPENROUTER_API_KEY`); no direct OpenAI key is used.

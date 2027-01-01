@@ -1,6 +1,6 @@
 /**
- * Live integration test for URL classifier with OpenAI.
- * Requires WEBFLOW_OPENAI_API_KEY in environment (load from Infisical first).
+ * Live integration test for URL classifier with Groq or OpenRouter.
+ * Requires OPENROUTER_API_KEY in environment (load from Infisical first).
  *
  * Run: infisical run -- node scripts/test-url-classifier-live.mjs
  */
@@ -38,11 +38,11 @@ const START_URL = MEETUP_W_URLS[0];
 
 async function main() {
   const hasGroqKey = Boolean(process.env.WEBFLOW_GROQ_API_KEY);
-  const hasOpenAIKey = Boolean(process.env.WEBFLOW_OPENAI_API_KEY);
-  const hasKey = hasGroqKey || hasOpenAIKey;
-  const provider = hasGroqKey ? 'Groq (llama-3.3-70b)' : hasOpenAIKey ? 'OpenAI (gpt-4o-mini)' : 'none';
+  const hasOpenRouterKey = Boolean(process.env.OPENROUTER_API_KEY);
+  const hasKey = hasGroqKey || hasOpenRouterKey;
+  const provider = hasGroqKey ? 'Groq (llama-3.3-70b)' : hasOpenRouterKey ? 'OpenRouter (openai/gpt-4o-mini)' : 'none';
   console.log(`GROQ_API_KEY: ${hasGroqKey ? 'set' : 'NOT SET'}`);
-  console.log(`WEBFLOW_OPENAI_API_KEY: ${hasOpenAIKey ? 'set' : 'NOT SET'}`);
+  console.log(`OPENROUTER_API_KEY: ${hasOpenRouterKey ? 'set' : 'NOT SET'}`);
   console.log(`Provider: ${provider}\n`);
 
   // Deterministic baseline
@@ -57,7 +57,7 @@ async function main() {
   console.log(`  (${detMs}ms)\n`);
 
   if (!hasKey) {
-    console.log('Skipping LLM test — no GROQ_API_KEY or WEBFLOW_OPENAI_API_KEY set.');
+    console.log('Skipping LLM test — no GROQ_API_KEY or OPENROUTER_API_KEY set.');
     console.log('Run: infisical run -- node scripts/test-url-classifier-live.mjs');
     return;
   }
