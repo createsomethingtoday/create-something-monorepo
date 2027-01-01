@@ -31,15 +31,19 @@ export async function thumbnailMakerEnabled(assetId: string, fetcher: Fetch = fe
 	}
 }
 
-/** The two settings. Any failure reads as off. */
-export async function thumbnailMakerSettings(assetId: string, fetcher: Fetch = fetch): Promise<{ enabled: boolean; autoStart: boolean }> {
+/**
+ * The two settings. `known` is true only when the server answered: a failed
+ * request (offline, an error status) is not "off", so the edit form does not
+ * bring back its upload control for it.
+ */
+export async function thumbnailMakerSettings(assetId: string, fetcher: Fetch = fetch): Promise<{ enabled: boolean; autoStart: boolean; known: boolean }> {
 	try {
 		const response = await fetcher(base(assetId));
-		if (!response.ok) return { enabled: false, autoStart: false };
+		if (!response.ok) return { enabled: false, autoStart: false, known: false };
 		const body = (await response.json()) as { enabled?: boolean; autoStart?: boolean };
-		return { enabled: body.enabled === true, autoStart: body.enabled === true && body.autoStart === true };
+		return { enabled: body.enabled === true, autoStart: body.enabled === true && body.autoStart === true, known: true };
 	} catch {
-		return { enabled: false, autoStart: false };
+		return { enabled: false, autoStart: false, known: false };
 	}
 }
 

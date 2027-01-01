@@ -393,7 +393,8 @@
   // Thumbnail maker: the creator chose one main and one hover option. Both files are
   // uploaded already; the listing changes only when the creator saves this form.
   // Template thumbnails come from the options only. The picker tells the form the
-  // setting; the upload control comes back only when the maker is off.
+  // setting; the upload control comes back only when the server says the maker is
+  // off. A failed settings request stays 'unknown': no upload control.
   let thumbnailMaker = $state<ThumbnailMakerSetting>('unknown');
   const thumbnailOptionsOnly = $derived(isThumbnailOptionsOnly(asset.type, thumbnailMaker));
 
@@ -1229,7 +1230,7 @@
             assetId={asset.id}
             disabled={isLoading}
             onuse={handleThumbnailOptionsUse}
-            onenabled={(enabled) => (thumbnailMaker = enabled ? 'on' : 'off')}
+            onsetting={(setting) => (thumbnailMaker = setting)}
           />
         </div>
       {/if}
