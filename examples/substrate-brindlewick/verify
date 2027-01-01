@@ -1,0 +1,55 @@
+#!/bin/zsh -f
+set -eu -o pipefail
+umask 077
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+cd -P "${0:A:h}"
+work=$(mktemp -d "${TMPDIR:-/tmp}/Brindlewick review.XXXXXXXX")
+pid=''
+stop() {
+  if [[ -n $pid ]]; then kill -TERM "$pid" 2>/dev/null || true; wait "$pid" || true; pid=''; fi
+}
+trap 'stop; rm -rf -- "$work"' EXIT
+cp -R brindlewick config engine feedback.json jobs "$work/"
+cd -P "$work"
+./brindlewick setup
+jq -e '(.jobs|length)==4 and all(.jobs[]; .enabled==false and .execution_mode=="script_only")' config/automations.json
+./brindlewick replay | jq -e '.build=="1.1" and .ticks==12 and .result=="error" and .lit==["pier","buoy"]'
+if /bin/zsh -f jobs/notice update 2>/dev/null; then exit 1; fi
+jq -L engine -ne 'include "game"; (harbor | .moves="EEEEENEEEEEN") as $alternative
+ | (play($alternative; "1.1").lit|length)==3 and (play($alternative; "1.1").result=="error")'
+print 'PASS replay failure, alternate path and premature update refusal'
+./brindlewick watch > notices 2>&1 &
+pid=$!
+seen() {
+  local i
+  for i in {1..300}; do
+    if grep -Fq "$1" notices; then grep -F "$1" notices; return; fi
+    sleep .1
+  done
+  cat notices; print -u2 "Missing $1"; exit 1
+}
+seen 'Harbor Run failed on 1.1'
+seen 'Restored 1.0 locally'
+seen 'challenges (2) and replays (1)'
+./brindlewick replay | jq -e '.build=="1.0" and .result=="pass" and (.lit|length)==3'
+jq -e '[.log[].result]==["pass","error","pass"]' runs/runtime.json
+./brindlewick update
+seen 'Lanternwake 1.2 passed Harbor Run'
+./brindlewick replay | jq -e '.build=="1.2" and .result=="pass" and (.lit|length)==3'
+jq '. + [{"player":"Bay","request":"replay"}]' feedback.json > tmp && mv tmp feedback.json
+seen 'challenges (2) and replays (2)'
+stop
+./brindlewick scan
+./brindlewick inbox | grep 'Lanternwake 1.2 passed'
+./brindlewick history
+jq -e '.runs | length==6 and all(.[]; .status=="completed") and ([.[]|select(.unread)]|length)==5' .brindlewick/.substrate-blood/automations/runs-v1.json
+print 'PASS native triggers, verified rollback, local update, periodic feedback and quiet repeats'
+print '[]' > feedback.json
+./brindlewick scan
+./brindlewick history | grep no_reply
+jq '.log[1].ticks=99' runs/runtime.json > tmp && mv tmp runs/runtime.json
+cp runs/runtime.json tampered
+if ./brindlewick scan 2>/dev/null; then exit 1; fi
+if /bin/zsh -f jobs/notice recovery 2>/dev/null; then exit 1; fi
+cmp tampered runs/runtime.json
+print 'PASS no signal stays quiet, changed evidence blocks recovery without overwriting the log'

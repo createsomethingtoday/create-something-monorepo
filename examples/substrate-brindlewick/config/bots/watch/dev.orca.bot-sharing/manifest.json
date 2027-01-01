@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "kind": "bot",
+  "packageId": "brindlewick-watch",
+  "versionId": "v1",
+  "name": "brindlewick-watch",
+  "displayName": "Watch",
+  "description": "Notice a failed Harbor Run replay or a verified local update.",
+  "createdAt": "2027-01-01T00:00:00Z",
+  "files": [
+    {
+      "path": "SOUL.md",
+      "role": "soul",
+      "size": 250,
+      "executable": false,
+      "classification": "text",
+      "sha256": "007ba937b448917b8e54d22dd1a0b514a9e35d7e20ea161a1a4cd767daba82b5",
+      "identitySha256": "007ba937b448917b8e54d22dd1a0b514a9e35d7e20ea161a1a4cd767daba82b5"
+    },
+    {
+      "path": "dev.orca.bot-sharing/bot.json",
+      "role": "manifest",
+      "size": 481,
+      "executable": false,
+      "classification": "text",
+      "sha256": "1a28def8656357f14a2d9454b9354e721c3244b6075ead2f9b14096fa1e8dd9b",
+      "identitySha256": "1a28def8656357f14a2d9454b9354e721c3244b6075ead2f9b14096fa1e8dd9b"
+    },
+    {
+      "path": "skills/watch-lanternwake/SKILL.md",
+      "role": "skill:watch-lanternwake",
+      "size": 339,
+      "executable": false,
+      "classification": "text",
+      "sha256": "8f31174cc58dfcf9cfa4fb7f310b98c7f5e21adb54c4f2ac0d369698b8f79a88",
+      "identitySha256": "8f31174cc58dfcf9cfa4fb7f310b98c7f5e21adb54c4f2ac0d369698b8f79a88"
+    }
+  ],
+  "botDigest": "53e9c2bc7fc72dc57da09035af51d54e09fdc35fa3e7c41719f035a20a896a18"
+}

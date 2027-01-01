@@ -1,0 +1,141 @@
+/// Private notification revision. Authored synthetic demonstration; silent approval stills.
+namespace bloodshot.company_workshop
+priv const BLACK: ui.Color = ui.Color.srgb(6u8,6u8,5u8,1.0)
+priv const WHITE: ui.Color = ui.Color.srgb(242u8,240u8,230u8,1.0)
+priv const MUTED: ui.Color = ui.Color.srgb(164u8,164u8,154u8,1.0)
+priv const LINE: ui.Color = ui.Color.srgb(65u8,65u8,59u8,1.0)
+priv const OAT: ui.Color = ui.Color.srgb(221u8,205u8,174u8,1.0)
+priv fn panel(mut v: ui.View<bloodshot.PreviewMsg>, key:str,x:f32,y:f32,w:f32,h:f32,c:ui.Color,r:f32) {
+ let _=bloodshot.draw_panel_spec(mut v,key,ui.Rect.new(x,y,w,h),bloodshot.PanelSpec{fill:c,radius:r})
+}
+priv fn text(mut v:ui.View<bloodshot.PreviewMsg>,mut st:bloodshot.Stage,key:str,s:str,x:f32,y:f32,size:f32,c:ui.Color) {
+ bloodshot.draw_text_spec(mut v,mut st,key,s,bloodshot.TextSpec{x,y,size_pt:size,face:201u8,ink:c,loose:1.0})
+}
+priv fn bold(mut v:ui.View<bloodshot.PreviewMsg>,mut st:bloodshot.Stage,key:str,s:str,x:f32,y:f32,size:f32) {
+ bloodshot.draw_text_spec(mut v,mut st,key,s,bloodshot.TextSpec{x,y,size_pt:size,face:202u8,ink:WHITE})
+}
+priv fn ease(t:f32)->f32 {let u=std.f32.max(0.0,std.f32.min(1.0,t));1.0-(1.0-u)*(1.0-u)*(1.0-u)}
+priv const NIGHT:ui.Color = ui.Color.srgb(22u8,28u8,49u8,1.0)
+priv const SEA:ui.Color = ui.Color.srgb(26u8,50u8,72u8,1.0)
+priv const BLUE:ui.Color = ui.Color.srgb(49u8,87u8,117u8,1.0)
+priv const STONE:ui.Color = ui.Color.srgb(52u8,64u8,82u8,1.0)
+priv const INK:ui.Color = ui.Color.srgb(17u8,24u8,40u8,1.0)
+priv const FIRE:ui.Color = ui.Color.srgb(255u8,203u8,105u8,1.0)
+priv const MOON:ui.Color = ui.Color.srgb(255u8,240u8,196u8,1.0)
+priv const RED:ui.Color = ui.Color.srgb(238u8,144u8,111u8,1.0)
+priv const GREEN:ui.Color = ui.Color.srgb(158u8,213u8,189u8,1.0)
+priv const PAPER:ui.Color = ui.Color.srgb(27u8,28u8,27u8,1.0)
+priv fn beacon(mut v:ui.View<bloodshot.PreviewMsg>,key:str,x:f32,y:f32,lit:bool,t:f32) {
+ let c=if lit {FIRE} else {BLUE}
+ let o=if lit {MOON} else {NIGHT}
+ let h=225.0-y
+ if lit {
+  for i in 0u64..6u64 {
+   let w=24.0+14.0*i.to_f32()+std.f32.sin(t*2.7+x)*4.0
+   panel(mut v,"${key}glow$i",x-w*0.5,y-w*0.5,w,w,ui.Color.srgb(255u8,178u8,81u8,0.070),w*0.5)
+  }
+ }
+ panel(mut v,"${key}stone",x-13.0,y+11.0,26.0,h-12.0,STONE,0.0)
+ panel(mut v,"${key}wall",x-11.0,y+11.0,15.0,h-12.0,if lit {OAT} else {BLUE},0.0)
+ panel(mut v,"${key}base",x-16.0,210.0,32.0,16.0,STONE,0.0)
+ panel(mut v,"${key}ledge",x-18.0,y+10.0,36.0,6.0,INK,0.0)
+ panel(mut v,"${key}room",x-12.0,y-11.0,24.0,21.0,c,0.0)
+ panel(mut v,"${key}lens",x-7.0,y-9.0,14.0,17.0,o,0.0)
+ panel(mut v,"${key}roof",x-17.0,y-14.0,34.0,5.0,INK,0.0)
+ panel(mut v,"${key}cap",x-10.0,y-20.0,20.0,7.0,INK,0.0)
+ panel(mut v,"${key}tip",x-3.0,y-28.0,6.0,8.0,INK,0.0)
+ panel(mut v,"${key}window",x-6.0,y+24.0,5.0,11.0,INK,0.0)
+ panel(mut v,"${key}bank",x-38.0,218.0,76.0,12.0,INK,2.0)
+ panel(mut v,"${key}rock",x-60.0,225.0,128.0,10.0,INK,2.0)
+ for i in 0u64..8u64 {
+  let a=i.to_f32()
+  let w=32.0-2.0*a+9.0*std.f32.cos(t*1.5+a*1.93)
+  panel(mut v,"${key}wake$i",x-w*0.5+std.f32.sin(a*2.3+t)*7.0,238.0+a*6.0,w,1.8,c,0.0)
+ }
+}
+priv fn harbor(mut v:ui.View<bloodshot.PreviewMsg>,t:f32,lit:bool) {
+ panel(mut v,"sky",48.0,68.0,864.0,226.0,NIGHT,12.0)
+ for i in 0u64..90u64 {
+  let x=57.0+((i*379u64)%851u64).to_f32()
+  let y=80.0+((i*109u64)%123u64).to_f32()
+  let w=if i%9u64==0u64 {2.5} else {1.0}
+  panel(mut v,"star$i",x,y,w,w,if i%3u64==0u64 {OAT} else {BLUE},0.0)
+ }
+ panel(mut v,"luna",716.0,89.0,44.0,44.0,MOON,22.0)
+ panel(mut v,"shadow",707.0,83.0,43.0,43.0,NIGHT,22.0)
+ for i in 0u64..107u64 {
+  let z=i.to_f32()
+  let h=30.0+12.0*std.f32.sin(0.28*z)+7.0*std.f32.cos(0.9*z)
+  panel(mut v,"dusk$i",52.0+z*8.0,218.0-h,8.0,h,STONE,0.0)
+ }
+ panel(mut v,"sea",48.0,215.0,864.0,79.0,SEA,9.0)
+ for i in 0u64..70u64 {
+  let y=221.0+((i*107u64)%69u64).to_f32()
+  let w=5.0+((i*17u64)%29u64).to_f32()
+  panel(mut v,"foam$i",59.0+((i*179u64)%809u64).to_f32()+4.0*std.f32.sin(y+t),y,w,1.0,BLUE,0.0)
+ }
+ beacon(mut v,"a",193.0,157.0,true,t)
+ beacon(mut v,"b",451.0,122.0,true,t)
+ beacon(mut v,"c",802.0,162.0,lit,t)
+ let x=552.0+72.0*std.f32.sin(t*0.37)
+ let y=244.0+2.0*std.f32.cos(t*2.6)
+ panel(mut v,"keel",x,y,51.0,6.0,RED,0.0)
+ panel(mut v,"base",x+6.0,y+6.0,37.0,5.0,INK,0.0)
+ panel(mut v,"mast",x+24.0,y-45.0,3.0,45.0,OAT,0.0)
+ for i in 0u64..7u64 {
+  let a=i.to_f32()
+  panel(mut v,"sail$i",x+20.0-3.0*a,y-39.0+5.0*a,3.0+3.0*a,5.0,MOON,0.0)
+  panel(mut v,"jib$i",x+29.0,y-33.0+4.0*a,2.0+2.0*a,4.0,RED,0.0)
+ }
+}
+@derive(Copy)
+pub struct Workshop {}
+impl bloodshot.Painter for Workshop {
+ fn draw(r:Workshop,sample:bloodshot.Sample,mut stage:bloodshot.Stage,mut v:ui.View<bloodshot.PreviewMsg>) {
+ let t=bloodshot.secs(sample.t_ns)
+ let root=v.style(ui.Style{bg:.Some(BLACK)})
+ v.stack("root",ui.Box{style:root,w:ui.Sizing.Fill,h:ui.Sizing.Fill}) {mut v=>
+  let hit=t>=5.0 && t<16.3
+  let start=t<5.0
+  let end=t>=33.0
+  harbor(mut v,t,!hit)
+  text(mut v,mut stage,"brand","CREATE SOMETHING",48.0,22.0,14.0,WHITE)
+  text(mut v,mut stage,"scope","Brindlewick Games   /   Local demo",610.0,22.0,13.0,OAT)
+  if start || end {
+   bold(mut v,mut stage,"hook",if start {"Lanternwake"} else {"Try the studio."},48.0,316.0,36.0)
+   text(mut v,mut stage,"detail",if start {"Can your agents catch a broken update?"} else {"Open Brindlewick.command on your Mac."},48.0,389.0,21.0,WHITE)
+  } else {
+   let actor=if t<9.0 {"Harbor Run"} else if t<15.0 {"Watch"} else if t<21.0 {"Recovery"} else if t<27.0 {"Studio"} else {"Team"}
+   let head=if t<9.0 {"Build 1.1 missed a beacon."} else if t<15.0 {"Replay failed at tick 12."} else if t<16.3 {"Restoring build 1.0..."} else if t<21.0 {"Build 1.0 passed the replay."} else if t<27.0 {"Players want to race friends."} else if t<29.0 {"Try update 1.2"} else {"Build 1.2 passed locally."}
+   let body=if t<9.0 {"Harbor Run needs all three lights."} else if t<15.0 {"The log shows two lights out of three."} else if t<16.3 {"Running Harbor Run again."} else if t<21.0 {"All three lights came on in 12 ticks."} else if t<27.0 {"Propose weekly challenges and a replay library."} else if t<29.0 {"The team chooses Run now."} else {"Three lights. The team decides when to ship."}
+   panel(mut v,"tray",48.0,315.0,864.0,141.0,PAPER,10.0)
+   let c=if hit {RED} else {GREEN}
+   panel(mut v,"dot",70.0,337.0,10.0,10.0,c,5.0)
+   text(mut v,mut stage,"actor",actor,92.0,329.0,16.0,c)
+   text(mut v,mut stage,"count",if hit {"2 / 3"} else {"3 / 3"},805.0,329.0,16.0,c)
+   bold(mut v,mut stage,"hook",head,70.0,363.0,21.0)
+   text(mut v,mut stage,"detail",body,70.0,407.0,17.0,WHITE)
+  }
+  panel(mut v,"baseRule",48.0,478.0,864.0,0.8,LINE,0.0)
+  text(mut v,mut stage,"tool","Substrate Blood   /   Illustrative inbox",48.0,494.0,13.0,MUTED)
+  text(mut v,mut stage,"medium","Bloodshot",816.0,494.0,13.0,MUTED)
+ }
+ }
+}
+pub fn scene()->bloodshot.Scene<Workshop> needs {std.sys.Fs,bloodshot.TextHost} fails {bloodshot.Error} {
+ let seq=bloodshot.Seq.new()
+ let _=seq.beat("Harbor Run")
+ seq.seek(bloodshot.ms(5000));let _=seq.beat("Build 1.1")
+ seq.seek(bloodshot.ms(9000));let _=seq.beat("Watch")
+ seq.seek(bloodshot.ms(15000));let _=seq.beat("Recovery")
+ seq.seek(bloodshot.ms(21000));let _=seq.beat("Studio")
+ seq.seek(bloodshot.ms(27000));let _=seq.beat("Try update 1.2")
+ seq.seek(bloodshot.ms(33000));let _=seq.beat("Brindlewick Games")
+ seq.seek(bloodshot.ms(37000))
+ bloodshot.Scene<Workshop>{title:"Lanternwake",duration_ns:bloodshot.ms(37000),tl:seq.compile_timeline()?,rig:Workshop{},audio:[],
+ spec:bloodshot.CanvasSpec{fps:bloodshot.Fps(30u32),..bloodshot.CanvasSpec.hd1080p60()},
+ fonts:[bloodshot.FontSpec{slot:201u8,spec:"assets/fonts/openmono-kinky-400.ttf"},bloodshot.FontSpec{slot:202u8,spec:"assets/fonts/openmono-brand-700.ttf"}],
+ images:[],
+ cuts:[bloodshot.ms(5000),bloodshot.ms(9000),bloodshot.ms(15000),bloodshot.ms(21000),bloodshot.ms(27000),bloodshot.ms(33000)],auto_glide:false}
+}
+pub fn main()->u8 {provide {bloodshot.FilmHost} {try {bloodshot.run_cli(scene()?)} catch {e=>{std.sys.Stdio.eprintln(e.detail);1u8}}}}
