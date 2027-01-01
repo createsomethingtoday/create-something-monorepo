@@ -37,8 +37,8 @@ jobs:
     runs-on: ${{ matrix.os == 'macos-15' && github.run_attempt != '1' && 'macos-26' || matrix.os }}
     timeout-minutes: 15
     env:
-      BLOOD_VERSION: '0.0.25'
-      BLOOD_INSTALLER_SHA: 427981f4d5a53da52eaa1f70b75170bd23c2de46
+      BLOOD_VERSION: '0.0.30'
+      BLOOD_INSTALLER_SHA: c28f09053cb2fdabfd3bd6ee6aa8222ad3614309
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -52,6 +52,7 @@ jobs:
           curl --proto '=https' --tlsv1.2 -fsSLo "$RUNNER_TEMP/blood-install.sh" \
             "https://raw.githubusercontent.com/anomalyco/blood/${BLOOD_INSTALLER_SHA}/tools/install/install.sh"
           sh "$RUNNER_TEMP/blood-install.sh" --version "$BLOOD_VERSION"
+          "$HOME/.blood/bin/blood" --version | grep -F "blood $BLOOD_VERSION "
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
       - name: Check source, export, host discovery paths and synthetic staging policy
         run: bash scripts/openprose.sh test

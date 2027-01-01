@@ -2,7 +2,7 @@
 
 The rewrite of Ground in Blood (`anomalyco/blood`), one slice at a time. The
 Rust package in `packages/ground` stays the released engine and is the oracle for each slice.
-Blood is pre-alpha (0.0.22): this build is for development only.
+Blood is pre-alpha (0.0.30): this build is for development only.
 
 ## Layout
 
@@ -14,16 +14,17 @@ Blood is pre-alpha (0.0.22): this build is for development only.
   through the pure-Blood `bsqlite` package) and the printed text. It declares FFI with no C
   symbols: that admits `std.os.Libc`, which gives a directory in the order of the OS.
   `cli/mcp.blood` is the `ground-mcp` server; `cli/mcp_static.blood` holds its fixed texts.
-- `mcp/`: package `ground_mcp`. Only the program root of `ground-mcp`: a Blood package has one
-  program root, and the server is a second program.
+- `command/` and `mcp/`: separate program roots for `ground` and `ground-mcp`.
+  Each grants host access at its entry point. Both depend on the shared `cli/` package.
 - `tools/`: the vendor script, the build script and the two compare tools.
 
 ## Build and test
 
 ```sh
-export PATH="$HOME/.blood/bin:$PATH"          # blood 0.0.22
+export PATH="$HOME/.blood/bin:$PATH"          # blood 0.0.30
 (cd .. && cargo fetch)                        # the tree-sitter sources come from the crates
 sh tools/vendor-tree-sitter.sh
+blood pkg fetch
 blood check && blood test
 sh tools/build.sh                             # build/ground and build/ground-mcp
 ```

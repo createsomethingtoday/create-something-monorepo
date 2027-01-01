@@ -1,6 +1,6 @@
 # CREATE SOMETHING Zellij Cockpit (Blood Phase 1 Shadow Core)
 
-**Pure Blood `v0.0.25` port of the Zellij cockpit state machine, atomic cache persistence, terminal control-character sanitizer, and exact 14-line frame renderer.**
+**Pure Blood `v0.0.30` port of the Zellij cockpit state machine, atomic cache persistence, terminal control-character sanitizer, and exact 14-line frame renderer.**
 
 This is the Phase 1 shadow/parity port of [packages/zellij-cockpit](../zellij-cockpit) under Linear issue `CRE-2971`.
 
@@ -29,7 +29,7 @@ Because no Blood `zellij-tile` 0.44 protobuf WASI binding exists yet:
 
 ```bash
 cd packages/zellij-cockpit-blood
-BLOOD="${BLOOD_BIN:-$HOME/.blood/toolchains/v0.0.25/blood}"
+BLOOD="${BLOOD_BIN:-$HOME/.blood/toolchains/v0.0.30/blood}"
 "$BLOOD" check
 "$BLOOD" lint
 "$BLOOD" test

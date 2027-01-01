@@ -16,9 +16,9 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  BLOOD_VERSION: '0.0.22'
-  # The commit of the v0.0.22 tag of anomalyco/blood. Change it together with BLOOD_VERSION.
-  BLOOD_INSTALLER_SHA: 0d07ddcf89721ce27cff19f8a346029fc0f28937
+  BLOOD_VERSION: '0.0.30'
+  # The commit of the v0.0.30 tag of anomalyco/blood. Change it together with BLOOD_VERSION.
+  BLOOD_INSTALLER_SHA: c28f09053cb2fdabfd3bd6ee6aa8222ad3614309
 
 jobs:
   # Blood has no compiler that runs on an Intel Mac. An Apple Silicon runner builds the Intel

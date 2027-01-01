@@ -9,7 +9,7 @@ if [[ $# != 1 ]]; then
 fi
 command_name=$1
 case "$command_name" in check|catalog|bundle|build|test) ;; *) echo "Unknown command: $command_name" >&2; exit 2 ;; esac
-version=0.0.25
+version=0.0.30
 compiler=${BLOOD_BIN:-}
 if [[ -z "$compiler" ]]; then
   compiler="$HOME/.blood/toolchains/v$version/blood"
