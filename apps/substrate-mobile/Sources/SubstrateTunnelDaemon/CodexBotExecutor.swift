@@ -5,18 +5,88 @@ import SubstrateTunnelKit
 
 /// A single ephemeral, text-only Codex turn. No shell or caller-supplied launch options.
 actor CodexBotExecutor: LiveBotExecutor {
-    private struct Bot: Decodable {
+    private struct BotKey: Hashable {
+        let spaceId: String
+        let botId: String
+    }
+    struct ResolvedBot: Equatable {
+        let spaceId: String
+        let id: String
+        let name: String
+        let soul: String
+    }
+    private struct FleetBot: Decodable {
         let id, name: String
         let soul, agent: String?
         let paused: Bool?
     }
+    private struct SpaceMember: Decodable {
+        let id, name: String
+        let role, soul, agent, model: String?
+        let paused: Bool?
+    }
+    private struct SpaceOverview: Decodable {
+        let id, name: String
+        let members: [SpaceMember]
+    }
     enum Failure: Error { case unavailable, busy, invalidOutput, timeout }
-    private let bots: [Bot]
+    private let botsByKey: [BotKey: ResolvedBot]
     private var busy = false
 
-    init(library: Data) throws {
-        bots = try JSONDecoder().decode([Bot].self, from: library)
-        guard Set(bots.map(\.id)).count == bots.count else { throw Failure.unavailable }
+    init(library: Data, spaceSnapshots: [String: Data] = [:]) throws {
+        let fleetBots = try JSONDecoder().decode([FleetBot].self, from: library)
+        guard Set(fleetBots.map(\.id)).count == fleetBots.count else { throw Failure.unavailable }
+        var map: [BotKey: ResolvedBot] = [:]
+        for bot in fleetBots {
+            guard bot.agent == "codex", bot.paused == false,
+                  let soul = bot.soul?.trimmingCharacters(in: .whitespacesAndNewlines), !soul.isEmpty else {
+                continue
+            }
+            map[BotKey(spaceId: "create-something", botId: bot.id)] = ResolvedBot(
+                spaceId: "create-something",
+                id: bot.id,
+                name: bot.name,
+                soul: soul
+            )
+        }
+        for (spaceId, data) in spaceSnapshots {
+            guard SpaceRemotePolicy.isValidSpaceId(spaceId),
+                  spaceId != "create-something",
+                  !RelayConstants.defaultDeniedSpaces.contains(spaceId) else {
+                throw Failure.unavailable
+            }
+            let overview = try JSONDecoder().decode(SpaceOverview.self, from: data)
+            guard overview.id == spaceId,
+                  Set(overview.members.map(\.id)).count == overview.members.count else {
+                throw Failure.unavailable
+            }
+            for member in overview.members {
+                guard !member.id.isEmpty, !member.name.isEmpty, member.paused != true else { continue }
+                let instructions = (member.soul?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 }
+                    ?? (member.role?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 }
+                guard let instructions else { continue }
+                let isCodexMember: Bool
+                if let agent = member.agent?.lowercased(), !agent.isEmpty {
+                    isCodexMember = (agent == "codex")
+                } else {
+                    let modelLower = (member.model ?? "").lowercased()
+                    isCodexMember = !modelLower.contains("claude") && !modelLower.contains("gemini")
+                }
+                guard isCodexMember else { continue }
+                map[BotKey(spaceId: spaceId, botId: member.id)] = ResolvedBot(
+                    spaceId: spaceId,
+                    id: member.id,
+                    name: member.name,
+                    soul: instructions
+                )
+            }
+        }
+        botsByKey = map
+    }
+
+    func resolveBot(spaceId: String, botId: String) -> ResolvedBot? {
+        guard !RelayConstants.defaultDeniedSpaces.contains(spaceId) else { return nil }
+        return botsByKey[BotKey(spaceId: spaceId, botId: botId)]
     }
 
     func reply(botId: String, turns: [ChatTurn]) async throws -> String {
@@ -32,10 +102,10 @@ actor CodexBotExecutor: LiveBotExecutor {
                 throw Failure.unavailable
             }
         }
-        guard let bot = bots.first(where: { $0.id == botId }), bot.agent == "codex",
-              bot.paused == false, let soul = bot.soul, !soul.isEmpty, !turns.isEmpty else {
+        guard let bot = resolveBot(spaceId: spaceId, botId: botId), !turns.isEmpty else {
             throw Failure.unavailable
         }
+        let soul = bot.soul
         var history = [[String: String]]()
         var remaining = 65536
         for turn in turns.suffix(24).reversed() {

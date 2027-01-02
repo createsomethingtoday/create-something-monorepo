@@ -491,4 +491,36 @@ func multiSpaceCreateAndModelOverride() async throws {
     ]), context: op)
     #expect(badSend.error?.message == "invalid_model_override")
     #expect((await executor.calls).count == 1)
+
+    // Ordinary send with no override applies the bot's advertised catalog default.
+    let defaultSend = await dispatcher.dispatch(RPCRequest(method: "chat.send", params: [
+        "spaceId": .string("workway-construction"),
+        "botId": .string("procore-pm"),
+        "chatId": .string(c1.chatId),
+        "text": .string("/project-health")
+    ]), context: op)
+    #expect(defaultSend.error == nil)
+    let afterDefault = await executor.calls
+    #expect(afterDefault.count == 2)
+    #expect(afterDefault[1].override == ModelPreference(provider: .codex, model: "gpt-6.3-astra", effort: .medium))
+
+    // Unsupported catalog default provider fails closed without invoking executor or persisting turn.
+    let unsupportedDefault = await dispatcher.dispatch(RPCRequest(method: "chat.send", params: [
+        "spaceId": .string("create-something"),
+        "botId": .string("canon"),
+        "text": .string("hello canon")
+    ]), context: op)
+    #expect(unsupportedDefault.error?.message == "unsupported_model_provider:antigravity")
+    #expect((await executor.calls).count == 2)
+
+    // Explicit unsupported provider override also fails closed without invoking executor.
+    let unsupportedOverride = await dispatcher.dispatch(RPCRequest(method: "chat.send", params: [
+        "spaceId": .string("workway-construction"),
+        "botId": .string("procore-pm"),
+        "chatId": .string(c1.chatId),
+        "text": .string("try claude"),
+        "modelOverride": try JSONValue.fromEncodable(ModelPreference(provider: .claude, model: "claude-opus-5-6", effort: .high))
+    ]), context: op)
+    #expect(unsupportedOverride.error?.message == "unsupported_model_provider:claude")
+    #expect((await executor.calls).count == 2)
 }

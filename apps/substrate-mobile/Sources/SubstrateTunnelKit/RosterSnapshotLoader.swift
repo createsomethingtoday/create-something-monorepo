@@ -111,7 +111,7 @@ public enum RosterSnapshotLoader {
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
         var bots: [BotSummary] = []
         var botNameById: [String: String] = [:]
-        var defaultModelPreference = HostModelsCatalog.defaultCatalog.defaultPreference
+        var defaultModelPreference = ModelPreference(provider: .codex, model: "", effort: .defaultLevel)
         var botModelDefaults: [String: ModelPreference] = [:]
 
         let stateDir = rosterDir.appendingPathComponent(".substrate-blood", isDirectory: true)

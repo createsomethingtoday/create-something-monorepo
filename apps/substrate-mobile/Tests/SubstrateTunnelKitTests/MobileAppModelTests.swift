@@ -106,6 +106,42 @@ func inboxSurvivesHistoryError() async {
     }
 }
 
+private actor LegacyModelsDeniedSession: MobileRPCSession {
+    let host = HostRpcDispatcher(seed: .sample())
+    private(set) var modelsRequests = 0
+    func call(_ request: RPCRequest) async throws -> RPCResponse {
+        if request.method == "models.list" {
+            modelsRequests += 1
+            return RPCResponse(id: request.id, error: RPCError(code: -32003, message: "capability_denied:models.list"))
+        }
+        let peer = PeerAccessContext(sessionId: "s", deviceId: "phone", policy: .defaultCreateSomething, capabilityTier: .observer)
+        return await host.dispatch(request, context: peer)
+    }
+    func close() async {}
+}
+
+@Test("Pre-change daemon capability_denied:models.list does not set an error or block inbox and history")
+@MainActor
+func legacyDaemonModelsCapabilityDenied() async {
+    let session = LegacyModelsDeniedSession()
+    let model = SubstrateAppModel(session: session)
+    let fixture = SubstrateAppModel()
+    model.hosts = fixture.hosts
+    model.selectedHostId = fixture.selectedHostId
+
+    await model.refreshAll()
+    #expect(model.errorBanner == nil)
+    #expect(model.modelsCatalog == nil)
+    #expect(!model.inboxEntries.isEmpty)
+    #expect(!model.transcript.isEmpty)
+    #expect(await session.modelsRequests == 1)
+
+    // Subsequent refreshes skip retrying unsupported models.list on the same connection.
+    await model.refreshAll()
+    #expect(model.errorBanner == nil)
+    #expect(await session.modelsRequests == 1)
+}
+
 @Test("Biometric lock engages on background only when enabled and persists via UserDefaults")
 @MainActor
 func biometricLockLifecycle() async {
@@ -115,6 +151,7 @@ func biometricLockLifecycle() async {
 
     let model = SubstrateAppModel.live(defaults: defaults)
     #expect(!model.biometricLockEnabled)
+    #expect(!model.isLocked)
     model.handleSceneBackground()
     #expect(!model.isLocked)
 
@@ -124,6 +161,12 @@ func biometricLockLifecycle() async {
 
     let reloaded = SubstrateAppModel.live(defaults: defaults)
     #expect(reloaded.biometricLockEnabled)
+    #expect(reloaded.isLocked)
+
+    reloaded.biometricLockEnabled = false
+    let disabledReload = SubstrateAppModel.live(defaults: defaults)
+    #expect(!disabledReload.biometricLockEnabled)
+    #expect(!disabledReload.isLocked)
 }
 
 @Test("Demo preview enters with local sample data and exits cleanly back to live mode")

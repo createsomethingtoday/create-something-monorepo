@@ -68,6 +68,7 @@ public final class SubstrateAppModel {
     public var isSending: Bool = false
     public private(set) var isLoadingHistory = false
     public private(set) var modelsCatalog: HostModelsCatalog?
+    private var modelsCatalogUnsupported = false
     public private(set) var chatModelOverrides: [String: ModelPreference] = [:]
     private var sendRevision = UUID()
     private var savedDrafts: [String: String] = [:]
@@ -244,7 +245,9 @@ public final class SubstrateAppModel {
         self.biometricDefaults = biometricDefaults
         self.dispatcher = dispatcher
         if let biometricDefaults {
-            self.biometricLockEnabled = biometricDefaults.bool(forKey: Self.biometricLockDefaultsKey)
+            let enabled = biometricDefaults.bool(forKey: Self.biometricLockDefaultsKey)
+            self.biometricLockEnabled = enabled
+            self.isLocked = enabled
         }
         if dispatcher == nil {
             selectedSpaceId = ""
@@ -579,12 +582,14 @@ public final class SubstrateAppModel {
             conversationBot = nil
             spaces = []; bots = []; chats = []; transcript = []; inboxEntries = []; approvals = []
             modelsCatalog = nil
+            modelsCatalogUnsupported = false
             return
         }
         saveDraft()
         conversationBot = nil
         spaces = []; bots = []; chats = []; transcript = []; inboxEntries = []; approvals = []
         modelsCatalog = nil
+        modelsCatalogUnsupported = false
         chatModelOverrides.removeAll()
         activeChatId = ""; selectedSpaceId = ""; composerDraft = ""; composerBotId = nil
     }
@@ -609,7 +614,13 @@ public final class SubstrateAppModel {
             let response = try await rpc.call(request)
             guard revision == connectionRevision else { throw CancellationError() }
             if let error = response.error {
-                if !(request.method == "models.list" && error.code == -32601) {
+                let optionalModelsUnsupported = request.method == "models.list" && (
+                    error.code == -32601 ||
+                    (error.code == -32003 && error.message == "capability_denied:models.list")
+                )
+                if optionalModelsUnsupported {
+                    modelsCatalogUnsupported = true
+                } else {
                     errorBanner = error.message == "response_too_large"
                         ? "This response is too large for the tunnel. Open it on the host."
                         : error.message
@@ -756,7 +767,7 @@ public final class SubstrateAppModel {
         }
 
         if isLiveMode, errorBanner != nil { return }
-        if modelsCatalog == nil {
+        if modelsCatalog == nil && !modelsCatalogUnsupported {
             let modelsRes = await dispatch(RPCRequest(method: "models.list"), context: ctx)
             if let result = modelsRes.result, let decoded = try? result.decode(HostModelsCatalog.self) {
                 modelsCatalog = decoded
@@ -794,6 +805,7 @@ public final class SubstrateAppModel {
         }
         selectedHostId = hostId
         modelsCatalog = nil
+        modelsCatalogUnsupported = false
         composerDraft = savedDrafts[draftKey] ?? ""
         statusBanner = selectedHost.map { "Switched to \($0.label) (\($0.connectionMode.rawValue))" }
         await refreshAll()

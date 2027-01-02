@@ -631,6 +631,13 @@ public actor HostRpcDispatcher {
         guard activeReplies[chatId] == nil else {
             return RPCResponse(id: request.id, error: RPCError(code: -32010, message: "chat_busy"))
         }
+        let effectiveModel = modelOverride ?? modelsCatalog.preference(spaceId: spaceId, botId: botId)
+        guard effectiveModel.isValid() else {
+            return RPCResponse(id: request.id, error: RPCError(code: -32602, message: "invalid_model_override"))
+        }
+        guard modelsCatalog.supportedLiveProviders.contains(effectiveModel.provider) else {
+            return RPCResponse(id: request.id, error: RPCError(code: -32003, message: "unsupported_model_provider:\(effectiveModel.provider.rawValue)"))
+        }
         let now = Int64(Date().timeIntervalSince1970 * 1000)
         let prior = chats.first { $0.chatId == chatId }
         if prior == nil {
@@ -660,7 +667,7 @@ public actor HostRpcDispatcher {
         let turns = transcripts[chatId] ?? []
         let token = UUID()
         let task = Task {
-            try await executor.reply(spaceId: spaceId, botId: botId, turns: turns, modelOverride: modelOverride)
+            try await executor.reply(spaceId: spaceId, botId: botId, turns: turns, modelOverride: effectiveModel)
         }
         activeReplies[chatId] = ActiveReply(token: token, sessionId: context.sessionId, task: task)
         do {

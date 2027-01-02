@@ -214,3 +214,50 @@ func rosterSnapshotLoaderMultiSpaceAndModels() throws {
     #expect(seed.modelsCatalog.preference(spaceId: "create-something", botId: "canon") == ModelPreference(provider: .claude, model: "claude-opus-5-6", effort: .xhigh))
     #expect(seed.modelsCatalog.preference(spaceId: "workway-construction", botId: "procore-pm").model == "gpt-6.3-astra")
 }
+
+private actor AbsentModelsRecordingExecutor: LiveBotExecutor {
+    private(set) var receivedOverride: ModelPreference?
+    func reply(botId: String, turns: [ChatTurn]) async throws -> String { "ok" }
+    func reply(spaceId: String, botId: String, turns: [ChatTurn], modelOverride: ModelPreference?) async throws -> String {
+        receivedOverride = modelOverride
+        return "ok:\(botId)"
+    }
+}
+
+@Test("RosterSnapshotLoader defaults to Codex host default when bot-models-v1.json is absent and sendLive accepts it")
+func rosterSnapshotLoaderAbsentBotModelsFallback() async throws {
+    let fm = FileManager.default
+    let root = fm.temporaryDirectory.appendingPathComponent("sb-nomodels-\(UUID().uuidString.prefix(8))", isDirectory: true)
+    defer { try? fm.removeItem(at: root) }
+
+    let fleetDir = root.appendingPathComponent(".cs-fleet", isDirectory: true)
+    try fm.createDirectory(at: fleetDir, withIntermediateDirectories: true)
+
+    let libJSON = Data("""
+    [{"id":"canon","folder":"canon","name":"Canon","agent":"codex","paused":false}]
+    """.utf8)
+    try libJSON.write(to: fleetDir.appendingPathComponent("library.json"))
+    let libSha = SHA256.hash(data: libJSON).map { String(format: "%02x", $0) }.joined()
+    try Data(libSha.utf8).write(to: fleetDir.appendingPathComponent("library.sha256"))
+
+    let seed = try RosterSnapshotLoader.load(rosterDir: root)
+    let expected = ModelPreference(provider: .codex, model: "", effort: .defaultLevel)
+    #expect(seed.modelsCatalog.defaultPreference == expected)
+    #expect(seed.modelsCatalog.defaultPreference.isValid())
+
+    let executor = AbsentModelsRecordingExecutor()
+    let dispatcher = HostRpcDispatcher(seed: seed, executor: executor)
+    let op = PeerAccessContext(
+        sessionId: "s-fallback",
+        deviceId: "phone",
+        policy: .defaultCreateSomething,
+        capabilityTier: .operatorTier
+    )
+    let sendRes = await dispatcher.dispatch(RPCRequest(method: "chat.send", params: [
+        "spaceId": .string("create-something"),
+        "botId": .string("canon"),
+        "text": .string("ping")
+    ]), context: op)
+    #expect(sendRes.error == nil)
+    #expect(await executor.receivedOverride == expected)
+}

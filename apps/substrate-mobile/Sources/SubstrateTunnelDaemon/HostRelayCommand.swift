@@ -167,6 +167,35 @@ func verifiedLibrary(_ directory: URL) throws -> Data {
     return library
 }
 
+func verifiedSpaceSnapshots(spacesDir: URL?, allowedSpaces: Set<String>) -> [String: Data] {
+    guard let spacesDir,
+          (try? spacesDir.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) != true else {
+        return [:]
+    }
+    var snapshots: [String: Data] = [:]
+    for spaceId in allowedSpaces.sorted() {
+        guard SpaceRemotePolicy.isValidSpaceId(spaceId),
+              spaceId != "create-something",
+              !RelayConstants.defaultDeniedSpaces.contains(spaceId) else { continue }
+        let dir = spacesDir.appendingPathComponent(spaceId, isDirectory: true)
+        guard let dirValues = try? dir.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
+              dirValues.isDirectory == true, dirValues.isSymbolicLink != true else { continue }
+        let spaceJSON = dir.appendingPathComponent("space.json")
+        let spaceSHA = dir.appendingPathComponent("space.sha256")
+        guard (try? spaceJSON.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false,
+              (try? spaceSHA.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false,
+              let raw = try? Data(contentsOf: spaceJSON),
+              raw.count <= 16 * 1024 * 1024,
+              let expected = try? String(contentsOf: spaceSHA, encoding: .utf8)
+                .trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+              expected.count == 64 else { continue }
+        let actual = SHA256.hash(data: raw).map { String(format: "%02x", $0) }.joined()
+        guard actual == expected else { continue }
+        snapshots[spaceId] = raw
+    }
+    return snapshots
+}
+
 func serveRelay(arguments: [String]) async throws {
     let options = try HostRelayOptions(arguments: arguments)
     let scoped: ScopedHostWorkloads?
@@ -184,15 +213,20 @@ func serveRelay(arguments: [String]) async throws {
         scoped = try ScopedHostWorkloads(policy: JSONDecoder().decode(ScopedHostPolicy.self, from: bytes))
     } else { scoped = nil }
     let library = try verifiedLibrary(options.rosterDirectory)
-    let executor = options.liveBots ? try CodexBotExecutor(library: library) : nil
+    let spaceSnapshots = verifiedSpaceSnapshots(
+        spacesDir: options.spacesDirectory,
+        allowedSpaces: Set(options.allowedSpaces)
+    )
+    let executor = options.liveBots ? try CodexBotExecutor(library: library, spaceSnapshots: spaceSnapshots) : nil
     let seed = try RosterSnapshotLoader.load(
         rosterDir: options.rosterDirectory,
         spacesDir: options.spacesDirectory,
         hostId: options.hostId,
         hostLabel: options.hostLabel
     )
-    // Detect a library change across the loader's separate read before exposing it.
-    guard try verifiedLibrary(options.rosterDirectory) == library else {
+    // Detect a library or verified Space change across the loader's separate read before exposing it.
+    guard try verifiedLibrary(options.rosterDirectory) == library,
+          verifiedSpaceSnapshots(spacesDir: options.spacesDirectory, allowedSpaces: Set(options.allowedSpaces)) == spaceSnapshots else {
         throw HostRelayCommandError.unverifiedRoster
     }
     let keyStore = AppleKeychainKeyStore()
