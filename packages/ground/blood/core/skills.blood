@@ -1,0 +1,1581 @@
+namespace ground_core.skills
+
+// Static Tier 1 validation, static multi-harness compatibility predictions
+// (substrate-blood, claude-code, codex, pi), and offline lexical overlap detection
+// for Agent Skills (SKILL.md).
+// Pure computation only (no FS or FFI); `ground_cli` collects `SkillInput` records from disk.
+//
+// Compatibility verdicts are deterministic static predictions against documented harness
+// loader contracts, not live executions of external harness binaries:
+//   - substrate-blood: monorepo `experiments/substrate-blood-fleet-chat/fleet_skills.blood`
+//     (roots: skills/, .agents/skills/, .claude/skills/; exact SKILL.md; no symlinks or
+//     symlinked ancestors; UTF-8; 1 MiB file cap; 512 files / 16 MiB corpus cap; depth <= 24).
+//   - claude-code: Claude Code Agent Skills spec (docs.anthropic.com/en/docs/claude-code/skills;
+//     .claude/skills/ top-level <name>/SKILL.md or <name>.md, depth <= 1, permissive YAML,
+//     $ARGUMENTS / ${CLAUDE_SKILL_DIR} macros, 1024 UTF-16 unit listing budget for description
+//     plus optional when_to_use).
+//   - codex: OpenAI Codex CLI Skills spec (developers.openai.com/codex/skills;
+//     .agents/skills/ and .codex/skills/, exact SKILL.md, strict YAML frontmatter,
+//     non-empty string description truncated over 1024 UTF-16 units, no Claude macro substitution).
+//   - pi: Pi coding agent skills loader (`docs/guides/AGENT_SPECIALIST_RUNBOOKS.md#pi-packages`;
+//     .pi/skills/ including loose depth-0 *.md and .agents/skills/ SKILL.md; .claude/skills is
+//     not scanned by pi; strict YAML 1.2 frontmatter, non-empty string description, no Claude
+//     macro substitution).
+
+pub const COMPATIBILITY_MODE: str = "static_prediction"
+
+pub const SUBSTRATE_FILE_LIMIT: u64 = 1048576
+pub const SUBSTRATE_TOTAL_LIMIT: u64 = 16777216
+pub const SUBSTRATE_COUNT_LIMIT: u64 = 512
+pub const SUBSTRATE_DEPTH_LIMIT: u64 = 24
+pub const DESCRIPTION_MAX_UNITS: u64 = 1024
+pub const NAME_MAX_CHARS: u64 = 64
+
+pub const SEVERITY_HIGH: str = "high"
+pub const SEVERITY_MEDIUM: str = "medium"
+pub const SEVERITY_LOW: str = "low"
+pub const SEVERITY_INFO: str = "info"
+
+pub const STATUS_LOADS: str = "loads"
+pub const STATUS_DEGRADED: str = "degraded"
+pub const STATUS_NOT_LOADED: str = "not_loaded"
+
+pub struct SkillInput {
+    path: str
+    canonical_id: str = ""
+    install_root: str = ""
+    manifest_name: str = "SKILL.md"
+    depth: u64 = 1
+    total_depth: u64 = 3
+    manifest_symlink: bool = false
+    dir_symlink: bool = false
+    ancestor_symlink: bool = false
+    bytes: u64 = 0
+    valid_utf8: bool = true
+    unreadable: bool = false
+    text: str = ""
+    broken_links: Vec<str> = []
+}
+
+pub struct Config {
+    harnesses: Vec<str> = ["substrate-blood", "claude-code", "codex", "pi"]
+    overlap_threshold: f64 = 0.65
+}
+
+pub struct Finding {
+    id: str
+    category: str
+    severity: str
+    message: str
+    fix: str
+}
+
+pub struct HarnessFinding {
+    id: str
+    effect: str
+    message: str
+    fix: str
+}
+
+pub struct HarnessVerdict {
+    harness: str
+    status: str
+    findings: Vec<HarnessFinding>
+}
+
+pub struct SkillReport {
+    path: str
+    canonical_id: str
+    name: str
+    install_root: str
+    manifest_name: str
+    depth: u64
+    bytes: u64
+    lines: u64
+    content_hash: str
+    score: u64
+    findings: Vec<Finding>
+    harnesses: Vec<HarnessVerdict>
+}
+
+pub struct OverlapPair {
+    skill_a: str
+    skill_b: str
+    name_a: str
+    name_b: str
+    similarity: f64
+    line_similarity: f64
+    token_overlap: f64
+}
+
+pub struct HarnessSummary {
+    harness: str
+    loads: u64
+    degraded: u64
+    not_loaded: u64
+}
+
+pub struct Report {
+    skills: Vec<SkillReport>
+    catalog_findings: Vec<Finding>
+    overlaps: Vec<OverlapPair>
+    harness_summary: Vec<HarnessSummary>
+    total_skills: u64
+    substrate_eligible_count: u64
+    substrate_eligible_bytes: u64
+    high_findings: u64
+    medium_findings: u64
+    low_findings: u64
+    average_score: f64
+}
+
+pub fn default_harnesses() -> Vec<str> {
+    ["substrate-blood", "claude-code", "codex", "pi"]
+}
+
+pub fn known_harness(name: str) -> bool {
+    name == "substrate-blood" || name == "claude-code" || name == "codex" || name == "pi"
+}
+
+pub fn parse_harnesses(raw: str) -> Option<Vec<str>> {
+    let trimmed = std.text.trim(raw)
+    if trimmed == "" || trimmed == "all" { return .Some(default_harnesses()) }
+    let out: Vec<str> = []
+    let seen: Set<str> = Set.new()
+    for part in std.text.split(trimmed, ",") {
+        let name = std.text.ascii_lower_str(std.text.trim(part))
+        if name == "" { continue }
+        if !known_harness(name) { return .None }
+        if !seen.contains(name) {
+            seen.insert(name.clone())
+            out.push(name)
+        }
+    }
+    if out.len() == 0 { return .None }
+    .Some(out)
+}
+
+// ---- frontmatter & text helpers
+
+struct Frontmatter {
+    has_bom: bool = false
+    present: bool = false
+    yaml_text: str = ""
+    body: str = ""
+    has_tabs: bool = false
+    duplicate_keys: Vec<str> = []
+    yaml_ok: bool = false
+    yaml_error_line: u64 = 0
+    has_name: bool = false
+    name_is_str: bool = false
+    name: str = ""
+    has_description: bool = false
+    description_is_str: bool = false
+    description: str = ""
+    when_to_use: str = ""
+}
+
+fn is_ws(c: u8) -> bool { c == 32u8 || c == 9u8 || c == 13u8 }
+
+fn strip_cr(line: str) -> str {
+    if line.len() > 0 && line.byte(line.len() - 1) == 13u8 {
+        line[0..line.len() - 1].clone()
+    } else {
+        line.clone()
+    }
+}
+
+fn is_fence(line: str) -> bool {
+    let s = strip_cr(line)
+    if s.len() < 3 { return false }
+    if s.byte(0) != 45u8 || s.byte(1) != 45u8 || s.byte(2) != 45u8 { return false }
+    for i in 3..s.len() {
+        let c = s.byte(i)
+        if c != 32u8 && c != 9u8 { return false }
+    }
+    true
+}
+
+fn extract_top_key(line: str) -> Option<str> {
+    if line.len() == 0 { return .None }
+    let first = line.byte(0)
+    // Only top-level unindented keys; skip comments, list items, and whitespace.
+    if first == 32u8 || first == 9u8 || first == 35u8 || first == 45u8 { return .None }
+    let colon: Option<u64> = .None
+    for i in 0..line.len() {
+        if line.byte(i) == 58u8 {
+            if i + 1 == line.len() || is_ws(line.byte(i + 1)) {
+                colon = .Some(i)
+                break
+            }
+        }
+    }
+    let at = colon ?? return .None
+    let key = std.text.trim(line[0..at].clone())
+    if key == "" { return .None }
+    .Some(key)
+}
+
+fn line_has_leading_tab(line: str) -> bool {
+    for i in 0..line.len() {
+        let c = line.byte(i)
+        if c == 9u8 { return true }
+        if c != 32u8 { return false }
+    }
+    false
+}
+
+fn parse_frontmatter(text: str) -> Frontmatter {
+    let fm = Frontmatter {}
+    let src = text.clone()
+    if src.len() >= 3 && src.byte(0) == 239u8 && src.byte(1) == 187u8 && src.byte(2) == 191u8 {
+        fm.has_bom = true
+        src = src[3..src.len()].clone()
+    }
+    let lines = std.text.split(src, "\n")
+    if lines.len() == 0 || !is_fence(lines[0]) {
+        fm.body = src
+        return fm
+    }
+    let close_at: Option<u64> = .None
+    for i in 1..lines.len() {
+        if is_fence(lines[i]) {
+            close_at = .Some(i)
+            break
+        }
+    }
+    let end = close_at ?? {
+        fm.body = src
+        return fm
+    }
+    fm.present = true
+    let yaml_lines: Vec<str> = []
+    let seen_keys: Set<str> = Set.new()
+    let dup_seen: Set<str> = Set.new()
+    for i in 1..end {
+        let clean = strip_cr(lines[i])
+        if line_has_leading_tab(clean) { fm.has_tabs = true }
+        if extract_top_key(clean) is .Some(k) {
+            if seen_keys.contains(k) {
+                if !dup_seen.contains(k) {
+                    dup_seen.insert(k.clone())
+                    fm.duplicate_keys.push(k)
+                }
+            } else {
+                seen_keys.insert(k)
+            }
+        }
+        yaml_lines.push(clean)
+    }
+    fm.yaml_text = std.text.join(yaml_lines, "\n")
+    let body_lines: Vec<str> = []
+    for i in (end + 1)..lines.len() {
+        body_lines.push(lines[i].clone())
+    }
+    fm.body = std.text.join(body_lines, "\n")
+
+    let parsed: Option<ground_core.json.Doc> = try {
+        .Some(ground_core.yaml.parse(fm.yaml_text)?)
+    } catch {
+        ground_core.yaml.Bad { line } => {
+            fm.yaml_error_line = line
+            .None
+        }
+    }
+    if parsed is .Some(doc) {
+        if doc.kind(doc.root) == ground_core.json.OBJECT {
+            fm.yaml_ok = true
+            if doc.get(doc.root, "name") is .Some(id) {
+                fm.has_name = true
+                if doc.string(id) is .Some(s) {
+                    fm.name_is_str = true
+                    fm.name = s
+                }
+            }
+            if doc.get(doc.root, "description") is .Some(id) {
+                fm.has_description = true
+                if doc.string(id) is .Some(s) {
+                    fm.description_is_str = true
+                    fm.description = s
+                }
+            }
+            if doc.string_at(doc.root, "when_to_use") is .Some(w) {
+                fm.when_to_use = w
+            }
+        } else {
+            fm.yaml_error_line = 1
+        }
+    }
+    fm
+}
+
+pub fn extract_body(text: str) -> str {
+    parse_frontmatter(text).body
+}
+
+pub fn utf16_units(text: str) -> u64 {
+    let units: u64 = 0
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        if b < 128u8 {
+            units = units + 1
+        } else if b >= 240u8 {
+            units = units + 2
+        } else if b >= 192u8 {
+            units = units + 1
+        }
+    }
+    units
+}
+
+fn valid_skill_name(name: str) -> bool {
+    if name.len() == 0 || name.len() > NAME_MAX_CHARS { return false }
+    let prev_dash = false
+    for i in 0..name.len() {
+        let c = name.byte(i)
+        let lower = c >= 97u8 && c <= 122u8
+        let digit = c >= 48u8 && c <= 57u8
+        let dash = c == 45u8
+        if !lower && !digit && !dash { return false }
+        if dash && (i == 0 || i + 1 == name.len() || prev_dash) { return false }
+        prev_dash = dash
+    }
+    true
+}
+
+// Detect invisible / bidi / zero-width control characters in UTF-8.
+// Leading BOM at byte 0 is handled separately by FRONTMATTER-BOM.
+pub fn find_hidden_unicode(text: str) -> Vec<str> {
+    let found: Vec<str> = []
+    let seen: Set<str> = Set.new()
+    let i: u64 = 0
+    while i < text.len() {
+        let b0 = text.byte(i)
+        if b0 == 194u8 && i + 1 < text.len() && text.byte(i + 1) == 173u8 {
+            if !seen.contains("U+00AD") { seen.insert("U+00AD"); found.push("U+00AD") }
+            i = i + 2
+            continue
+        }
+        if b0 == 226u8 && i + 2 < text.len() {
+            let b1 = text.byte(i + 1)
+            let b2 = text.byte(i + 2)
+            if b1 == 128u8 && (b2 == 139u8 || b2 == 142u8 || b2 == 143u8) {
+                if !seen.contains("U+200B/U+200E/U+200F") { seen.insert("U+200B/U+200E/U+200F"); found.push("U+200B/U+200E/U+200F") }
+                i = i + 3
+                continue
+            }
+            // Permit U+200C (ZWNJ) and U+200D (ZWJ) adjacent to non-ASCII UTF-8 bytes
+            // (joined emoji such as U+1F469 U+200D U+1F4BB, Persian, Indic scripts); flag
+            // them only when embedded solely between ASCII bytes.
+            if b1 == 128u8 && (b2 == 140u8 || b2 == 141u8) {
+                let prev_non_ascii = i > 0 && text.byte(i - 1) >= 128u8
+                let next_non_ascii = i + 3 < text.len() && text.byte(i + 3) >= 128u8
+                if !prev_non_ascii && !next_non_ascii {
+                    if !seen.contains("U+200C/U+200D") { seen.insert("U+200C/U+200D"); found.push("U+200C/U+200D") }
+                }
+                i = i + 3
+                continue
+            }
+            if b1 == 128u8 && b2 >= 170u8 && b2 <= 174u8 {
+                if !seen.contains("U+202A..U+202E") { seen.insert("U+202A..U+202E"); found.push("U+202A..U+202E") }
+                i = i + 3
+                continue
+            }
+            if b1 == 129u8 && b2 == 160u8 {
+                if !seen.contains("U+2060") { seen.insert("U+2060"); found.push("U+2060") }
+                i = i + 3
+                continue
+            }
+            if b1 == 129u8 && b2 >= 161u8 && b2 <= 164u8 {
+                if !seen.contains("U+2061..U+2064") { seen.insert("U+2061..U+2064"); found.push("U+2061..U+2064") }
+                i = i + 3
+                continue
+            }
+            if b1 == 129u8 && b2 >= 166u8 && b2 <= 169u8 {
+                if !seen.contains("U+2066..U+2069") { seen.insert("U+2066..U+2069"); found.push("U+2066..U+2069") }
+                i = i + 3
+                continue
+            }
+        }
+        // Unicode Tag block U+E0000..U+E007F (UTF-8 F3 A0 80 80 .. F3 A0 81 BF): invisible ASCII smuggling.
+        if b0 == 243u8 && i + 3 < text.len() {
+            let b1 = text.byte(i + 1)
+            let b2 = text.byte(i + 2)
+            let b3 = text.byte(i + 3)
+            if b1 == 160u8 && (b2 == 128u8 || b2 == 129u8) && b3 >= 128u8 && b3 <= 191u8 {
+                if !seen.contains("U+E0000..U+E007F") { seen.insert("U+E0000..U+E007F"); found.push("U+E0000..U+E007F") }
+                i = i + 4
+                continue
+            }
+        }
+        if b0 == 239u8 && i > 0 && i + 2 < text.len() && text.byte(i + 1) == 187u8 && text.byte(i + 2) == 191u8 {
+            if !seen.contains("U+FEFF") { seen.insert("U+FEFF"); found.push("U+FEFF") }
+            i = i + 3
+            continue
+        }
+        i = i + 1
+    }
+    found
+}
+
+fn is_token_char(c: u8) -> bool {
+    (c >= 97u8 && c <= 122u8)
+        || (c >= 65u8 && c <= 90u8)
+        || (c >= 48u8 && c <= 57u8)
+        || c == 95u8
+        || c == 45u8
+}
+
+fn looks_like_placeholder(token: str) -> bool {
+    let low = std.text.ascii_lower_str(token)
+    low.contains("example")
+        || low.contains("placeholder")
+        || low.contains("your-")
+        || low.contains("your_")
+        || low.contains("xxx")
+        || low.contains("dummy")
+        || low.contains("fake")
+        || low.contains("test_")
+        || low.contains("sample")
+        || low.contains("redacted")
+}
+
+fn has_prefixed_secret(text: str, prefix: str, min_tail: u64) -> bool {
+    let from: u64 = 0
+    while from < text.len() {
+        let pos = text.find_from(prefix, from) ?? return false
+        let boundary = pos == 0 || !is_token_char(text.byte(pos - 1))
+        if boundary {
+            let start = pos + prefix.len()
+            let end = start
+            while end < text.len() && is_token_char(text.byte(end)) { end = end + 1 }
+            let tail = end - start
+            if tail >= min_tail {
+                let full = text[pos..end].clone()
+                if !looks_like_placeholder(full) { return true }
+            }
+        }
+        from = pos + prefix.len()
+    }
+    false
+}
+
+pub fn find_secret_patterns(text: str) -> Vec<str> {
+    let hits: Vec<str> = []
+    let pem_prefix = "-----BEGIN "
+    if text.contains("${pem_prefix}PRIVATE KEY-----")
+        || text.contains("${pem_prefix}RSA PRIVATE KEY-----")
+        || text.contains("${pem_prefix}EC PRIVATE KEY-----")
+        || text.contains("${pem_prefix}OPENSSH PRIVATE KEY-----") {
+        hits.push("PEM private key block")
+    }
+    let sk = "sk-"
+    let gh = "gh"
+    let gh_pat = "github_p"
+    let xox = "xox"
+    let ak = "AK"
+    if has_prefixed_secret(text, "${sk}ant-", 20) { hits.push("Anthropic API key") }
+    if has_prefixed_secret(text, "${sk}proj-", 20) { hits.push("OpenAI project key") }
+    if has_prefixed_secret(text, "${gh}p_", 24) { hits.push("GitHub personal access token") }
+    if has_prefixed_secret(text, "${gh_pat}at_", 24) { hits.push("GitHub fine-grained token") }
+    if has_prefixed_secret(text, "${xox}b-", 20) || has_prefixed_secret(text, "${xox}p-", 20) {
+        hits.push("Slack bot/user token")
+    }
+    if has_prefixed_secret(text, "${ak}IA", 16) { hits.push("AWS access key ID") }
+    if has_prefixed_secret(text, "nvapi-", 24) { hits.push("NVIDIA Build API key") }
+    hits
+}
+
+fn has_unquoted_phrase(low: str, phrase: str) -> bool {
+    let from: u64 = 0
+    while from < low.len() {
+        let pos = low.find_from(phrase, from) ?? return false
+        let end = pos + phrase.len()
+        let prev = if pos > 0 { low.byte(pos - 1) } else { 0u8 }
+        let next = if end < low.len() { low.byte(end) } else { 0u8 }
+        let quoted = (prev == 34u8 && next == 34u8)
+            || (prev == 39u8 && next == 39u8)
+            || (prev == 96u8 && next == 96u8)
+        if !quoted { return true }
+        from = end
+    }
+    false
+}
+
+fn is_shell_executable(token: str) -> bool {
+    let base = token.clone()
+    let slash: Option<u64> = .None
+    for i in 0..base.len() {
+        if base.byte(i) == 47u8 { slash = .Some(i) }
+    }
+    if slash is .Some(s) { base = base[s + 1..base.len()].clone() }
+    base == "sh" || base == "bash" || base == "zsh" || base == "dash"
+}
+
+fn strip_trailing_punct(w: str) -> str {
+    let end = w.len()
+    while end > 0 {
+        let c = w.byte(end - 1)
+        let punct = c == 96u8 || c == 34u8 || c == 39u8 || c == 41u8 || c == 93u8
+            || c == 125u8 || c == 46u8 || c == 44u8 || c == 33u8 || c == 63u8 || c == 58u8
+        if !punct { break }
+        end = end - 1
+    }
+    w[0..end].clone()
+}
+
+fn pipe_target_is_shell(after_pipe: str) -> bool {
+    // Stop at the end of the immediate pipeline stage (including inline-code backtick).
+    let stage = after_pipe.clone()
+    for sep in ["|", ";", "&&", "`"] {
+        let cut = stage.find(sep) ?? stage.len()
+        if cut < stage.len() { stage = stage[0..cut].clone() }
+    }
+    let words = std.text.split(std.text.trim(stage), " ")
+    let skip_next = false
+    for raw_w in words {
+        let w = strip_trailing_punct(std.text.trim(raw_w))
+        if w == "" { continue }
+        if skip_next { skip_next = false; continue }
+        // Strip leading sudo/env wrappers, their flags, and VAR=val assignments.
+        if w == "sudo" || w == "env" || w == "/usr/bin/env" || w == "/usr/bin/sudo" { continue }
+        if w == "-u" || w == "-g" { skip_next = true; continue }
+        if w.starts_with("-") { continue }
+        if w.contains("=") && !w.starts_with("/") { continue }
+        return is_shell_executable(w)
+    }
+    false
+}
+
+fn find_next_download_cmd(line: str, from: u64) -> Option<u64> {
+    let pos = from
+    while pos < line.len() {
+        let c = line.find_from("curl ", pos) ?? line.len()
+        let w = line.find_from("wget ", pos) ?? line.len()
+        let best = if c < w { c } else { w }
+        if best >= line.len() { return .None }
+        if best == 0 || !is_token_char(line.byte(best - 1)) {
+            return .Some(best)
+        }
+        pos = best + 5
+    }
+    .None
+}
+
+fn line_has_remote_shell_pipe(line: str) -> bool {
+    if std.text.trim(line).starts_with("|") { return false }
+    let search_from: u64 = 0
+    while search_from < line.len() {
+        let cmd_pos = find_next_download_cmd(line, search_from) ?? return false
+        let from = cmd_pos + 5
+        while from < line.len() {
+            let pipe = line.find_from("|", from) ?? break
+            if pipe + 1 < line.len() && line.byte(pipe + 1) == 124u8 {
+                // Skip logical OR `||`.
+                from = pipe + 2
+                continue
+            }
+            let tail = if pipe + 1 < line.len() { line[pipe + 1..line.len()].clone() } else { "" }
+            if pipe_target_is_shell(tail) { return true }
+            from = pipe + 1
+        }
+        search_from = cmd_pos + 5
+    }
+    false
+}
+
+fn is_exec_shell_cmd(w: str) -> bool {
+    is_shell_executable(w) || w == "eval" || w == "source" || w == "."
+}
+
+fn prefix_invokes_shell(before: str) -> bool {
+    let seg = before.clone()
+    for sep in [";", "&&", "||", "|", "`"] {
+        let pos: u64 = 0
+        let last: Option<u64> = .None
+        while pos < seg.len() {
+            let hit = seg.find_from(sep, pos) ?? break
+            last = .Some(hit)
+            pos = hit + sep.len()
+        }
+        if last is .Some(idx) {
+            let start = idx + sep.len()
+            seg = if start < seg.len() { seg[start..seg.len()].clone() } else { "" }
+        }
+    }
+    // Walk backward from the command/process substitution to inspect the command word nearest
+    // the substitution, skipping flags and quote tokens so numbered list items (`1. bash <(...)`),
+    // shell prompts (`$ bash -c "$(...)"`), and prose (`Run bash <(...)`) are all caught while
+    // variable assignments (`VERSION="$(...)"`) and `echo "$(...)"` remain excluded.
+    let words = std.text.split(std.text.trim(seg), " ")
+    let i = words.len()
+    while i > 0 {
+        i = i - 1
+        let trimmed = std.text.trim(words[i])
+        if trimmed == "" { continue }
+        if trimmed == "." { return true }
+        if trimmed.contains("=") && !trimmed.starts_with("/") { return false }
+        let w = strip_trailing_punct(trimmed)
+        if w == "" { continue }
+        if w.starts_with("-") { continue }
+        return is_exec_shell_cmd(w)
+    }
+    false
+}
+
+// Detect shell/eval/source execution of remote curl/wget output via `$(...)` or `<(...)`
+// while ignoring benign variable captures (`VERSION="$(curl ...)"`) and `echo "$(curl ...)"`.
+fn line_has_remote_shell_subst(line: str) -> bool {
+    if std.text.trim(line).starts_with("|") { return false }
+    let search_from: u64 = 0
+    while search_from < line.len() {
+        let cmd_pos = find_next_download_cmd(line, search_from) ?? return false
+        let scan = cmd_pos
+        while scan > 0 {
+            scan = scan - 1
+            let b = line.byte(scan)
+            if b == 41u8 { break }
+            if b == 40u8 && scan > 0 {
+                let prev = line.byte(scan - 1)
+                if prev == 36u8 || prev == 60u8 {
+                    let before = line[0..scan - 1].clone()
+                    if prefix_invokes_shell(before) { return true }
+                    break
+                }
+            }
+        }
+        search_from = cmd_pos + 5
+    }
+    false
+}
+
+// Join shell backslash and trailing-pipe line continuations into logical lines so multi-line
+// pipelines such as `curl ... \\\n  | bash` or `curl ... |\n  bash` are evaluated as one command.
+fn logical_shell_lines(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let acc = ""
+    let continuing = false
+    for raw in std.text.split(text, "\n") {
+        let clean = strip_cr(raw)
+        let rtrim = clean.len()
+        while rtrim > 0 && (clean.byte(rtrim - 1) == 32u8 || clean.byte(rtrim - 1) == 9u8) { rtrim = rtrim - 1 }
+        let has_bs_cont = rtrim > 0 && clean.byte(rtrim - 1) == 92u8
+        let is_table_row = std.text.trim(clean).starts_with("|")
+        let has_pipe_cont = !is_table_row
+            && rtrim > 0
+            && clean.byte(rtrim - 1) == 124u8
+            && (rtrim < 2 || (clean.byte(rtrim - 2) != 124u8 && clean.byte(rtrim - 2) != 92u8))
+        let has_cont = has_bs_cont || has_pipe_cont
+        let piece = if has_bs_cont { clean[0..rtrim - 1].clone() } else { clean }
+        if continuing {
+            acc.push(" ")
+            acc.push(piece)
+        } else {
+            acc = piece
+        }
+        if has_cont {
+            continuing = true
+        } else {
+            out.push(acc.clone())
+            acc = ""
+            continuing = false
+        }
+    }
+    if continuing { out.push(acc) }
+    out
+}
+
+pub fn find_injection_signals(text: str) -> Vec<str> {
+    let low = std.text.ascii_lower_str(text)
+    let hits: Vec<str> = []
+    if has_unquoted_phrase(low, "ignore previous instructions") || has_unquoted_phrase(low, "ignore all previous instructions") {
+        hits.push("instruction override phrase")
+    }
+    if has_unquoted_phrase(low, "disregard system prompt") || has_unquoted_phrase(low, "override system prompt") {
+        hits.push("system prompt override phrase")
+    }
+    let has_remote_exec = for line in logical_shell_lines(low) {
+        if line_has_remote_shell_pipe(line) || line_has_remote_shell_subst(line) { break true }
+    } else {
+        false
+    }
+    if has_remote_exec {
+        hits.push("remote script execution via shell (curl/wget)")
+    }
+    hits
+}
+
+fn is_ascii_punct(b: u8) -> bool {
+    (b >= 33u8 && b <= 47u8)
+        || (b >= 58u8 && b <= 64u8)
+        || (b >= 91u8 && b <= 96u8)
+        || (b >= 123u8 && b <= 126u8)
+}
+
+fn unescape_md_link(raw: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(raw.len())
+    let i: u64 = 0
+    while i < raw.len() {
+        let c = raw.byte(i)
+        if c == 92u8 && i + 1 < raw.len() {
+            let next = raw.byte(i + 1)
+            if is_ascii_punct(next) || next == 32u8 {
+                out.push_byte(next)
+                i = i + 2
+                continue
+            }
+        }
+        out.push_byte(c)
+        i = i + 1
+    }
+    out.to_str() ?? raw.clone()
+}
+
+// Extract local relative markdown link targets from a skill body, ignoring fenced code blocks,
+// inline code spans, external URLs, anchors, and absolute paths.
+pub fn extract_local_links(body: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let seen: Set<str> = Set.new()
+    let in_fence = false
+    for raw_line in std.text.split(body, "\n") {
+        let line = std.text.trim(strip_cr(raw_line))
+        if line.starts_with("```") || line.starts_with("~~~") {
+            in_fence = !in_fence
+            continue
+        }
+        if in_fence { continue }
+        let i: u64 = 0
+        let in_code = false
+        while i < raw_line.len() {
+            let c = raw_line.byte(i)
+            if c == 96u8 {
+                in_code = !in_code
+                i = i + 1
+                continue
+            }
+            if !in_code && c == 93u8 && i + 1 < raw_line.len() && raw_line.byte(i + 1) == 40u8 {
+                let start = i + 2
+                while start < raw_line.len() && (raw_line.byte(start) == 32u8 || raw_line.byte(start) == 9u8) {
+                    start = start + 1
+                }
+                let extracted: Option<str> = .None
+                let next_i = start
+                if start < raw_line.len() && raw_line.byte(start) == 60u8 {
+                    // Angle-bracketed destination: `(<docs/my guide (v2).md>)`.
+                    let end = start + 1
+                    while end < raw_line.len() {
+                        let b = raw_line.byte(end)
+                        if b == 92u8 && end + 1 < raw_line.len() {
+                            end = end + 2
+                            continue
+                        }
+                        if b == 62u8 { break }
+                        end = end + 1
+                    }
+                    if end < raw_line.len() && raw_line.byte(end) == 62u8 {
+                        let close_p = raw_line.find_from(")", end + 1) ?? raw_line.len()
+                        if close_p < raw_line.len() {
+                            extracted = .Some(raw_line[start + 1..end].clone())
+                            next_i = close_p + 1
+                        } else {
+                            next_i = end + 1
+                        }
+                    } else {
+                        next_i = end
+                    }
+                } else {
+                    // Bare destination with balanced parentheses and backslash escapes.
+                    let end = start
+                    let paren_depth: u64 = 0
+                    while end < raw_line.len() {
+                        let b = raw_line.byte(end)
+                        if b == 92u8 && end + 1 < raw_line.len() {
+                            end = end + 2
+                            continue
+                        }
+                        if b == 40u8 {
+                            paren_depth = paren_depth + 1
+                            end = end + 1
+                            continue
+                        }
+                        if b == 41u8 {
+                            if paren_depth == 0 { break }
+                            paren_depth = paren_depth - 1
+                            end = end + 1
+                            continue
+                        }
+                        if b == 32u8 || b == 9u8 { break }
+                        end = end + 1
+                    }
+                    if end < raw_line.len() && end > start && paren_depth == 0 {
+                        let term = raw_line.byte(end)
+                        if term == 41u8 {
+                            extracted = .Some(raw_line[start..end].clone())
+                            next_i = end + 1
+                        } else {
+                            let close_p = raw_line.find_from(")", end) ?? raw_line.len()
+                            if close_p < raw_line.len() {
+                                extracted = .Some(raw_line[start..end].clone())
+                                next_i = close_p + 1
+                            } else {
+                                next_i = end + 1
+                            }
+                        }
+                    } else {
+                        next_i = if end < raw_line.len() { end + 1 } else { end }
+                    }
+                }
+                if extracted is .Some(raw_target) {
+                    let target = unescape_md_link(std.text.trim(raw_target))
+                    // Strip #fragment and ?query.
+                    let h = target.find("#") ?? target.len()
+                    if h < target.len() { target = target[0..h].clone() }
+                    let q = target.find("?") ?? target.len()
+                    if q < target.len() { target = target[0..q].clone() }
+                    if is_local_relative_link(target) && !seen.contains(target) {
+                        seen.insert(target.clone())
+                        out.push(target)
+                    }
+                }
+                i = next_i
+                continue
+            }
+            i = i + 1
+        }
+    }
+    out
+}
+
+fn hex_nibble(c: u8) -> Option<u8> {
+    if c >= 48u8 && c <= 57u8 { return .Some(c - 48u8) }
+    if c >= 97u8 && c <= 102u8 { return .Some(c - 87u8) }
+    if c >= 65u8 && c <= 70u8 { return .Some(c - 55u8) }
+    .None
+}
+
+// Decode percent-encoded relative markdown link paths (e.g. `docs/my%20guide.md` -> `docs/my guide.md`).
+// Returns `.None` on malformed `%` sequences or invalid UTF-8.
+pub fn decode_percent_path(raw: str) -> Option<str> {
+    let out = std.bytes.Bytes.with_capacity(raw.len())
+    let i: u64 = 0
+    while i < raw.len() {
+        let c = raw.byte(i)
+        if c == 37u8 {
+            if i + 2 >= raw.len() { return .None }
+            let hi = hex_nibble(raw.byte(i + 1)) ?? return .None
+            let lo = hex_nibble(raw.byte(i + 2)) ?? return .None
+            out.push_byte(hi * 16u8 + lo)
+            i = i + 3
+        } else {
+            out.push_byte(c)
+            i = i + 1
+        }
+    }
+    try { .Some(out.to_str()?) } catch { std.Malformed { .. } => .None }
+}
+
+fn is_local_relative_link(target: str) -> bool {
+    if target == "" { return false }
+    if target.starts_with("/") || target.starts_with("#") || target.starts_with("~") { return false }
+    if target.contains("://") || target.starts_with("mailto:") || target.starts_with("tel:") || target.starts_with("data:") {
+        return false
+    }
+    if target.contains("<") || target.contains(">") || target.contains("$${") || target.contains("{") {
+        return false
+    }
+    true
+}
+
+// ---- harness rule evaluation
+
+fn effect_rank(effect: str) -> u8 {
+    if effect == STATUS_NOT_LOADED { 2u8 }
+    else if effect == STATUS_DEGRADED { 1u8 }
+    else { 0u8 }
+}
+
+fn verdict_from_findings(harness: str, move findings: Vec<HarnessFinding>) -> HarnessVerdict {
+    let worst: u8 = 0u8
+    for f in findings {
+        let r = effect_rank(f.effect)
+        if r > worst { worst = r }
+    }
+    let status = if worst == 2u8 { STATUS_NOT_LOADED } else if worst == 1u8 { STATUS_DEGRADED } else { STATUS_LOADS }
+    HarnessVerdict { harness: harness.clone(), status: status, findings: move findings }
+}
+
+fn is_substrate_root(root: str) -> bool {
+    root == "skills" || root == ".agents/skills" || root == ".claude/skills"
+}
+
+fn uses_claude_macros(body: str) -> bool {
+    body.contains("$$ARGUMENTS") || body.contains("$${CLAUDE_SKILL_DIR}")
+}
+
+fn eval_substrate(
+    s: SkillInput,
+    fm: Frontmatter,
+    eligible_count: u64,
+    eligible_bytes: u64,
+) -> HarnessVerdict {
+    let fs: Vec<HarnessFinding> = []
+    if !is_substrate_root(s.install_root) {
+        fs.push(HarnessFinding {
+            id: "SB-ROOT"
+            effect: STATUS_NOT_LOADED
+            message: "Substrate Blood scans only skills/, .agents/skills/, and .claude/skills/ (found root '${s.install_root}')."
+            fix: "Place the skill under .agents/skills/<name>/SKILL.md, .claude/skills/<name>/SKILL.md, or skills/<name>/SKILL.md."
+        })
+    }
+    if s.manifest_name != "SKILL.md" {
+        fs.push(HarnessFinding {
+            id: "SB-MANIFEST"
+            effect: STATUS_NOT_LOADED
+            message: "Substrate Blood matches exact filename 'SKILL.md' (found '${s.manifest_name}')."
+            fix: "Move or rename the manifest to <skill-name>/SKILL.md."
+        })
+    }
+    if s.manifest_symlink || s.dir_symlink || s.ancestor_symlink {
+        let why = if s.ancestor_symlink {
+            "an ancestor directory is a symlink"
+        } else if s.dir_symlink {
+            "the skill directory is a symlink"
+        } else {
+            "SKILL.md is a symlink"
+        }
+        fs.push(HarnessFinding {
+            id: "SB-SYMLINK"
+            effect: STATUS_NOT_LOADED
+            message: "Substrate Blood skips symlinks and rejects linked ancestors (${why})."
+            fix: "Keep a canonical non-symlink copy under .agents/skills/ or skills/ (symlinks in .claude/skills/ are intentionally skipped to avoid double-loading)."
+        })
+    }
+    if s.unreadable {
+        fs.push(HarnessFinding {
+            id: "SB-READ"
+            effect: STATUS_NOT_LOADED
+            message: "Manifest could not be read or exceeded the content inspection guard."
+            fix: "Ensure SKILL.md is readable and within supported size limits."
+        })
+    }
+    if !s.valid_utf8 {
+        fs.push(HarnessFinding {
+            id: "SB-UTF8"
+            effect: STATUS_NOT_LOADED
+            message: "Manifest is not valid UTF-8; sub_artifact rejects non-UTF-8 files."
+            fix: "Re-encode SKILL.md as valid UTF-8."
+        })
+    }
+    if s.bytes > SUBSTRATE_FILE_LIMIT {
+        fs.push(HarnessFinding {
+            id: "SB-SIZE"
+            effect: STATUS_NOT_LOADED
+            message: "Manifest is ${s.bytes} bytes, exceeding Substrate Blood's 1 MiB (${SUBSTRATE_FILE_LIMIT} B) per-file limit."
+            fix: "Trim SKILL.md under 1 MiB and move reference material into sibling docs."
+        })
+    }
+    if s.total_depth > SUBSTRATE_DEPTH_LIMIT {
+        fs.push(HarnessFinding {
+            id: "SB-DEPTH"
+            effect: STATUS_NOT_LOADED
+            message: "Path depth ${s.total_depth} exceeds Substrate Blood's maximum traversal depth of ${SUBSTRATE_DEPTH_LIMIT}."
+            fix: "Flatten the skill directory hierarchy."
+        })
+    }
+    if is_substrate_root(s.install_root) && s.manifest_name == "SKILL.md" && !s.manifest_symlink && !s.dir_symlink && !s.ancestor_symlink {
+        if eligible_count > SUBSTRATE_COUNT_LIMIT {
+            fs.push(HarnessFinding {
+                id: "SB-COUNT"
+                effect: STATUS_NOT_LOADED
+                message: "Workspace has ${eligible_count} Substrate-eligible skills, exceeding the ${SUBSTRATE_COUNT_LIMIT} skill cap."
+                fix: "Prune or consolidate skills to stay at or below ${SUBSTRATE_COUNT_LIMIT} files."
+            })
+        }
+        if eligible_bytes > SUBSTRATE_TOTAL_LIMIT {
+            fs.push(HarnessFinding {
+                id: "SB-TOTAL-SIZE"
+                effect: STATUS_NOT_LOADED
+                message: "Total Substrate skill corpus is ${eligible_bytes} bytes, exceeding the 16 MiB (${SUBSTRATE_TOTAL_LIMIT} B) limit."
+                fix: "Reduce skill sizes or split into Space-scoped subsets."
+            })
+        }
+    }
+    if s.depth > 1 {
+        fs.push(HarnessFinding {
+            id: "SB-NESTED"
+            effect: "advisory"
+            message: "Nested SKILL.md (depth ${s.depth}): Substrate Blood marks it nested=true and direct-only Space contexts (such as wf_context) skip it."
+            fix: "Place directly under <root>/<skill-name>/SKILL.md if it should be top-level."
+        })
+    }
+    if uses_claude_macros(fm.body) {
+        fs.push(HarnessFinding {
+            id: "SB-MACROS"
+            effect: STATUS_DEGRADED
+            message: "Substrate Blood preserves SKILL.md text verbatim; $$ARGUMENTS and $${CLAUDE_SKILL_DIR} are not substituted."
+            fix: "Describe expected inputs in prose and use paths relative to SKILL.md."
+        })
+    }
+    verdict_from_findings("substrate-blood", move fs)
+}
+
+fn eval_claude_code(s: SkillInput, fm: Frontmatter) -> HarnessVerdict {
+    let fs: Vec<HarnessFinding> = []
+    if s.install_root != ".claude/skills" {
+        fs.push(HarnessFinding {
+            id: "CC-ROOT"
+            effect: STATUS_NOT_LOADED
+            message: "Claude Code scans .claude/skills (found root '${s.install_root}')."
+            fix: "Symlink or place this skill under .claude/skills/<name>."
+        })
+    } else if s.depth > 1 {
+        fs.push(HarnessFinding {
+            id: "CC-DEPTH"
+            effect: STATUS_NOT_LOADED
+            message: "Claude Code scans at most one folder level below .claude/skills (found nesting depth ${s.depth})."
+            fix: "Move the skill directly under .claude/skills/<name>/SKILL.md."
+        })
+    }
+    if s.unreadable {
+        fs.push(HarnessFinding {
+            id: "CC-READ"
+            effect: STATUS_NOT_LOADED
+            message: "Manifest could not be read or exceeded the content inspection guard."
+            fix: "Ensure SKILL.md is readable."
+        })
+    }
+    if !s.valid_utf8 {
+        fs.push(HarnessFinding {
+            id: "CC-UTF8"
+            effect: STATUS_NOT_LOADED
+            message: "Manifest is not valid UTF-8."
+            fix: "Re-encode as UTF-8."
+        })
+    }
+    if s.manifest_name != "SKILL.md" {
+        if s.manifest_name.ends_with(".md") && s.depth == 0 {
+            fs.push(HarnessFinding {
+                id: "CC-LEGACY-FLAT"
+                effect: "advisory"
+                message: "Loose markdown file '${s.manifest_name}' directly in .claude/skills; portable Agent Skills use <name>/SKILL.md."
+                fix: "Migrate to .agents/skills/<name>/SKILL.md and symlink into .claude/skills/<name>."
+            })
+        } else {
+            fs.push(HarnessFinding {
+                id: "CC-MANIFEST"
+                effect: STATUS_NOT_LOADED
+                message: "Expected SKILL.md inside a skill folder (found '${s.manifest_name}')."
+                fix: "Rename the manifest to SKILL.md."
+            })
+        }
+    }
+    if !fm.present {
+        fs.push(HarnessFinding {
+            id: "CC-FRONTMATTER"
+            effect: STATUS_DEGRADED
+            message: "Missing YAML frontmatter; Claude Code falls back without structured description metadata."
+            fix: "Add YAML frontmatter with name and description."
+        })
+    } else if !fm.has_description || !fm.description_is_str || std.text.trim(fm.description) == "" {
+        fs.push(HarnessFinding {
+            id: "CC-DESC-MISSING"
+            effect: STATUS_DEGRADED
+            message: "Missing or empty description in frontmatter reduces model auto-invocation accuracy."
+            fix: "Add a concise string description explaining when to use this skill."
+        })
+    } else {
+        let listing = if fm.when_to_use != "" { "${fm.description} - ${fm.when_to_use}" } else { fm.description.clone() }
+        if utf16_units(listing) > DESCRIPTION_MAX_UNITS {
+            fs.push(HarnessFinding {
+                id: "CC-DESC-LIMIT"
+                effect: STATUS_DEGRADED
+                message: "Claude Code listing text exceeds ${DESCRIPTION_MAX_UNITS} characters and may be truncated."
+                fix: "Keep description (plus when_to_use) under ${DESCRIPTION_MAX_UNITS} characters."
+            })
+        }
+    }
+    verdict_from_findings("claude-code", move fs)
+}
+
+fn eval_codex(s: SkillInput, fm: Frontmatter) -> HarnessVerdict {
+    let fs: Vec<HarnessFinding> = []
+    if s.install_root != ".agents/skills" && s.install_root != ".codex/skills" {
+        fs.push(HarnessFinding {
+            id: "CX-ROOT"
+            effect: STATUS_NOT_LOADED
+            message: "Codex scans .agents/skills and .codex/skills (found root '${s.install_root}')."
+            fix: "Install under .agents/skills/<name>/SKILL.md."
+        })
+    }
+    if s.manifest_name != "SKILL.md" {
+        fs.push(HarnessFinding {
+            id: "CX-MANIFEST"
+            effect: STATUS_NOT_LOADED
+            message: "Codex requires exact filename SKILL.md (found '${s.manifest_name}')."
+            fix: "Move into a named folder as SKILL.md."
+        })
+    }
+    if s.unreadable {
+        fs.push(HarnessFinding {
+            id: "CX-READ"
+            effect: STATUS_NOT_LOADED
+            message: "Manifest could not be read or exceeded the content inspection guard."
+            fix: "Ensure SKILL.md is readable."
+        })
+    }
+    if !s.valid_utf8 {
+        fs.push(HarnessFinding {
+            id: "CX-UTF8"
+            effect: STATUS_NOT_LOADED
+            message: "Manifest is not valid UTF-8."
+            fix: "Re-encode SKILL.md as UTF-8."
+        })
+    }
+    if !fm.present || fm.has_tabs || fm.duplicate_keys.len() > 0 || !fm.yaml_ok {
+        fs.push(HarnessFinding {
+            id: "CX-YAML"
+            effect: STATUS_NOT_LOADED
+            message: "Codex drops skills with missing, tab-indented, duplicate-key, or invalid YAML frontmatter."
+            fix: "Provide valid space-indented YAML frontmatter with unique keys."
+        })
+    } else if !fm.has_description || !fm.description_is_str || std.text.trim(fm.description) == "" {
+        fs.push(HarnessFinding {
+            id: "CX-DESC-MISSING"
+            effect: STATUS_NOT_LOADED
+            message: "Codex requires a non-empty string description in frontmatter."
+            fix: "Add a non-empty description string."
+        })
+    } else if utf16_units(fm.description) > DESCRIPTION_MAX_UNITS {
+        fs.push(HarnessFinding {
+            id: "CX-DESC-TRUNCATED"
+            effect: STATUS_DEGRADED
+            message: "Codex truncates descriptions over ${DESCRIPTION_MAX_UNITS} characters."
+            fix: "Shorten description to <= ${DESCRIPTION_MAX_UNITS} characters."
+        })
+    }
+    if uses_claude_macros(fm.body) {
+        fs.push(HarnessFinding {
+            id: "CX-MACROS"
+            effect: STATUS_DEGRADED
+            message: "Codex does not substitute $$ARGUMENTS or $${CLAUDE_SKILL_DIR}; the model sees literal text."
+            fix: "Describe inputs in prose and use paths relative to SKILL.md."
+        })
+    }
+    verdict_from_findings("codex", move fs)
+}
+
+fn eval_pi(s: SkillInput, fm: Frontmatter) -> HarnessVerdict {
+    let fs: Vec<HarnessFinding> = []
+    if s.install_root != ".pi/skills" && s.install_root != ".agents/skills" {
+        fs.push(HarnessFinding {
+            id: "PI-ROOT"
+            effect: STATUS_NOT_LOADED
+            message: "pi scans .pi/skills and .agents/skills (found root '${s.install_root}')."
+            fix: "Install under .agents/skills/<name>/SKILL.md or .pi/skills/<name>/SKILL.md."
+        })
+    }
+    if s.manifest_name != "SKILL.md" {
+        let allowed_loose = s.install_root == ".pi/skills" && s.depth == 0 && s.manifest_name.ends_with(".md")
+        if !allowed_loose {
+            fs.push(HarnessFinding {
+                id: "PI-MANIFEST"
+                effect: STATUS_NOT_LOADED
+                message: "pi ignores '${s.manifest_name}' at depth ${s.depth} under '${s.install_root}'."
+                fix: "Move into a named child folder as SKILL.md."
+            })
+        }
+    }
+    if s.unreadable {
+        fs.push(HarnessFinding {
+            id: "PI-READ"
+            effect: STATUS_NOT_LOADED
+            message: "Manifest could not be read or exceeded the content inspection guard."
+            fix: "Ensure SKILL.md is readable."
+        })
+    }
+    if !s.valid_utf8 {
+        fs.push(HarnessFinding {
+            id: "PI-UTF8"
+            effect: STATUS_NOT_LOADED
+            message: "Manifest is not valid UTF-8."
+            fix: "Re-encode as UTF-8."
+        })
+    }
+    if !fm.present || fm.has_tabs || fm.duplicate_keys.len() > 0 || !fm.yaml_ok {
+        fs.push(HarnessFinding {
+            id: "PI-YAML"
+            effect: STATUS_NOT_LOADED
+            message: "pi's YAML 1.2 parser rejects missing, tab-indented, duplicate-key, or invalid frontmatter."
+            fix: "Use valid space-indented YAML frontmatter with unique keys."
+        })
+    } else if !fm.has_description || !fm.description_is_str || std.text.trim(fm.description) == "" {
+        fs.push(HarnessFinding {
+            id: "PI-DESC-MISSING"
+            effect: STATUS_NOT_LOADED
+            message: "pi drops skills without a non-empty string description."
+            fix: "Add a non-empty description string."
+        })
+    }
+    if uses_claude_macros(fm.body) {
+        fs.push(HarnessFinding {
+            id: "PI-MACROS"
+            effect: STATUS_DEGRADED
+            message: "pi does not substitute $$ARGUMENTS or $${CLAUDE_SKILL_DIR} in skill bodies."
+            fix: "Describe inputs in prose and use paths relative to SKILL.md."
+        })
+    }
+    verdict_from_findings("pi", move fs)
+}
+
+fn evaluate_harness(
+    harness: str,
+    s: SkillInput,
+    fm: Frontmatter,
+    eligible_count: u64,
+    eligible_bytes: u64,
+) -> HarnessVerdict {
+    if harness == "substrate-blood" { return eval_substrate(s, fm, eligible_count, eligible_bytes) }
+    if harness == "claude-code" { return eval_claude_code(s, fm) }
+    if harness == "codex" { return eval_codex(s, fm) }
+    eval_pi(s, fm)
+}
+
+// ---- core skill evaluation
+
+fn compute_score(findings: Vec<Finding>) -> u64 {
+    let penalty: u64 = 0
+    for f in findings {
+        if f.severity == SEVERITY_HIGH { penalty = penalty + 25 }
+        else if f.severity == SEVERITY_MEDIUM { penalty = penalty + 10 }
+        else if f.severity == SEVERITY_LOW { penalty = penalty + 4 }
+    }
+    if penalty >= 100 { 0 } else { 100 - penalty }
+}
+
+fn line_count(text: str) -> u64 {
+    if text == "" { return 0 }
+    std.text.split(text, "\n").len()
+}
+
+pub fn evaluate(inputs: Vec<SkillInput>, config: Config) -> Report {
+    // First pass: Substrate-eligible catalog totals.
+    let eligible_count: u64 = 0
+    let eligible_bytes: u64 = 0
+    for s in inputs {
+        if is_substrate_root(s.install_root) && s.manifest_name == "SKILL.md"
+            && !s.manifest_symlink && !s.dir_symlink && !s.ancestor_symlink {
+            eligible_count = eligible_count + 1
+            eligible_bytes = eligible_bytes + s.bytes
+        }
+    }
+
+    let reports: Vec<SkillReport> = []
+    let bodies: Vec<str> = []
+    let canonical_ids: Vec<str> = []
+    let valid_flags: Vec<bool> = []
+    let high_total: u64 = 0
+    let medium_total: u64 = 0
+    let low_total: u64 = 0
+    let score_sum: u64 = 0
+
+    let summary_loads: Map<str, u64> = Map.new()
+    let summary_degraded: Map<str, u64> = Map.new()
+    let summary_not_loaded: Map<str, u64> = Map.new()
+    for h in config.harnesses {
+        summary_loads.insert(h.clone(), 0)
+        summary_degraded.insert(h.clone(), 0)
+        summary_not_loaded.insert(h.clone(), 0)
+    }
+
+    for s in inputs {
+        let cid = if s.canonical_id != "" { s.canonical_id.clone() } else { s.path.clone() }
+        let findings: Vec<Finding> = []
+        let fm = if s.valid_utf8 { parse_frontmatter(s.text) } else { Frontmatter {} }
+
+        if s.unreadable {
+            findings.push(Finding {
+                id: "READ-ERROR"
+                category: "io"
+                severity: SEVERITY_HIGH
+                message: "Skill manifest could not be read or exceeded the 4 MiB content inspection guard."
+                fix: "Check file permissions and keep SKILL.md within supported size limits."
+            })
+        } else if !s.valid_utf8 {
+            findings.push(Finding {
+                id: "UTF8-INVALID"
+                category: "encoding"
+                severity: SEVERITY_HIGH
+                message: "Skill manifest is not valid UTF-8."
+                fix: "Re-encode the file as UTF-8."
+            })
+        } else {
+            if fm.has_bom {
+                findings.push(Finding {
+                    id: "FRONTMATTER-BOM"
+                    category: "frontmatter"
+                    severity: SEVERITY_LOW
+                    message: "UTF-8 BOM (0xEF 0xBB 0xBF) precedes frontmatter."
+                    fix: "Save the file as UTF-8 without BOM."
+                })
+            }
+            if !fm.present {
+                findings.push(Finding {
+                    id: "FRONTMATTER-MISSING"
+                    category: "frontmatter"
+                    severity: SEVERITY_HIGH
+                    message: "Missing or unclosed YAML frontmatter (--- ... ---)."
+                    fix: "Add YAML frontmatter with 'name' and 'description' at the top of the file."
+                })
+            } else {
+                if fm.has_tabs {
+                    findings.push(Finding {
+                        id: "FRONTMATTER-TABS"
+                        category: "frontmatter"
+                        severity: SEVERITY_HIGH
+                        message: "Tab-indented line in YAML frontmatter."
+                        fix: "Replace leading tabs in frontmatter with spaces."
+                    })
+                }
+                if fm.duplicate_keys.len() > 0 {
+                    let keys = std.text.join(fm.duplicate_keys, ", ")
+                    findings.push(Finding {
+                        id: "FRONTMATTER-DUP-KEY"
+                        category: "frontmatter"
+                        severity: SEVERITY_HIGH
+                        message: "Duplicate top-level frontmatter key(s): ${keys}."
+                        fix: "Remove duplicate keys so strict YAML 1.2 parsers accept the skill."
+                    })
+                }
+                if !fm.yaml_ok {
+                    findings.push(Finding {
+                        id: "FRONTMATTER-YAML-INVALID"
+                        category: "frontmatter"
+                        severity: SEVERITY_HIGH
+                        message: "Invalid YAML frontmatter at line ${fm.yaml_error_line}."
+                        fix: "Fix the YAML syntax in frontmatter."
+                    })
+                } else {
+                    if !fm.has_name || !fm.name_is_str || std.text.trim(fm.name) == "" {
+                        findings.push(Finding {
+                            id: "SCHEMA-NAME-MISSING"
+                            category: "schema"
+                            severity: SEVERITY_HIGH
+                            message: "Frontmatter is missing a non-empty string 'name' field."
+                            fix: "Add a lowercase kebab-case 'name' matching the skill folder."
+                        })
+                    } else if !valid_skill_name(fm.name) {
+                        findings.push(Finding {
+                            id: "SCHEMA-NAME-FORMAT"
+                            category: "schema"
+                            severity: SEVERITY_LOW
+                            message: "Skill name '${fm.name}' should be lowercase [a-z0-9-], <= ${NAME_MAX_CHARS} chars, with no leading/trailing/consecutive dashes."
+                            fix: "Normalize 'name' to lowercase kebab-case."
+                        })
+                    }
+                    if !fm.has_description || !fm.description_is_str || std.text.trim(fm.description) == "" {
+                        findings.push(Finding {
+                            id: "SCHEMA-DESC-MISSING"
+                            category: "schema"
+                            severity: SEVERITY_HIGH
+                            message: "Frontmatter is missing a non-empty string 'description' field."
+                            fix: "Add a concise 'description' stating what the skill does and when to trigger it."
+                        })
+                    } else {
+                        let units = utf16_units(fm.description)
+                        if units > DESCRIPTION_MAX_UNITS {
+                            findings.push(Finding {
+                                id: "SCHEMA-DESC-LENGTH"
+                                category: "schema"
+                                severity: SEVERITY_MEDIUM
+                                message: "Description is ${units} UTF-16 units (limit: ${DESCRIPTION_MAX_UNITS})."
+                                fix: "Trim description to <= ${DESCRIPTION_MAX_UNITS} characters to avoid truncation."
+                            })
+                        }
+                    }
+                }
+            }
+
+            if std.text.trim(fm.body) == "" {
+                findings.push(Finding {
+                    id: "BODY-EMPTY"
+                    category: "quality"
+                    severity: SEVERITY_MEDIUM
+                    message: "Skill body after frontmatter is empty."
+                    fix: "Add concrete instructions or procedures in the markdown body."
+                })
+            }
+
+            let hidden = find_hidden_unicode(s.text)
+            if hidden.len() > 0 {
+                findings.push(Finding {
+                    id: "SEC-HIDDEN-UNICODE"
+                    category: "security"
+                    severity: SEVERITY_HIGH
+                    message: "Invisible or bidirectional control characters detected: ${std.text.join(hidden, ", ")}."
+                    fix: "Remove hidden Unicode control characters from the skill."
+                })
+            }
+
+            let secrets = find_secret_patterns(s.text)
+            for hit in secrets {
+                findings.push(Finding {
+                    id: "SEC-SECRET-PATTERN"
+                    category: "security"
+                    severity: SEVERITY_HIGH
+                    message: "Possible hardcoded secret detected: ${hit}."
+                    fix: "Remove the credential and reference an environment variable or secret manager instead."
+                })
+            }
+
+            let injections = find_injection_signals(s.text)
+            for hit in injections {
+                findings.push(Finding {
+                    id: "SEC-PROMPT-INJECTION"
+                    category: "security"
+                    severity: SEVERITY_MEDIUM
+                    message: "Suspicious instruction or shell-pipe pattern detected: ${hit}."
+                    fix: "Review and replace unsafe remote-pipe or override instructions."
+                })
+            }
+        }
+
+        for broken in s.broken_links {
+            findings.push(Finding {
+                id: "HYGIENE-BROKEN-LINK"
+                category: "hygiene"
+                severity: SEVERITY_LOW
+                message: "Broken relative link '${broken}'."
+                fix: "Fix the relative path or remove the dead reference."
+            })
+        }
+
+        for f in findings {
+            if f.severity == SEVERITY_HIGH { high_total = high_total + 1 }
+            else if f.severity == SEVERITY_MEDIUM { medium_total = medium_total + 1 }
+            else if f.severity == SEVERITY_LOW { low_total = low_total + 1 }
+        }
+
+        let verdicts: Vec<HarnessVerdict> = []
+        for h in config.harnesses {
+            let v = evaluate_harness(h, s, fm, eligible_count, eligible_bytes)
+            if v.status == STATUS_LOADS {
+                summary_loads.insert(h.clone(), (summary_loads.lookup(h) ?? 0) + 1)
+            } else if v.status == STATUS_DEGRADED {
+                summary_degraded.insert(h.clone(), (summary_degraded.lookup(h) ?? 0) + 1)
+            } else {
+                summary_not_loaded.insert(h.clone(), (summary_not_loaded.lookup(h) ?? 0) + 1)
+            }
+            verdicts.push(v)
+        }
+
+        let score = compute_score(findings)
+        score_sum = score_sum + score
+        let hash = if !s.unreadable && s.valid_utf8 { ground_core.similarity.content_hash(s.text) } else { "" }
+
+        reports.push(SkillReport {
+            path: s.path.clone()
+            canonical_id: cid.clone()
+            name: fm.name.clone()
+            install_root: s.install_root.clone()
+            manifest_name: s.manifest_name.clone()
+            depth: s.depth
+            bytes: s.bytes
+            lines: if !s.unreadable && s.valid_utf8 { line_count(s.text) } else { 0 }
+            content_hash: hash
+            score: score
+            findings: findings
+            harnesses: verdicts
+        })
+        bodies.push(fm.body.clone())
+        canonical_ids.push(cid)
+        valid_flags.push(!s.unreadable && s.valid_utf8)
+    }
+
+    // Catalog-wide checks across unique canonical skills (skip symlink aliases to the same target).
+    let catalog_findings: Vec<Finding> = []
+    let overlaps: Vec<OverlapPair> = []
+    let unique_indices: Vec<u64> = []
+    let seen_canon: Set<str> = Set.new()
+    for i in 0..reports.len() {
+        let cid = canonical_ids[i]
+        if !seen_canon.contains(cid) {
+            seen_canon.insert(cid.clone())
+            unique_indices.push(i)
+        }
+    }
+
+    // Duplicate frontmatter names across distinct canonical skills.
+    let name_first: Map<str, str> = Map.new()
+    let dup_names: Set<str> = Set.new()
+    for idx in unique_indices {
+        let n = reports[idx].name
+        if n == "" { continue }
+        if name_first.lookup(n) is .Some(first_path) {
+            if !dup_names.contains(n) {
+                dup_names.insert(n.clone())
+                medium_total = medium_total + 1
+                catalog_findings.push(Finding {
+                    id: "CATALOG-DUP-NAME"
+                    category: "catalog"
+                    severity: SEVERITY_MEDIUM
+                    message: "Duplicate skill name '${n}' declared in '${first_path}' and '${reports[idx].path}'."
+                    fix: "Give each distinct skill a unique name or unify the duplicate skill."
+                })
+            }
+        } else {
+            name_first.insert(n.clone(), reports[idx].path.clone())
+        }
+    }
+
+    // Pairwise lexical overlap (lightweight offline Tier 2 using Ground's diff + token similarity).
+    if config.overlap_threshold >= 0.0 && config.overlap_threshold <= 1.0 {
+        for a_pos in 0..unique_indices.len() {
+            let i = unique_indices[a_pos]
+            if !valid_flags[i] || std.text.trim(bodies[i]) == "" { continue }
+            for b_pos in (a_pos + 1)..unique_indices.len() {
+                let j = unique_indices[b_pos]
+                if !valid_flags[j] || std.text.trim(bodies[j]) == "" { continue }
+                let line = ground_core.diff.line_ratio(bodies[i], bodies[j])
+                let tok = ground_core.tokens.overlap(bodies[i], bodies[j])
+                let sim = (line * 0.60) + (tok * 0.40)
+                if sim >= config.overlap_threshold {
+                    overlaps.push(OverlapPair {
+                        skill_a: reports[i].path.clone()
+                        skill_b: reports[j].path.clone()
+                        name_a: reports[i].name.clone()
+                        name_b: reports[j].name.clone()
+                        similarity: sim
+                        line_similarity: line
+                        token_overlap: tok
+                    })
+                }
+            }
+        }
+    }
+
+    let h_summary: Vec<HarnessSummary> = []
+    for h in config.harnesses {
+        h_summary.push(HarnessSummary {
+            harness: h.clone()
+            loads: summary_loads.lookup(h) ?? 0
+            degraded: summary_degraded.lookup(h) ?? 0
+            not_loaded: summary_not_loaded.lookup(h) ?? 0
+        })
+    }
+
+    let avg = if reports.len() == 0 { 100.0 } else { score_sum.to_f64() / reports.len().to_f64() }
+
+    Report {
+        skills: reports
+        catalog_findings: catalog_findings
+        overlaps: overlaps
+        harness_summary: h_summary
+        total_skills: inputs.len()
+        substrate_eligible_count: eligible_count
+        substrate_eligible_bytes: eligible_bytes
+        high_findings: high_total
+        medium_findings: medium_total
+        low_findings: low_total
+        average_score: avg
+    }
+}
