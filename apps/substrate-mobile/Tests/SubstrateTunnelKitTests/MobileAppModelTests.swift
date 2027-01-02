@@ -105,3 +105,42 @@ func inboxSurvivesHistoryError() async {
         #expect(model.inboxEntries.allSatisfy { $0.spaceId == "create-something" })
     }
 }
+
+@Test("Biometric lock engages on background only when enabled and persists via UserDefaults")
+@MainActor
+func biometricLockLifecycle() async {
+    let suite = "substrate.mobile.tests.\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+
+    let model = SubstrateAppModel.live(defaults: defaults)
+    #expect(!model.biometricLockEnabled)
+    model.handleSceneBackground()
+    #expect(!model.isLocked)
+
+    model.biometricLockEnabled = true
+    model.handleSceneBackground()
+    #expect(model.isLocked)
+
+    let reloaded = SubstrateAppModel.live(defaults: defaults)
+    #expect(reloaded.biometricLockEnabled)
+}
+
+@Test("Demo preview enters with local sample data and exits cleanly back to live mode")
+@MainActor
+func demoPreviewRoundTrip() async {
+    let model = SubstrateAppModel(dispatcher: nil)
+    #expect(model.isLiveMode && !model.isDemoPreview)
+
+    await model.enterDemoPreview()
+    #expect(model.isDemoPreview && !model.isLiveMode)
+    #expect(model.selectedTab == .inbox)
+    #expect(!model.hosts.isEmpty && !model.inboxEntries.isEmpty)
+    #expect(model.pairedDevices.allSatisfy { !$0.label.localizedCaseInsensitiveContains("micah") })
+    #expect(model.spaces.allSatisfy { !$0.name.localizedCaseInsensitiveContains("webflow") })
+
+    await model.exitDemoPreview()
+    #expect(!model.isDemoPreview && model.isLiveMode)
+    #expect(model.selectedTab == .security)
+    #expect(model.hosts.isEmpty && model.inboxEntries.isEmpty)
+}

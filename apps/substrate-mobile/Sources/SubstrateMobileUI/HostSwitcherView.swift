@@ -46,7 +46,7 @@ public struct HostSwitcherView: View {
                                 Image(systemName: "lock.fill")
                                     .font(.caption)
                                     .foregroundStyle(SubstrateTheme.attention)
-                                Text("Webflow Space stays local-only unless opted in per host.")
+                                Text("Local-only Spaces stay on your host unless explicitly opted in.")
                                     .font(.footnote)
                                     .foregroundStyle(SubstrateTheme.secondaryInk)
                             }
@@ -60,7 +60,7 @@ public struct HostSwitcherView: View {
                     model.selectedTab = .security
                 } label: {
                     HStack(spacing: 12) {
-                        Image(systemName: "qrcode.viewfinder")
+                        Image(systemName: "link")
                             .font(.body.weight(.medium))
                             .foregroundStyle(SubstrateTheme.ink)
                             .frame(width: 34, height: 34)

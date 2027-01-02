@@ -54,10 +54,15 @@ public struct SubstrateRootView: View {
             }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .background { wasBackgrounded = true }
+            if phase == .background {
+                wasBackgrounded = true
+                model.handleSceneBackground()
+            }
             if phase == .active && wasBackgrounded {
                 wasBackgrounded = false
-                Task { await model.verifyForegroundConnection() }
+                if !model.isLocked {
+                    Task { await model.verifyForegroundConnection() }
+                }
             }
         }
         .safeAreaInset(edge: .top) {

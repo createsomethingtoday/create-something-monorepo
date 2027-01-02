@@ -10,12 +10,55 @@ struct IdentityConnectionView: View {
     @State private var email = ""
     @State private var password = ""
 
+    private var identityDetail: String {
+        if model.isDemoPreview {
+            return model.signedInEmail == nil ? "Demo" : "Verified · Demo"
+        }
+        return model.signedInEmail == nil ? "Signed out" : "Verified"
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SubstrateSectionHeader("Identity", detail: model.signedInEmail == nil ? "Signed out" : "Verified")
+            SubstrateSectionHeader("Identity", detail: identityDetail)
 
             VStack(alignment: .leading, spacing: 12) {
-                if let signedInEmail = model.signedInEmail {
+                if model.isDemoPreview {
+                    if let signedInEmail = model.signedInEmail {
+                        HStack(spacing: 10) {
+                            Image(systemName: "checkmark.seal.fill")
+                                .font(.subheadline)
+                                .foregroundStyle(SubstrateTheme.replied)
+                            Text(signedInEmail)
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(SubstrateTheme.ink)
+                        }
+                        Text("Previewing local demo host. Exit preview to manage live devices and paired hosts.")
+                            .font(.subheadline)
+                            .foregroundStyle(SubstrateTheme.secondaryInk)
+                        HStack(spacing: 10) {
+                            Button("Exit Demo Preview") {
+                                Task { await model.exitDemoPreview() }
+                            }
+                            .buttonStyle(SubstrateSecondaryButtonStyle())
+                            Button("Sign Out") { Task { await model.signOut() } }
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(SubstrateTheme.danger)
+                                .frame(minHeight: 44)
+                                .padding(.horizontal, 14)
+                                .background(SubstrateTheme.danger.opacity(0.10), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        }
+                    } else {
+                        Text(compactDemo
+                             ? "Previewing local demo host. Exit preview to sign in with your account."
+                             : "Previewing local demo host. Exit preview to sign in and connect to your registered hosts.")
+                            .font(.subheadline)
+                            .foregroundStyle(SubstrateTheme.secondaryInk)
+                        Button("Exit Demo Preview") {
+                            Task { await model.exitDemoPreview() }
+                        }
+                        .buttonStyle(SubstrateSecondaryButtonStyle())
+                    }
+                } else if let signedInEmail = model.signedInEmail {
                     HStack(spacing: 10) {
                         Image(systemName: "checkmark.seal.fill")
                             .font(.subheadline)
@@ -66,10 +109,6 @@ struct IdentityConnectionView: View {
                             .padding(.horizontal, 14)
                             .background(SubstrateTheme.danger.opacity(0.10), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
-                } else if compactDemo {
-                    Text("Previewing local synthetic host. Exit preview to sign in with your CREATE SOMETHING account.")
-                        .font(.subheadline)
-                        .foregroundStyle(SubstrateTheme.secondaryInk)
                 } else {
                     Text("Sign in to connect to your registered hosts.")
                         .font(.subheadline)
@@ -81,7 +120,7 @@ struct IdentityConnectionView: View {
                         TextField(
                             "",
                             text: $email,
-                            prompt: Text("you@createsomething.io").foregroundStyle(SubstrateTheme.secondaryInk)
+                            prompt: Text("you@example.com").foregroundStyle(SubstrateTheme.secondaryInk)
                         )
                             .textContentType(.username)
                             .autocorrectionDisabled()
@@ -120,12 +159,7 @@ struct IdentityConnectionView: View {
                     .disabled(email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || password.isEmpty)
                 }
 
-                if model.isDemoPreview {
-                    Button("Exit Demo Preview") {
-                        Task { await model.exitDemoPreview() }
-                    }
-                    .buttonStyle(SubstrateSecondaryButtonStyle())
-                } else if model.selectedHost == nil {
+                if !model.isDemoPreview && model.selectedHost == nil {
                     Button("Preview Demo Host") {
                         Task { await model.enterDemoPreview() }
                     }

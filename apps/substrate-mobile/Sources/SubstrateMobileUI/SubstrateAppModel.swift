@@ -72,10 +72,16 @@ public final class SubstrateAppModel {
     public var statusBanner: String?
     public var errorBanner: String?
     public var isLocked: Bool = false
-    public var biometricLockEnabled: Bool = false
+    public var biometricLockEnabled: Bool = false {
+        didSet {
+            biometricDefaults?.set(biometricLockEnabled, forKey: Self.biometricLockDefaultsKey)
+        }
+    }
     public var selectedTab: AppTab = .inbox
     public var searchQuery: String = ""
 
+    private static let biometricLockDefaultsKey = "substrate.biometricLockEnabled"
+    @ObservationIgnored private let biometricDefaults: UserDefaults?
     private var dispatcher: HostRpcDispatcher?
     public private(set) var isDemoPreview = false
     private let identity = IdentityAuthClient()
@@ -100,8 +106,8 @@ public final class SubstrateAppModel {
 
     /// The shipping app explicitly opts into live mode; the default initializer
     /// remains the fixture used by previews and existing offline tests.
-    public static func live() -> SubstrateAppModel {
-        SubstrateAppModel(dispatcher: nil)
+    public static func live(defaults: UserDefaults = .standard) -> SubstrateAppModel {
+        SubstrateAppModel(dispatcher: nil, biometricDefaults: defaults)
     }
 
     public enum AppTab: Hashable, Sendable {
@@ -182,8 +188,12 @@ public final class SubstrateAppModel {
         )
     }
 
-    public init(dispatcher: HostRpcDispatcher? = HostRpcDispatcher(seed: .sample())) {
+    public init(dispatcher: HostRpcDispatcher? = HostRpcDispatcher(seed: .sample()), biometricDefaults: UserDefaults? = nil) {
+        self.biometricDefaults = biometricDefaults
         self.dispatcher = dispatcher
+        if let biometricDefaults {
+            self.biometricLockEnabled = biometricDefaults.bool(forKey: Self.biometricLockDefaultsKey)
+        }
         if dispatcher == nil {
             selectedSpaceId = ""
             activeChatId = ""
@@ -250,7 +260,7 @@ public final class SubstrateAppModel {
                 deviceId: "dev_iphone_primary",
                 ownerSub: "usr_owner",
                 role: .peer,
-                label: "Micah iPhone",
+                label: "Operator iPhone",
                 ed25519PublicKey: "pub_ios",
                 x25519PublicKey: "x_ios",
                 allowedSpaces: ["create-something"],
@@ -260,7 +270,7 @@ public final class SubstrateAppModel {
         ]
         self.spaces = [
             SpaceSummary(spaceId: "create-something", name: "CREATE SOMETHING", isRemoteAllowed: true, defaultDenied: false, botCount: 3),
-            SpaceSummary(spaceId: "webflow", name: "Webflow Marketplace", isRemoteAllowed: false, defaultDenied: true, botCount: 2)
+            SpaceSummary(spaceId: "webflow", name: "Restricted Workspace", isRemoteAllowed: false, defaultDenied: true, botCount: 2)
         ]
     }
 
@@ -643,10 +653,10 @@ public final class SubstrateAppModel {
         let ctx = currentPeerContext()
         let spaceRes = await dispatch(RPCRequest(method: "spaces.list"), context: ctx)
         if let result = spaceRes.result, let decoded = try? result.decode([SpaceSummary].self) {
-            // Preserve awareness of default-denied webflow purely as a locked indicator.
+            // Preserve awareness of default-denied local-only spaces purely as a locked indicator.
             var merged = decoded
             if !isLiveMode && !merged.contains(where: { $0.spaceId == "webflow" }) {
-                merged.append(SpaceSummary(spaceId: "webflow", name: "Webflow Marketplace", isRemoteAllowed: false, defaultDenied: true, botCount: 2))
+                merged.append(SpaceSummary(spaceId: "webflow", name: "Restricted Workspace", isRemoteAllowed: false, defaultDenied: true, botCount: 2))
             }
             spaces = merged
         }
@@ -724,7 +734,8 @@ public final class SubstrateAppModel {
     public func selectSpace(_ spaceId: String) async {
         guard !isSending else { return }
         guard selectedHost?.policy.allows(spaceId: spaceId) == true else {
-            errorBanner = "\(spaceId) is local-only and denied remotely by default."
+            let displayName = spaces.first(where: { $0.spaceId == spaceId })?.name ?? spaceId
+            errorBanner = "\(displayName) is local-only and denied remotely by default."
             return
         }
         if isLiveMode && (isRefreshing || isConnecting) { return }
@@ -969,14 +980,23 @@ public final class SubstrateAppModel {
         statusBanner = "Revoked device \(id)"
     }
 
+    public func handleSceneBackground() {
+        if biometricLockEnabled {
+            isLocked = true
+        }
+    }
+
     public func unlockWithBiometrics() async {
         #if canImport(LocalAuthentication)
         let context = LAContext()
         var error: NSError?
         if context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) {
             do {
-                let ok = try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Unlock Substrate Blood")
-                if ok { isLocked = false }
+                let ok = try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Unlock Substrate")
+                if ok {
+                    isLocked = false
+                    await verifyForegroundConnection()
+                }
             } catch {
                 errorBanner = "Authentication cancelled"
             }
@@ -984,5 +1004,6 @@ public final class SubstrateAppModel {
         }
         #endif
         isLocked = false
+        await verifyForegroundConnection()
     }
 }

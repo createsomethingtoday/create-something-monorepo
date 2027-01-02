@@ -44,14 +44,14 @@ public struct HostBackendSeed: Sendable {
             hostLabel: hostLabel,
             spaces: [
                 SpaceSummary(spaceId: "create-something", name: "CREATE SOMETHING", isRemoteAllowed: true, defaultDenied: false, botCount: 3),
-                SpaceSummary(spaceId: "webflow", name: "Webflow Marketplace", isRemoteAllowed: false, defaultDenied: true, botCount: 2)
+                SpaceSummary(spaceId: "webflow", name: "Restricted Workspace", isRemoteAllowed: false, defaultDenied: true, botCount: 2)
             ],
             bots: [
-                BotSummary(spaceId: "create-something", botId: "canon", name: "Canon", roleTitle: "Principal Architect", modelLabel: "GPT-6.3 Astra", status: .needsApproval, unreadCount: 1),
-                BotSummary(spaceId: "create-something", botId: "flick", name: "Flick", roleTitle: "Motion Director", modelLabel: "GPT-6.3 Astra", status: .replied, unreadCount: 1),
-                BotSummary(spaceId: "create-something", botId: "loupe", name: "Loupe", roleTitle: "Design Critic", modelLabel: "GPT-6.3 Astra", status: .idle, unreadCount: 0),
-                BotSummary(spaceId: "webflow", botId: "wf-triage", name: "Marketplace Triage", roleTitle: "Reviewer Support", modelLabel: "Claude Sonnet", status: .idle, unreadCount: 0),
-                BotSummary(spaceId: "webflow", botId: "wf-qa", name: "Bundle Auditor", roleTitle: "Submission QA", modelLabel: "Claude Sonnet", status: .idle, unreadCount: 0)
+                BotSummary(spaceId: "create-something", botId: "canon", name: "Canon", roleTitle: "Principal Architect", modelLabel: "Host Agent", status: .needsApproval, unreadCount: 1),
+                BotSummary(spaceId: "create-something", botId: "flick", name: "Flick", roleTitle: "Motion Director", modelLabel: "Host Agent", status: .replied, unreadCount: 1),
+                BotSummary(spaceId: "create-something", botId: "loupe", name: "Loupe", roleTitle: "Design Critic", modelLabel: "Host Agent", status: .idle, unreadCount: 0),
+                BotSummary(spaceId: "webflow", botId: "wf-triage", name: "Workspace Triage", roleTitle: "Local Support", modelLabel: "Host Agent", status: .idle, unreadCount: 0),
+                BotSummary(spaceId: "webflow", botId: "wf-qa", name: "Local Auditor", roleTitle: "Submission QA", modelLabel: "Host Agent", status: .idle, unreadCount: 0)
             ],
             chats: [
                 ChatSummary(chatId: "chat_canon_1", spaceId: "create-something", botId: "canon", title: "Substrate Tunnel Rollout", turnCount: 2, updatedAt: now - 60_000, contextUsageRatio: 0.34, status: .needsApproval),
@@ -61,14 +61,14 @@ public struct HostBackendSeed: Sendable {
             transcripts: [
                 "chat_canon_1": [
                     ChatTurn(id: "t1", role: .user, markdown: "Prepare the **Phase 1** tunnel daemon cutover checklist.", createdAt: now - 120_000),
-                    ChatTurn(id: "t2", role: .assistant, markdown: "Ready for review:\n\n- Bind `host.sock` inside a `0700` directory\n- Keep `webflow` **local-only** unless explicitly opted in\n- Verify `CryptoKit` ↔ Web Crypto interop before live traffic", createdAt: now - 60_000)
+                    ChatTurn(id: "t2", role: .assistant, markdown: "Ready for review:\n\n- Bind `host.sock` inside a `0700` directory\n- Keep restricted Spaces **local-only** unless explicitly opted in\n- Verify `CryptoKit` ↔ Web Crypto interop before live traffic", createdAt: now - 60_000)
                 ],
                 "chat_flick_1": [
                     ChatTurn(id: "t3", role: .user, markdown: "Check whether the Canon loop timing stays seamless.", createdAt: now - 240_000),
                     ChatTurn(id: "t4", role: .assistant, markdown: "Seamless loop confirmed at `30 fps`. Ready for your next shot.", createdAt: now - 180_000)
                 ],
                 "chat_wf_1": [
-                    ChatTurn(id: "t5", role: .user, markdown: "Local-only Webflow draft — never exposed remotely by default.", createdAt: now - 600_000)
+                    ChatTurn(id: "t5", role: .user, markdown: "Local-only workspace draft — never exposed remotely by default.", createdAt: now - 600_000)
                 ]
             ],
             inbox: [
