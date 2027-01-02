@@ -1,0 +1,5 @@
+Package {
+    name: "complete_search_core"
+    version: "0.1.0"
+    caps: []
+}

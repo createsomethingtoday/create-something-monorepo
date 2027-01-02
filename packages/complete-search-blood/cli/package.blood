@@ -1,0 +1,7 @@
+Package {
+    name: "complete_search_cli"
+    version: "0.1.0"
+    entry: "complete_search_cli.main"
+    caps: [.Fs, .Env, .Stdio, .Process]
+    deps: [Dep { name: "complete_search_core", caps: [] }]
+}

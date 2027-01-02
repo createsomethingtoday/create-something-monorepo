@@ -207,11 +207,11 @@ example `rtk test pnpm test` or `rtk err pnpm check`. It is never a required
 repository, CI, or production dependency: when it is unavailable, run the
 native command unchanged.
 
-Do not install RTK's global hook (`rtk init -g`). Keep CTX retrieval, Ground
-commands and their findings, Linear/Git receipts, raw diffs, exact errors,
-source reads, review evidence, and all pipelines/redirections unfiltered. Use
-the native command in those cases; `rtk proxy <command>` is permitted only when
-tracking an otherwise byte-for-byte native command is useful.
+Do not install RTK's global hook (`rtk init -g`). Keep `cs-complete-search`
+retrieval, Ground commands and their findings, Linear/Git receipts, raw diffs,
+exact errors, source reads, review evidence, and all pipelines/redirections
+unfiltered. Use the native command in those cases; `rtk proxy <command>` is
+permitted only when tracking an otherwise byte-for-byte native command is useful.
 
 ## Atlas Studio and Pi
 

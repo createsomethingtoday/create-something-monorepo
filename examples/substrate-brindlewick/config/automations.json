@@ -1,0 +1,49 @@
+{
+  "schema": 1,
+  "jobs": [
+    {
+      "id": "brindlewick-watch",
+      "name": "Watch · Harbor Run",
+      "bot_id": "brindlewick-watch",
+      "bot_name": "Watch",
+      "enabled": false,
+      "schedule": "*/5 * * * *",
+      "execution_mode": "script_only",
+      "results_to": "inbox",
+      "script_cmd": "/bin/zsh -f jobs/notice watch"
+    },
+    {
+      "id": "brindlewick-recovery",
+      "name": "Recovery · Restore 1.0",
+      "bot_id": "brindlewick-recovery",
+      "bot_name": "Recovery",
+      "enabled": false,
+      "schedule": "*/5 * * * *",
+      "execution_mode": "script_only",
+      "results_to": "inbox",
+      "script_cmd": "/bin/zsh -f jobs/notice recovery"
+    },
+    {
+      "id": "brindlewick-studio",
+      "name": "Studio · Player feedback",
+      "bot_id": "brindlewick-studio",
+      "bot_name": "Studio",
+      "enabled": false,
+      "schedule": "*/5 * * * *",
+      "execution_mode": "script_only",
+      "results_to": "inbox",
+      "script_cmd": "/bin/zsh -f jobs/notice studio"
+    },
+    {
+      "id": "brindlewick-update",
+      "name": "Try update 1.2",
+      "bot_id": "brindlewick-recovery",
+      "bot_name": "Recovery",
+      "enabled": false,
+      "schedule": "*/5 * * * *",
+      "execution_mode": "script_only",
+      "results_to": "none",
+      "script_cmd": "/bin/zsh -f jobs/notice update"
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+digest() { /usr/bin/shasum -a 256 < "$1" | /usr/bin/cut -d' ' -f1 }
+journal=runs/runtime.json
+inspect() {
+  [[ -f "$journal" && ! -L "$journal" ]] || return 1
+  snapshot=$(jq -L engine -ces --arg action inspect -f engine/runtime.jq "$journal") || return 1
+  active=$(jq -r .active <<< "$snapshot") || return 1
+}
+commit_build() {
+  local pending
+  pending=$(mktemp runs/.pending-XXXXXXXX) || return 1
+  if ! jq -L engine -es --arg action "$1" -f engine/runtime.jq <<< "$snapshot" > "$pending"; then
+    rm "$pending"
+    return 1
+  fi
+  mv "$pending" "$journal"
+}

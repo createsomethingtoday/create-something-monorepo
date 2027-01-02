@@ -1,0 +1,130 @@
+#!/bin/zsh -f
+set -eu -o pipefail
+umask 077
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+cd -P "${0:A:h}"
+source jobs/common
+die() { print -u2 -- "$1"; exit 1 }
+(( $# <= 1 )) || die 'Use one command. See ./brindlewick help.'
+cmd=${1:-help}
+case $cmd in
+  help|--help) print 'CREATE SOMETHING / Substrate Blood
+./brindlewick open     Open Lanternwake in an isolated Substrate Blood workspace.
+./brindlewick watch    Watch the runtime and look around for player feedback.
+./brindlewick scan     Check the journal, recover 1.1 if needed and read feedback.
+./brindlewick replay   Run Harbor Run on the active local build.
+./brindlewick update   Try the fixed local build after recovery.
+./brindlewick inbox    Read unread Substrate Blood notifications.
+./brindlewick history  Read the Substrate Blood run ledger.
+./brindlewick setup    Seed the incident and list the four paused jobs.'; exit ;;
+  setup|open|watch|scan|replay|update|inbox|history) ;;
+  *) die 'Unknown command. Use ./brindlewick help.' ;;
+esac
+app="${SUBSTRATE_APP:-$HOME/Applications/Substrate Blood.app}"
+if [[ ! -d $app && -z ${SUBSTRATE_APP:-} ]]; then app="/Applications/Substrate Blood.app"; fi
+exe="$app/Contents/MacOS/SubstrateBlood"
+[[ -x $exe && -x /usr/bin/jq ]] || die 'Use a Mac with Substrate Blood build 198 and system jq. See README.md.'
+build=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Contents/Info.plist")
+[[ $build == <-> && $build -ge 198 ]] || die 'Substrate Blood build 198 or newer is required.'
+[[ ! -L .brindlewick ]] || die 'Use a local Brindlewick workspace.'
+mkdir -p .brindlewick
+if [[ -L .brindlewick/.cs-fleet ]]; then die "Use a local roster."; fi
+store="$PWD/.brindlewick/.substrate-blood"
+[[ ! -L $store && ! -L runs ]] || die 'Use a local workshop directory.'
+mkdir -p "$store" runs
+native() { /usr/bin/env -i HOME="$HOME" PATH="$PATH" "$exe" "$@" --store "$store"; }
+# Lock short operations only. A watcher never holds the lock while asleep.
+zmodload zsh/system
+lock() { zsystem flock -t 10 -f lockfd "$store/lock" || die 'Workshop busy. Try again.' }
+unlock() { zsystem flock -u "$lockfd" }
+touch "$store/lock"
+lock
+[[ ! -L "$journal" ]] || die 'Use a local journal.'
+if [[ ! -e $journal ]]; then
+  [[ ! -f "$store/jobs.json" ]] || die 'Missing journal. Inspect this workspace.'
+  pending=$(mktemp runs/.start-XXXXXXXX)
+  jq -L engine -en --arg action start -f engine/runtime.jq > "$pending"
+  mv "$pending" "$journal"
+fi
+jq --arg root "$PWD" '.jobs[].cwd=$root' config/automations.json > "$store/candidate.json"
+if ! cmp -s "$store/candidate.json" "$store/jobs.json" || [[ ! -f $store/automations/automations-v1.json ]]; then
+  native --automations-import "$store/candidate.json"
+  mv -f "$store/candidate.json" "$store/jobs.json"
+else
+  rm "$store/candidate.json"
+fi
+unlock
+# Cache the evidence identity only after the native runner confirms the job.
+dispatch() {
+  local agent="$1" fingerprint="$2" msg
+  local marker="$store/$agent.seen"
+  if [[ -f $marker && $(<"$marker") == "$fingerprint" ]]; then return 0; fi
+  if ! msg=$(native --automations-run "brindlewick-$agent"); then
+    print -u2 -- "$msg"
+    return 1
+  fi
+  case "${msg%%$'\t'*}" in
+    completed) print -r -- "${msg##*$'\t'}" ;;
+    no_reply) ;;
+    *) print -u2 -- "Unexpected job result. Check ./brindlewick history."; return 1 ;;
+  esac
+  print -r -- "$fingerprint" > "$marker"
+}
+scan() {
+  inspect || return 1
+  if [[ $active == 1.1 ]]; then
+    dispatch watch 1.1 || return 1
+    dispatch recovery 1.1 || return 1
+  elif [[ $active == 1.2 ]]; then
+    dispatch watch 1.2 || return 1
+  fi
+  if [[ $1 == both ]]; then
+    local key
+    [[ -f feedback.json && ! -L feedback.json ]] || return 1
+    key=$(digest feedback.json) || return 1
+    dispatch studio "$key" || return 1
+  fi
+}
+case $cmd in
+  open)
+    touch .brindlewick/window.lock
+    zsystem flock -t 0 -f windowfd .brindlewick/window.lock || die "This Brindlewick window is already open."
+    /bin/zsh -f jobs/fleet "$app"
+    ./brindlewick scan
+    ./brindlewick watch &
+    watcher=$!
+    trap 'kill -TERM "$watcher" 2>/dev/null || true; wait "$watcher" || true' EXIT
+    print "Open Inbox (Command Shift I). Use Automations (Command Shift A) to try update 1.2."
+    cd .brindlewick
+    /usr/bin/env -i HOME="$HOME" PATH="$PATH" "$exe" --fleet-chat ;;
+  setup) native --automations-list ;;
+  history) native --automations-runs --json | jq -r '.[] | [.seq,.bot_name,.status,.summary] | @tsv' ;;
+  inbox) native --automations-runs --json | jq -r '.[] | select(.unread and .status=="completed") | [.bot_name,.summary] | @tsv' ;;
+  update) lock; dispatch update 1.2; unlock ;;
+  replay) jq -L engine -es --arg action replay -f engine/runtime.jq "$journal" ;;
+  scan) lock; scan both; unlock ;;
+  watch)
+    poll=$(jq -er '.pollSeconds | select(type=="number" and floor==. and .>=1 and .<=60)' config/watch.json)
+    every=$(jq -er '.lookAroundSeconds | select(type=="number" and floor==. and .>=1 and .<=3600)' config/watch.json)
+    print "CREATE SOMETHING / Substrate Blood"
+    print "Watching runs/runtime.json · Looking around every ${every}s · Ctrl+C stops"
+    trap 'exit 0' INT TERM
+    next=0; previous=''; warned=0
+    while true; do
+      now=$SECONDS
+      change=$(shasum -a 256 "$journal" 2>/dev/null || print missing)
+      if [[ $change != "$previous" || $now -ge $next ]]; then
+        mode=trigger
+        if (( now >= next )); then mode=both; next=$((now + every)); fi
+        lock
+        if scan "$mode" 2>"$store/last-error"; then
+          previous="$change"; warned=0
+        elif (( !warned )); then
+          print -u2 'Check runs/runtime.json or feedback.json. See .brindlewick/.substrate-blood/last-error. Retrying.'
+          warned=1
+        fi
+        unlock
+      fi
+      sleep "$poll"
+    done ;;
+esac

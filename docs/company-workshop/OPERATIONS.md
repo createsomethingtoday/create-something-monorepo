@@ -4,21 +4,16 @@ CREATE SOMETHING builds the connections between tools and AI, then makes the wor
 
 This tour uses six departments as reading routes, not a claim about headcount. Start with one workflow. Follow its **Database** record, **Automation** path, and **Judgment** boundary. The [company operating wiki](../COMPANY_OPERATING_WIKI.md) explains the method; the [Three-Tier Framework](../THREE_TIER_FRAMEWORK.md) gives it a shared vocabulary.
 
-Source baseline: `107043619b8bb9ba5d46147d6a2b6980c8586f12`. The Acme example is a new private patch alongside this guide. Commands below run from the repository root unless stated otherwise. Read source without credentials; install dependencies only when you choose to run an entry that needs them. Nothing here authorizes a deployment, client write, message, or publication.
-
 ## Why did an agent speak up?
 
-The [foreground watcher](../../examples/substrate-acme/acme) dispatches two notification jobs in a separate Substrate Blood store. A third job, **Prepare the reply**, runs when you click **Run now**. All three use script-only mode. It checks the existing file at startup. Every second it compares the bytes of orders.json. Every five seconds it also looks for a matching handoff. These are [editable intervals](../../examples/substrate-acme/config/watch.json). The schedules in the [native manifest](../../examples/substrate-acme/config/automations.json) remain disabled. Quitting the watcher stops the loop.
+In the fictional Brindlewick Games handoff, the studio owns *Lanternwake* after CREATE SOMETHING builds its small engine and agents. [Watch, Recovery and Studio](../../examples/substrate-brindlewick/config/automations.json) run through a [foreground watcher](../../examples/substrate-brindlewick/brindlewick). Native schedules stay paused.
 
-| Responsibility | Evidence | Decision |
+| Event | Evidence | Allowed action |
 | --- | --- | --- |
-| Research watches the export | [Order rows](../../examples/substrate-acme/orders.json) grouped by ID | Flag repetitions. Ask a person if amounts disagree. |
-| You run the correction | [Prepare](../../examples/substrate-acme/jobs/prepare) checks the result and saves a receipt with the draft | Stop on conflict. Keep prior evidence intact. |
-| Operations looks around | [A current checked run](../../examples/substrate-acme/jobs/common), matching source and unsent draft | Surface the reply for review. Leave sending to a person. |
-
-Substrate Blood runs [the notice script](../../examples/substrate-acme/jobs/notice) and records each result. A useful finding becomes an unread run. A clean input returns `NO_REPLY`. The **Activity inbox** displays the result. Use **Mark read** there. The launcher also keeps a terminal copy. `./acme inbox` filters to the current evidence. Dismissing that local notice leaves the Substrate run ledger intact.
-
-The [roster builder](../../examples/substrate-acme/jobs/fleet) reads the two role files and their skills, copies portraits from the installed app and builds a local fleet in .acme. The native window and automation CLI share .acme/.substrate-blood. The watcher calls the native manual-run interface. A change or timer decides when to invoke it. The run ledger records manual dispatch. No remote webhook, AI model or background service is involved. The [profile archives](../../examples/substrate-acme/config/bots/README.md) are optional instructions for a person to review separately.
+| An update misses the tower | [Harbor Run](../../examples/substrate-brindlewick/engine/game.jq) produces two lights in 12 ticks | Watch reports the failure. |
+| The known regression reproduces | [Runtime](../../examples/substrate-brindlewick/engine/runtime.jq) checks the journal against the replay | Recovery restores 1.0 locally and verifies three lights. Unknown evidence requires investigation. |
+| A fix is ready | The developer has changed the distance check in [1.2](../../examples/substrate-brindlewick/engine/kernels.jq) | The team explicitly tries the patch. Releasing it remains a separate decision. |
+| Players request creation and sharing | [Feedback](../../examples/substrate-brindlewick/feedback.json) contains two challenge requests and one replay request | Studio proposes a test. A person decides whether to run it. |
 
 **Adapt it.** Pick one file you check by hand. Define which change deserves an interruption, what counts as evidence, how long the finding stays relevant and who decides what happens next. Test a repeat, a correction and a missing source.
 
@@ -34,11 +29,15 @@ A passing test answers one question about a change. Shipping it raises more: did
 
 ## Operations — give the exception a next step
 
-Friday's export has four rows: `A-16, A-17, A-17, A-18`. Acme has three distinct orders. The duplicate should remain visible in the handoff so the next person can check why it occurred.
+The 1.1 build compared squared distance with a strict upper bound. One tile away counted in 1.0 and stopped counting in 1.1. Replaying the same route separates a change in the game from a change in how someone played.
 
-**Try it.** Follow the [Acme example](../../examples/substrate-acme/README.md). Compare the input with the checked export. Read the draft, then inspect the receipt. A row appearing twice tells us nothing about whether anyone paid twice.
+**Try it.** Run the [studio](../../examples/substrate-brindlewick/README.md). Read the local journal before and after the team tries 1.2. Keep the failing run alongside both successful runs.
 
-**Borrow the check.** The [Blood implementation](../../examples/substrate-acme/native/main.blood) preserves first occurrence order and stops on conflicting amounts. Build it locally to cross-check the [default rule](../../examples/substrate-acme/jobs/orders.jq). The launcher opens an isolated local roster. No model or account is activated.
+## What could make Lanternwake hard to copy?
+
+A competing studio could copy a beacon rule. Recreating a community’s best courses, rivalries and ghost runs would take longer. Treat that as a hypothesis. Ask a small group to submit a course, curate one each week and let players race a recorded route with permission.
+
+Compare the share of first-week players who return the following week with a group playing studio courses. Track repeat creators, moderation hours and replay compatibility across versions. If players come back only for prizes or old routes break after each update, reconsider the library before funding a season. The sample feedback demonstrates a question, not evidence of retention.
 
 ## Knowledge — keep the route back to the source
 
@@ -64,7 +63,7 @@ A product screenshot carries a claim. We keep its pixels separate from the headl
 
 One verified build can support a field note, a newsletter, and a conversation. Each surface needs its own reader, destination, and approval.
 
-**Inspect:** compare the [template-review field report source](../../packages/agency/src/routes/field-reports/template-review/+page.svelte) with the [distribution playbook](../guides/NEWSLETTER_DISTRIBUTION_PLAYBOOK.md). The report's 49-of-50 evidence-packet result describes the selected evaluation; it does not measure reviewer time saved. The [Acme storyboard](STORYBOARD.md) pairs the demonstration with its source captures.
+**Inspect:** compare the [template-review field report source](../../packages/agency/src/routes/field-reports/template-review/+page.svelte) with the [distribution playbook](../guides/NEWSLETTER_DISTRIBUTION_PLAYBOOK.md). The report's 49-of-50 evidence-packet result describes the selected evaluation; it does not measure reviewer time saved. The [Lanternwake storyboard](STORYBOARD.md) identifies each decision in the demo.
 
 **Borrow:** write a source card before channel copy: reader question, checked revision, supported claim, limit, approved public details, and one next action. A weekly editorial rhythm does not require weekly audience emails; the playbook keeps ordinary newsletter sends to two validated sends per month.
 
@@ -88,6 +87,6 @@ We keep strategic claims beside their burden of proof, evidence, open questions,
 | Knowledge projection checks | [Agent Wiki workflow](../../.github/workflows/agent-wiki.yml) on pull requests and main pushes | Tests local contracts; source snapshots can still be stale. |
 | Governance monitor | [Hourly schedule and monitor command](../../.github/workflows/agency-governance-slack-monitor.yml) | Depends on a private credential and service configuration. We did not trigger it or inspect Slack delivery. |
 | Social agent | [Cron configuration](../../packages/social-agent/wrangler.toml) and [worker handlers](../../packages/social-agent/src/worker.ts) | The checked-in D1/KV binding IDs are empty. Schedules and code do not establish an active deployment or a published post. |
-| Acme Friday handoff | [Local scripted example](../../examples/substrate-acme/README.md) | Synthetic data, local execution, draft only. No production connection. |
+| Brindlewick incident | [Local scripted example](../../examples/substrate-brindlewick/README.md) | Synthetic data, local execution and rollback. No production connection. |
 
 The reusable part is the operating method: find the record, inspect the operation, check the policy, and leave a next step. Private accounts, credentials, client data, and approval history are dependencies to arrange with their owners, never implied by source access.

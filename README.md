@@ -2,34 +2,43 @@
 
 ## Give your agents something to watch.
 
-What do you keep having to check? Clone a small team that watches Friday’s orders. **Research** flags a duplicate, you choose whether to correct it, and **Operations** brings the unsent reply to your inbox.
+**Clone a reference company. Break an update. Watch the agents recover.**
 
-[![The Substrate Blood inbox shows Research’s finding and the Operations draft.](docs/company-workshop/assets/acme-ui/operations.png)](https://createsomething.agency/#workshop)
+Brindlewick Games is our fictional reference studio building *Lanternwake* — one concrete example of CREATE SOMETHING’s operating model, where we build custom systems and agents that teams run in Substrate Blood. Your first shift starts with a player report. A boat follows yesterday’s winning route and the last beacon stays dark.
 
-[Watch the 37-second film](https://createsomething.agency/#workshop) · [Download Acme for Mac](https://createsomething.agency/_astro/v1-Acme-Substrate-Blood.zip) · [Download configuration only](https://createsomething.agency/_astro/v1-Acme-config.zip)
+[![Harbor Run in Lanternwake. Two beacons are lit and the third is dark.](docs/company-workshop/harbor.png)](https://createsomething.agency/#harbor-run)
 
-### Run Acme in Substrate Blood
+[Watch the 37-second film](https://createsomething.agency/_astro/Brindlewick-Substrate-Blood.mp4) · [Run the browser replay](https://createsomething.agency/#harbor-run) · [Download Brindlewick for Mac](https://createsomething.agency/_astro/Brindlewick-Substrate-Blood.zip) · [Configuration only](https://createsomething.agency/_astro/Brindlewick-config.zip)
 
-Acme is a fictional company you can open on your Mac. It uses the installed Substrate Blood app (tested on build 198) and system jq. The full ZIP includes the scripts needed by the configuration. No monorepo install or model account is required.
+### Take the next shift
 
-1. Unzip the download and open **Acme.command**, or run `./examples/substrate-acme/Acme.command` from a local checkout. A separate Substrate Blood window opens with two agents.
-2. Click **Inbox**. Research has spotted A-17 twice. Compare the rows in [orders.json](examples/substrate-acme/orders.json).
-3. Choose **Manage → Prepare the reply → Run now**. Leave the schedules paused. Wait for the checked result.
-4. Click **Done** and reopen **Inbox**. Operations brings you the draft. Nothing was sent.
+On a Mac with Substrate Blood build 198 or later and system jq, open **Brindlewick.command** in the full download, or run this from a checkout.
+
+```sh
+cd examples/substrate-brindlewick
+./brindlewick scan
+./brindlewick inbox
+./brindlewick update
+./brindlewick replay
+```
+
+1. **Watch** reads the log. Build 1.1 lit two of three beacons in 12 ticks. At tick 11 the boat passed exactly one tile from the tower.
+2. **Recovery** restores local build 1.0 and replays the same inputs. Three lights. The team can now test 1.2 with the update command above or choose **Manage → Try update 1.2 → Run now** in the app.
+3. **Studio** reads [three sample player requests](examples/substrate-brindlewick/feedback.json). Two players want to make challenges. One wants to race a friend’s route. Would you invite players to design next week’s course?
+
+![Substrate Blood Activity inbox with Studio, Recovery and Watch notifications from the local replay](docs/company-workshop/inbox.jpg)
 
 ### Build your own recurring check
 
-While the Acme window is open, a local watcher checks the order file every second and looks for a draft every five seconds. All three native schedules stay paused. You can follow each decision in the source.
-
 | Responsibility | Where to start |
 | --- | --- |
-| Notice a change | Set the polling intervals in [watch.json](examples/substrate-acme/config/watch.json) and follow the [watch loop](examples/substrate-acme/acme#L114). |
-| Decide when to speak up | Inspect [the order rules](examples/substrate-acme/jobs/orders.jq) and [the two notifications](examples/substrate-acme/jobs/notice). A clean file gets no alert. |
-| Keep a decision with a person | [Prepare the reply](examples/substrate-acme/jobs/prepare) refuses to correct conflicting amounts. The watcher keeps running. |
+| Define a regression | Change the [course](examples/substrate-brindlewick/engine/game.jq) and inspect the [movement and lighting rules](examples/substrate-brindlewick/engine/kernels.jq). |
+| Bound a repair | Follow the [runtime](examples/substrate-brindlewick/engine/runtime.jq) from a failed replay through a verified rollback. Try an unfamiliar log in a disposable copy. |
+| Decide when to interrupt | Read the [watch loop](examples/substrate-brindlewick/brindlewick) and the [agent jobs](examples/substrate-brindlewick/config/automations.json). |
 
-**Make it yours.** Change the last ID from A-18 to A-17 and save. This time the amounts disagree. Research asks for a human decision and the correction stops. Restore A-18, save and use **Refresh** in Automations to see the new result. Run `./examples/substrate-acme/verify` to test the loop on disposable data.
+The demo uses local scripts and synthetic data. Keep the launcher open for alerts. All four schedules ship paused. No agent writes a patch, publishes a release or contacts players. The configuration ZIP needs the scripts in the full workspace.
 
-[Take the standalone example](examples/substrate-acme/README.md) · [Inspect the automation config](examples/substrate-acme/config/automations.json) · [See the Bloodshot storyboard](docs/company-workshop/STORYBOARD.md)
+[Run the studio](examples/substrate-brindlewick/README.md) · [Follow the replay](docs/company-workshop/STORYBOARD.md) · [Plan the next experiment](docs/company-workshop/OPERATIONS.md)
 
 ### Where to go next
 
@@ -43,7 +52,7 @@ While the Acme window is open, a local watcher checks the order file every secon
 
 ### Develop the platform
 
-This pnpm monorepo also contains our MCP services, client integrations and product surfaces. See the [setup instructions](#getting-started), [documentation map](docs/README.md), [MCP thesis](docs/MCP_FIRST_THESIS.md) and [three-tier framework](docs/THREE_TIER_FRAMEWORK.md).
+This monorepo brings together TypeScript and the **Blood** language across 3D models, renderings, games, apps, websites, algorithms, agent harnesses, MCP services, and client integrations — the operating model we run ourselves and package for others to adopt. See the [setup instructions](#getting-started), [documentation map](docs/README.md), [MCP thesis](docs/MCP_FIRST_THESIS.md) and [three-tier framework](docs/THREE_TIER_FRAMEWORK.md).
 
 ## Workspace Model
 
