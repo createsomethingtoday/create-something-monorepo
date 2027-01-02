@@ -144,3 +144,85 @@ func demoPreviewRoundTrip() async {
     #expect(model.selectedTab == .security)
     #expect(model.hosts.isEmpty && model.inboxEntries.isEmpty)
 }
+
+@Test("New chat creates an independent conversation and chat-scoped model overrides do not leak across chats")
+@MainActor
+func newChatAndChatScopedModelOverrides() async throws {
+    let model = SubstrateAppModel()
+    await model.refreshAll()
+    #expect(model.modelsCatalog != nil)
+
+    let originalChatId = model.activeChatId
+    let customModel = ModelPreference(provider: .claude, model: "claude-opus-5-6", effort: .xhigh)
+    model.setChatModelOverride(customModel)
+    #expect(model.isChatModelOverridden())
+    #expect(model.effectiveModel() == customModel)
+
+    // Start a fresh conversation for Canon; override must remain scoped to original chat only.
+    await model.startNewChat(botId: "canon")
+    #expect(model.activeChatId != originalChatId)
+    #expect(model.transcript.isEmpty)
+    #expect(!model.isChatModelOverridden())
+    #expect(model.effectiveModel() == model.defaultModel())
+
+    // Returning to the original chat restores its chat-scoped override.
+    await model.openChat(chatId: originalChatId)
+    #expect(model.isChatModelOverridden())
+    #expect(model.effectiveModel() == customModel)
+
+    // Reset clears the override back to workspace/bot default.
+    model.setChatModelOverride(nil)
+    #expect(!model.isChatModelOverridden())
+}
+
+@Test("Live operator composer enables authorized Business Spaces while keeping webflow denied")
+@MainActor
+func liveMultiSpaceComposer() async {
+    let seed = HostBackendSeed(
+        hostId: "host_studio",
+        hostLabel: "Mac Studio",
+        spaces: [
+            SpaceSummary(spaceId: "create-something", name: "CREATE SOMETHING", isRemoteAllowed: true, defaultDenied: false, botCount: 1),
+            SpaceSummary(spaceId: "workway-construction", name: "Workway · Construction", isRemoteAllowed: true, defaultDenied: false, botCount: 1)
+        ],
+        bots: [
+            BotSummary(spaceId: "create-something", botId: "canon", name: "Canon", roleTitle: "Architect", modelLabel: "Codex", status: .idle, unreadCount: 0),
+            BotSummary(spaceId: "workway-construction", botId: "procore-pm", name: "Procore PM", roleTitle: "PM", modelLabel: "Codex", status: .idle, unreadCount: 0)
+        ],
+        chats: [],
+        transcripts: [:],
+        inbox: [],
+        approvals: []
+    )
+    let dispatcher = HostRpcDispatcher(seed: seed)
+    let policy = SpaceRemotePolicy(allowedSpaces: ["create-something", "workway-construction"])
+    actor MultiSession: MobileRPCSession {
+        let host: HostRpcDispatcher
+        let policy: SpaceRemotePolicy
+        init(host: HostRpcDispatcher, policy: SpaceRemotePolicy) { self.host = host; self.policy = policy }
+        func call(_ request: RPCRequest) async throws -> RPCResponse {
+            await host.dispatch(request, context: PeerAccessContext(sessionId: "s", deviceId: "p", policy: policy, capabilityTier: .operatorTier))
+        }
+        func close() async {}
+    }
+
+    let model = SubstrateAppModel(session: MultiSession(host: dispatcher, policy: policy))
+    model.hosts = [PairedHostItem(
+        id: "host_studio",
+        label: "Mac Studio",
+        deviceId: "dev_host",
+        leaseEpoch: 1,
+        connectionMode: .relayE2EE,
+        policy: policy,
+        capabilityTier: .operatorTier,
+        platformLabel: "macOS"
+    )]
+    model.selectedHostId = "host_studio"
+    model.selectedSpaceId = "workway-construction"
+    await model.refreshAll()
+    await model.openBot(botId: "procore-pm")
+    #expect(model.selectedSpaceId == "workway-construction")
+    #expect(model.canCompose)
+    await model.startNewChat(botId: "procore-pm")
+    #expect(model.activeChatSummary?.spaceId == "workway-construction")
+}

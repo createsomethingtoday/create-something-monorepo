@@ -14,7 +14,11 @@ public struct SpaceBotRosterView: View {
                 if !model.spaces.isEmpty {
                     VStack(alignment: .leading, spacing: 10) {
                         SubstrateSectionHeader("Spaces")
-                        HStack(spacing: 10) {
+                        let columns = [
+                            GridItem(.flexible(), spacing: 10),
+                            GridItem(.flexible(), spacing: 10)
+                        ]
+                        LazyVGrid(columns: columns, spacing: 10) {
                             ForEach(model.spaces) { space in
                                 spaceCard(space)
                             }
@@ -198,6 +202,16 @@ struct SavedConversationsView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { model.conversationBot = nil }
+                }
+                if model.selectedHost?.capabilityTier == .operatorTier {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button {
+                            Task { await model.startNewChat(botId: bot.botId) }
+                        } label: {
+                            Label("New Chat", systemImage: "square.and.pencil")
+                        }
+                        .disabled(model.isSending || model.isRefreshing)
+                    }
                 }
             }
         }

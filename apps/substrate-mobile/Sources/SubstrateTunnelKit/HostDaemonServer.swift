@@ -14,6 +14,7 @@ public struct HostBackendSeed: Sendable {
     public let transcripts: [String: [ChatTurn]]
     public let inbox: [InboxEntry]
     public let approvals: [ApprovalTicket]
+    public let modelsCatalog: HostModelsCatalog
 
     public init(
         hostId: String,
@@ -24,7 +25,8 @@ public struct HostBackendSeed: Sendable {
         chats: [ChatSummary],
         transcripts: [String: [ChatTurn]],
         inbox: [InboxEntry],
-        approvals: [ApprovalTicket]
+        approvals: [ApprovalTicket],
+        modelsCatalog: HostModelsCatalog = .defaultCatalog
     ) {
         self.hostId = hostId
         self.hostLabel = hostLabel
@@ -35,6 +37,7 @@ public struct HostBackendSeed: Sendable {
         self.transcripts = transcripts
         self.inbox = inbox
         self.approvals = approvals
+        self.modelsCatalog = modelsCatalog
     }
 
     public static func sample(hostId: String = "host_mac_studio", hostLabel: String = "Mac Studio") -> HostBackendSeed {
@@ -125,6 +128,13 @@ public struct PeerAccessContext: Sendable {
 /// Executors must cooperate with task cancellation and must never substitute demo replies.
 public protocol LiveBotExecutor: Sendable {
     func reply(botId: String, turns: [ChatTurn]) async throws -> String
+    func reply(spaceId: String, botId: String, turns: [ChatTurn], modelOverride: ModelPreference?) async throws -> String
+}
+
+public extension LiveBotExecutor {
+    func reply(spaceId: String, botId: String, turns: [ChatTurn], modelOverride: ModelPreference?) async throws -> String {
+        try await reply(botId: botId, turns: turns)
+    }
 }
 
 public actor HostRpcDispatcher {
@@ -145,6 +155,7 @@ public actor HostRpcDispatcher {
     private var transcripts: [String: [ChatTurn]]
     private var inbox: [InboxEntry]
     private var approvals: [ApprovalTicket]
+    private let modelsCatalog: HostModelsCatalog
     private var cancelledChats: Set<String> = []
 
     private let history: (any LiveHistoryStore)?
@@ -181,7 +192,7 @@ public actor HostRpcDispatcher {
         var merged = seed.transcripts
         for record in restored.sorted(by: { $0.chat.updatedAt > $1.chat.updatedAt }) {
             let chat = record.chat
-            guard chat.spaceId == "create-something",
+            guard !RelayConstants.defaultDeniedSpaces.contains(chat.spaceId),
                   seed.bots.contains(where: { $0.botId == chat.botId && $0.spaceId == chat.spaceId }),
                   let last = record.turns.last else { continue }
             let index = summaries.firstIndex { $0.chatId == chat.chatId }
@@ -204,6 +215,7 @@ public actor HostRpcDispatcher {
         self.transcripts = merged
         self.inbox = seed.inbox
         self.approvals = seed.approvals
+        self.modelsCatalog = seed.modelsCatalog
     }
 
     public func updateLeaseEpoch(_ epoch: Int) {
@@ -219,7 +231,7 @@ public actor HostRpcDispatcher {
             }
             return await scopedWorkloads.dispatch(request, context: context)
         }
-        if scopedWorkloads != nil && executor == nil && ["chat.send", "chat.stop", "approval.decide", "handoff.transfer"].contains(request.method) {
+        if scopedWorkloads != nil && executor == nil && ["chat.send", "chat.stop", "chats.create", "approval.decide", "handoff.transfer"].contains(request.method) {
             return RPCResponse(id: request.id, error: RPCError(code: -32003, message: "live_write_denied"))
         }
         guard context.capabilityTier.allows(rpcMethod: request.method, isLocalTrusted: context.isLocalTrusted) else {
@@ -234,7 +246,7 @@ public actor HostRpcDispatcher {
             if ["approval.decide", "handoff.transfer"].contains(request.method) {
                 return RPCResponse(id: request.id, error: RPCError(code: -32003, message: "live_write_denied"))
             }
-            if ["chat.send", "chat.stop"].contains(request.method),
+            if ["chat.send", "chat.stop", "chats.create"].contains(request.method),
                context.capabilityTier != .operatorTier {
                 return RPCResponse(id: request.id, error: RPCError(code: -32003, message: "capability_denied:\(request.method)"))
             }
@@ -286,6 +298,55 @@ public actor HostRpcDispatcher {
                 }
                 let filtered = chats.filter { $0.spaceId == spaceId }
                 return RPCResponse(id: request.id, result: try JSONValue.fromEncodable(filtered))
+
+            case "chats.create":
+                guard let spaceId = request.params["spaceId"]?.stringValue,
+                      let botId = request.params["botId"]?.stringValue else {
+                    return RPCResponse(id: request.id, error: RPCError(code: -32602, message: "invalid_params"))
+                }
+                guard context.policy.allows(spaceId: spaceId) else {
+                    return RPCResponse(id: request.id, error: RPCError(code: -32003, message: "space_denied:\(spaceId)"))
+                }
+                if executor != nil, RelayConstants.defaultDeniedSpaces.contains(spaceId) {
+                    return RPCResponse(id: request.id, error: RPCError(code: -32003, message: "live_bot_denied"))
+                }
+                guard let bot = bots.first(where: { $0.botId == botId && $0.spaceId == spaceId }) else {
+                    return RPCResponse(id: request.id, error: RPCError(code: -32004, message: "bot_not_found"))
+                }
+                let requestedTitle = request.params["title"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
+                let title: String
+                if let requestedTitle, !requestedTitle.isEmpty {
+                    guard requestedTitle.utf8.count <= 120,
+                          !requestedTitle.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else {
+                        return RPCResponse(id: request.id, error: RPCError(code: -32602, message: "invalid_title"))
+                    }
+                    title = requestedTitle
+                } else {
+                    title = "New \(bot.name) chat"
+                }
+                var seq = 1
+                var candidate = "chat_\(botId)_\(seq)"
+                while chats.contains(where: { $0.chatId == candidate }) || transcripts[candidate] != nil {
+                    seq += 1
+                    candidate = "chat_\(botId)_\(seq)"
+                }
+                let now = Int64(Date().timeIntervalSince1970 * 1000)
+                let created = ChatSummary(
+                    chatId: candidate,
+                    spaceId: spaceId,
+                    botId: botId,
+                    title: title,
+                    turnCount: 0,
+                    updatedAt: now,
+                    contextUsageRatio: 0,
+                    status: .idle
+                )
+                chats.append(created)
+                transcripts[candidate] = []
+                return RPCResponse(id: request.id, result: try JSONValue.fromEncodable(created))
+
+            case "models.list":
+                return RPCResponse(id: request.id, result: try JSONValue.fromEncodable(modelsCatalog))
 
             case "chats.history":
                 guard let chatId = request.params["chatId"]?.stringValue,
@@ -346,13 +407,24 @@ public actor HostRpcDispatcher {
                     return RPCResponse(id: request.id, error: RPCError(code: -32003, message: "space_denied:\(spaceId)"))
                 }
                 let chatId = request.params["chatId"]?.stringValue ?? "chat_\(botId)_1"
+                let modelOverride: ModelPreference?
+                if let rawOverride = request.params["modelOverride"] {
+                    guard let decoded = try? rawOverride.decode(ModelPreference.self), decoded.isValid() else {
+                        return RPCResponse(id: request.id, error: RPCError(code: -32602, message: "invalid_model_override"))
+                    }
+                    modelOverride = decoded
+                } else {
+                    modelOverride = nil
+                }
                 if let executor {
                     return await sendLive(request, context: context, executor: executor,
-                                          spaceId: spaceId, botId: botId, chatId: chatId, text: text)
+                                          spaceId: spaceId, botId: botId, chatId: chatId,
+                                          text: text, modelOverride: modelOverride)
                 }
                 let now = Int64(Date().timeIntervalSince1970 * 1000)
                 let userTurn = ChatTurn(role: .user, markdown: text, createdAt: now)
-                let replyText = "[\(hostLabel) · \(botId)] Received via E2EE `substrate-rpc/v1`: \(text)"
+                let modelTag = modelOverride.map { " · \($0.summaryLabel)" } ?? ""
+                let replyText = "[\(hostLabel) · \(botId)\(modelTag)] Received via E2EE `substrate-rpc/v1`: \(text)"
                 let assistantTurn = ChatTurn(role: .assistant, markdown: replyText, createdAt: now + 50)
                 var history = transcripts[chatId] ?? []
                 history.append(userTurn)
@@ -360,11 +432,12 @@ public actor HostRpcDispatcher {
                 transcripts[chatId] = history
                 if let idx = chats.firstIndex(where: { $0.chatId == chatId }) {
                     let old = chats[idx]
+                    let updatedTitle = old.turnCount == 0 ? String(text.prefix(64)) : old.title
                     chats[idx] = ChatSummary(
                         chatId: old.chatId,
                         spaceId: old.spaceId,
                         botId: old.botId,
-                        title: old.title,
+                        title: updatedTitle,
                         turnCount: history.count,
                         updatedAt: now + 50,
                         contextUsageRatio: min(0.95, old.contextUsageRatio + 0.03),
@@ -388,7 +461,7 @@ public actor HostRpcDispatcher {
                     return RPCResponse(id: request.id, error: RPCError(code: -32003, message: "space_denied:\(chat.spaceId)"))
                 }
                 if executor != nil {
-                    guard chat.spaceId == "create-something",
+                    guard !RelayConstants.defaultDeniedSpaces.contains(chat.spaceId),
                           bots.contains(where: { $0.botId == chat.botId && $0.spaceId == chat.spaceId }),
                           request.params["botId"]?.stringValue.map({ $0 == chat.botId }) ?? true,
                           request.params["spaceId"]?.stringValue.map({ $0 == chat.spaceId }) ?? true else {
@@ -537,11 +610,12 @@ public actor HostRpcDispatcher {
 
     private func sendLive(_ request: RPCRequest, context: PeerAccessContext,
                           executor: any LiveBotExecutor, spaceId: String, botId: String,
-                          chatId: String, text: String) async -> RPCResponse {
+                          chatId: String, text: String, modelOverride: ModelPreference?) async -> RPCResponse {
         guard text.utf8.count <= 32 * 1024 else {
             return RPCResponse(id: request.id, error: RPCError(code: -32602, message: "message_too_large"))
         }
-        guard spaceId == "create-something",
+        guard !RelayConstants.defaultDeniedSpaces.contains(spaceId),
+              context.policy.allows(spaceId: spaceId),
               bots.contains(where: { $0.botId == botId && $0.spaceId == spaceId }) else {
             return RPCResponse(id: request.id, error: RPCError(code: -32003, message: "live_bot_denied"))
         }
@@ -563,6 +637,11 @@ public actor HostRpcDispatcher {
             chats.append(ChatSummary(chatId: chatId, spaceId: spaceId, botId: botId,
                 title: String(text.prefix(64)), turnCount: 0, updatedAt: now,
                 contextUsageRatio: 0, status: .working))
+        } else if let idx = chats.firstIndex(where: { $0.chatId == chatId }), chats[idx].turnCount == 0 {
+            let old = chats[idx]
+            chats[idx] = ChatSummary(chatId: old.chatId, spaceId: old.spaceId, botId: old.botId,
+                title: String(text.prefix(64)), turnCount: 0, updatedAt: now,
+                contextUsageRatio: 0, status: .working)
         }
         transcripts[chatId, default: []].append(ChatTurn(role: .user, markdown: text, createdAt: now))
         updateChat(chatId, status: .working)
@@ -580,7 +659,9 @@ public actor HostRpcDispatcher {
         }
         let turns = transcripts[chatId] ?? []
         let token = UUID()
-        let task = Task { try await executor.reply(botId: botId, turns: turns) }
+        let task = Task {
+            try await executor.reply(spaceId: spaceId, botId: botId, turns: turns, modelOverride: modelOverride)
+        }
         activeReplies[chatId] = ActiveReply(token: token, sessionId: context.sessionId, task: task)
         do {
             let reply = try await withTaskCancellationHandler {

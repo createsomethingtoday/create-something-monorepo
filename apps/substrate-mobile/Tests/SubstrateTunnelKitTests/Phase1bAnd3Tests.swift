@@ -162,3 +162,55 @@ func threadHandoffValidationAndImport() async throws {
     )
     #expect(wfRes.error?.message == "space_denied:webflow")
 }
+
+@Test("RosterSnapshotLoader loads SHA-256 verified Business Spaces and bot-models-v1.json while skipping tampered Spaces")
+func rosterSnapshotLoaderMultiSpaceAndModels() throws {
+    let fm = FileManager.default
+    let root = fm.temporaryDirectory.appendingPathComponent("sb-multi-\(UUID().uuidString.prefix(8))", isDirectory: true)
+    defer { try? fm.removeItem(at: root) }
+
+    let rosterDir = root.appendingPathComponent("roster", isDirectory: true)
+    let fleetDir = rosterDir.appendingPathComponent(".cs-fleet", isDirectory: true)
+    let stateDir = rosterDir.appendingPathComponent(".substrate-blood", isDirectory: true)
+    let spacesDir = root.appendingPathComponent("spaces", isDirectory: true)
+    let goodSpace = spacesDir.appendingPathComponent("workway-construction", isDirectory: true)
+    let goodSpaceState = goodSpace.appendingPathComponent("state", isDirectory: true)
+    let tamperedSpace = spacesDir.appendingPathComponent("tampered-space", isDirectory: true)
+
+    for dir in [fleetDir, stateDir, goodSpaceState, tamperedSpace] {
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+    }
+
+    let libJSON = Data("""
+    [{"id":"canon","folder":"canon","name":"Canon","agent":"Codex","paused":false}]
+    """.utf8)
+    try libJSON.write(to: fleetDir.appendingPathComponent("library.json"))
+    let libSha = SHA256.hash(data: libJSON).map { String(format: "%02x", $0) }.joined()
+    try Data(libSha.utf8).write(to: fleetDir.appendingPathComponent("library.sha256"))
+
+    let modelsJSON = Data("""
+    {"default_assignment":{"provider":"Antigravity","model":"gemini-4-neon","effort":"high"},"overrides":[{"bot_id":"canon","assignment":{"provider":"Claude","model":"claude-opus-5-6","effort":"xhigh"}}]}
+    """.utf8)
+    try modelsJSON.write(to: stateDir.appendingPathComponent("bot-models-v1.json"))
+
+    let spaceJSON = Data("""
+    {"id":"workway-construction","name":"Workway · Construction","members":[{"id":"procore-pm","name":"Procore PM","role":"Construction PM","model":"gpt-6.3-astra","skills":[],"connectors":["procore"]}]}
+    """.utf8)
+    try spaceJSON.write(to: goodSpace.appendingPathComponent("space.json"))
+    let spaceSha = SHA256.hash(data: spaceJSON).map { String(format: "%02x", $0) }.joined()
+    try Data(spaceSha.utf8).write(to: goodSpace.appendingPathComponent("space.sha256"))
+
+    let tamperedJSON = Data("""
+    {"id":"tampered-space","name":"Tampered","members":[{"id":"evil","name":"Evil","role":"Bad","model":"codex","skills":[],"connectors":[]}]}
+    """.utf8)
+    try tamperedJSON.write(to: tamperedSpace.appendingPathComponent("space.json"))
+    try Data(String(repeating: "f", count: 64).utf8).write(to: tamperedSpace.appendingPathComponent("space.sha256"))
+
+    let seed = try RosterSnapshotLoader.load(rosterDir: rosterDir, spacesDir: spacesDir)
+    #expect(seed.spaces.map(\.spaceId) == ["create-something", "workway-construction", "webflow"])
+    #expect(!seed.spaces.contains(where: { $0.spaceId == "tampered-space" }))
+    #expect(seed.bots.contains(where: { $0.spaceId == "workway-construction" && $0.botId == "procore-pm" && $0.roleTitle == "Construction PM" }))
+    #expect(seed.modelsCatalog.defaultPreference == ModelPreference(provider: .antigravity, model: "gemini-4-neon", effort: .high))
+    #expect(seed.modelsCatalog.preference(spaceId: "create-something", botId: "canon") == ModelPreference(provider: .claude, model: "claude-opus-5-6", effort: .xhigh))
+    #expect(seed.modelsCatalog.preference(spaceId: "workway-construction", botId: "procore-pm").model == "gpt-6.3-astra")
+}

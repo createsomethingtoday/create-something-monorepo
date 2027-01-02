@@ -397,3 +397,98 @@ func reassignedArchiveFailsClosed() throws {
     }
     #expect(store.load() == [saved])
 }
+
+private actor ModelCapturingExecutor: LiveBotExecutor {
+    private(set) var calls: [(spaceId: String, botId: String, override: ModelPreference?)] = []
+    func reply(botId: String, turns: [ChatTurn]) async throws -> String {
+        calls.append(("create-something", botId, nil))
+        return "legacy"
+    }
+    func reply(spaceId: String, botId: String, turns: [ChatTurn], modelOverride: ModelPreference?) async throws -> String {
+        calls.append((spaceId, botId, modelOverride))
+        return "reply:\(spaceId):\(botId):\(modelOverride?.summaryLabel ?? "default")"
+    }
+}
+
+@Test("Multi-space live chats support chats.create, models.list, and validated modelOverride while keeping webflow denied")
+func multiSpaceCreateAndModelOverride() async throws {
+    let seed = HostBackendSeed(
+        hostId: "studio",
+        hostLabel: "Mac Studio",
+        spaces: [
+            SpaceSummary(spaceId: "create-something", name: "CREATE SOMETHING", isRemoteAllowed: true, defaultDenied: false, botCount: 1),
+            SpaceSummary(spaceId: "workway-construction", name: "Workway · Construction", isRemoteAllowed: true, defaultDenied: false, botCount: 1),
+            SpaceSummary(spaceId: "webflow", name: "Restricted Workspace", isRemoteAllowed: false, defaultDenied: true, botCount: 1)
+        ],
+        bots: [
+            BotSummary(spaceId: "create-something", botId: "canon", name: "Canon", roleTitle: "Architect", modelLabel: "Gemini 4 Neon", status: .idle, unreadCount: 0),
+            BotSummary(spaceId: "workway-construction", botId: "procore-pm", name: "Procore PM", roleTitle: "Construction PM", modelLabel: "Codex", status: .idle, unreadCount: 0),
+            BotSummary(spaceId: "webflow", botId: "wf-triage", name: "Triage", roleTitle: "Local", modelLabel: "Claude", status: .idle, unreadCount: 0)
+        ],
+        chats: [],
+        transcripts: [:],
+        inbox: [],
+        approvals: [],
+        modelsCatalog: HostModelsCatalog(
+            defaultPreference: ModelPreference(provider: .antigravity, model: "gemini-4-neon", effort: .high),
+            botDefaults: ["workway-construction:procore-pm": ModelPreference(provider: .codex, model: "gpt-6.3-astra", effort: .medium)],
+            supportedLiveProviders: [.codex]
+        )
+    )
+    let executor = ModelCapturingExecutor()
+    let dispatcher = HostRpcDispatcher(seed: seed, executor: executor)
+    let multiPolicy = SpaceRemotePolicy(
+        allowedSpaces: ["create-something", "workway-construction", "webflow"],
+        explicitOptInSpaces: ["webflow"]
+    )
+    let op = PeerAccessContext(sessionId: "s1", deviceId: "phone", policy: multiPolicy, capabilityTier: .operatorTier)
+    let obs = PeerAccessContext(sessionId: "s2", deviceId: "reader", policy: multiPolicy, capabilityTier: .observer)
+
+    // models.list is read-only and returns per-Space defaults.
+    let modelsRes = await dispatcher.dispatch(RPCRequest(method: "models.list"), context: obs)
+    let catalog = try #require(modelsRes.result).decode(HostModelsCatalog.self)
+    #expect(catalog.preference(spaceId: "workway-construction", botId: "procore-pm").model == "gpt-6.3-astra")
+
+    // Observer cannot create a chat; operator cannot create a live webflow chat.
+    #expect(await dispatcher.dispatch(RPCRequest(method: "chats.create", params: [
+        "spaceId": .string("workway-construction"), "botId": .string("procore-pm")
+    ]), context: obs).error?.message == "capability_denied:chats.create")
+    #expect(await dispatcher.dispatch(RPCRequest(method: "chats.create", params: [
+        "spaceId": .string("webflow"), "botId": .string("wf-triage")
+    ]), context: op).error?.message == "live_bot_denied")
+
+    // Operator creates two distinct chats in workway-construction and sends with modelOverride.
+    let c1Res = await dispatcher.dispatch(RPCRequest(method: "chats.create", params: [
+        "spaceId": .string("workway-construction"), "botId": .string("procore-pm")
+    ]), context: op)
+    let c1 = try #require(c1Res.result).decode(ChatSummary.self)
+    let c2Res = await dispatcher.dispatch(RPCRequest(method: "chats.create", params: [
+        "spaceId": .string("workway-construction"), "botId": .string("procore-pm")
+    ]), context: op)
+    let c2 = try #require(c2Res.result).decode(ChatSummary.self)
+    #expect(c1.chatId != c2.chatId && c1.spaceId == "workway-construction")
+
+    let overridePref = ModelPreference(provider: .codex, model: "gpt-6.3-astra", effort: .xhigh)
+    let sendRes = await dispatcher.dispatch(RPCRequest(method: "chat.send", params: [
+        "spaceId": .string("workway-construction"),
+        "botId": .string("procore-pm"),
+        "chatId": .string(c2.chatId),
+        "text": .string("/action-queue"),
+        "modelOverride": try JSONValue.fromEncodable(overridePref)
+    ]), context: op)
+    let reply = try #require(sendRes.result).decode(ChatTurn.self)
+    #expect(reply.markdown.contains("workway-construction"))
+    let recorded = await executor.calls
+    #expect(recorded.count == 1 && recorded[0].spaceId == "workway-construction" && recorded[0].override == overridePref)
+
+    // Invalid modelOverride fails closed without invoking executor.
+    let badSend = await dispatcher.dispatch(RPCRequest(method: "chat.send", params: [
+        "spaceId": .string("workway-construction"),
+        "botId": .string("procore-pm"),
+        "chatId": .string(c1.chatId),
+        "text": .string("bad override"),
+        "modelOverride": .object(["provider": .string("codex"), "model": .string("bad model with spaces"), "effort": .string("high")])
+    ]), context: op)
+    #expect(badSend.error?.message == "invalid_model_override")
+    #expect((await executor.calls).count == 1)
+}

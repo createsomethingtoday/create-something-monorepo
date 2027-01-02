@@ -67,6 +67,8 @@ public final class SubstrateAppModel {
     public var composerDraft: String = ""
     public var isSending: Bool = false
     public private(set) var isLoadingHistory = false
+    public private(set) var modelsCatalog: HostModelsCatalog?
+    public private(set) var chatModelOverrides: [String: ModelPreference] = [:]
     private var sendRevision = UUID()
     private var savedDrafts: [String: String] = [:]
     public var statusBanner: String?
@@ -147,7 +149,9 @@ public final class SubstrateAppModel {
               host.policy.allows(spaceId: selectedSpaceId),
               !isConnecting, !isLoadingHistory else { return false }
         if isLiveMode {
-            return liveRPC != nil && selectedSpaceId == "create-something" &&
+            return liveRPC != nil &&
+                !selectedSpaceId.isEmpty &&
+                !RelayConstants.defaultDeniedSpaces.contains(selectedSpaceId) &&
                 (activeChatSummary?.botId ?? composerBotId) != nil
         }
         return true
@@ -157,7 +161,9 @@ public final class SubstrateAppModel {
         if selectedHost?.capabilityTier == .observer { return "Observer access · read-only" }
         if selectedHost?.connectionMode == .offline || selectedHost == nil { return "Connect to a host to send messages." }
         if isLoadingHistory { return "Loading conversation…" }
-        if isLiveMode && selectedSpaceId != "create-something" { return "Remote chat is available in CREATE SOMETHING." }
+        if isLiveMode && (selectedSpaceId.isEmpty || RelayConstants.defaultDeniedSpaces.contains(selectedSpaceId)) {
+            return "Remote chat is not enabled for this Space."
+        }
         return "Choose a bot to start a conversation."
     }
 
@@ -167,6 +173,52 @@ public final class SubstrateAppModel {
 
     public var activeChatSummary: ChatSummary? {
         chats.first(where: { $0.chatId == activeChatId })
+    }
+
+    public var activeBot: BotSummary? {
+        let targetId = activeChatSummary?.botId ?? composerBotId
+        guard let targetId else { return nil }
+        return bots.first(where: { $0.botId == targetId && $0.spaceId == selectedSpaceId })
+            ?? bots.first(where: { $0.botId == targetId })
+    }
+
+    public func defaultModel(forSpaceId spaceId: String? = nil, botId: String? = nil) -> ModelPreference? {
+        guard let catalog = modelsCatalog else { return nil }
+        let sId = spaceId ?? selectedSpaceId
+        let bId = botId ?? activeBot?.botId ?? ""
+        return catalog.preference(spaceId: sId, botId: bId)
+    }
+
+    public func effectiveModel(forChatId chatId: String? = nil, botId: String? = nil) -> ModelPreference? {
+        let cId = chatId ?? activeChatId
+        if !cId.isEmpty, let override = chatModelOverrides[cId] {
+            return override
+        }
+        return defaultModel(botId: botId)
+    }
+
+    public func isChatModelOverridden(_ chatId: String? = nil) -> Bool {
+        let cId = chatId ?? activeChatId
+        guard !cId.isEmpty, let override = chatModelOverrides[cId] else { return false }
+        if let base = defaultModel() {
+            return override != base
+        }
+        return true
+    }
+
+    public func setChatModelOverride(_ preference: ModelPreference?, forChatId chatId: String? = nil) {
+        let cId = chatId ?? activeChatId
+        guard !cId.isEmpty else { return }
+        guard let preference else {
+            chatModelOverrides.removeValue(forKey: cId)
+            return
+        }
+        guard preference.isValid() else { return }
+        if let base = defaultModel(), preference == base {
+            chatModelOverrides.removeValue(forKey: cId)
+        } else {
+            chatModelOverrides[cId] = preference
+        }
     }
 
     public var activeApprovalsForChat: [ApprovalTicket] {
@@ -526,11 +578,14 @@ public final class SubstrateAppModel {
         if preservingConversation {
             conversationBot = nil
             spaces = []; bots = []; chats = []; transcript = []; inboxEntries = []; approvals = []
+            modelsCatalog = nil
             return
         }
         saveDraft()
         conversationBot = nil
         spaces = []; bots = []; chats = []; transcript = []; inboxEntries = []; approvals = []
+        modelsCatalog = nil
+        chatModelOverrides.removeAll()
         activeChatId = ""; selectedSpaceId = ""; composerDraft = ""; composerBotId = nil
     }
 
@@ -554,9 +609,11 @@ public final class SubstrateAppModel {
             let response = try await rpc.call(request)
             guard revision == connectionRevision else { throw CancellationError() }
             if let error = response.error {
-                errorBanner = error.message == "response_too_large"
-                    ? "This response is too large for the tunnel. Open it on the host."
-                    : error.message
+                if !(request.method == "models.list" && error.code == -32601) {
+                    errorBanner = error.message == "response_too_large"
+                        ? "This response is too large for the tunnel. Open it on the host."
+                        : error.message
+                }
             } else if response.result == nil {
                 throw RelayTransportError.protocolError("missing_rpc_result")
             } else if let result = response.result {
@@ -564,6 +621,8 @@ public final class SubstrateAppModel {
                 case "spaces.list": _ = try result.decode([SpaceSummary].self)
                 case "bots.list": _ = try result.decode([BotSummary].self)
                 case "chats.list": _ = try result.decode([ChatSummary].self)
+                case "chats.create": _ = try result.decode(ChatSummary.self)
+                case "models.list": _ = try result.decode(HostModelsCatalog.self)
                 case "chats.history": _ = try result.decode([ChatTurn].self)
                 case "chat.send": _ = try result.decode(ChatTurn.self)
                 case "inbox.list": _ = try result.decode(InboxListResult.self)
@@ -697,6 +756,14 @@ public final class SubstrateAppModel {
         }
 
         if isLiveMode, errorBanner != nil { return }
+        if modelsCatalog == nil {
+            let modelsRes = await dispatch(RPCRequest(method: "models.list"), context: ctx)
+            if let result = modelsRes.result, let decoded = try? result.decode(HostModelsCatalog.self) {
+                modelsCatalog = decoded
+            }
+        }
+
+        if isLiveMode, errorBanner != nil { return }
         let inboxRes = await dispatch(RPCRequest(method: "inbox.list"), context: ctx)
         if let result = inboxRes.result, let decoded = try? result.decode(InboxListResult.self) {
             inboxEntries = decoded.entries
@@ -726,6 +793,7 @@ public final class SubstrateAppModel {
             return
         }
         selectedHostId = hostId
+        modelsCatalog = nil
         composerDraft = savedDrafts[draftKey] ?? ""
         statusBanner = selectedHost.map { "Switched to \($0.label) (\($0.connectionMode.rawValue))" }
         await refreshAll()
@@ -765,6 +833,51 @@ public final class SubstrateAppModel {
         } else {
             await openChat(chatId: "chat_\(botId)_1")
         }
+    }
+
+    public func startNewChat(botId: String? = nil) async {
+        guard !isSending, !isLoadingHistory, !isRefreshing else { return }
+        let resolvedBotId = botId ?? activeChatSummary?.botId ?? composerBotId ?? filteredBots.first?.botId
+        guard let targetBotId = resolvedBotId,
+              let bot = bots.first(where: { $0.botId == targetBotId && $0.spaceId == selectedSpaceId }),
+              let host = selectedHost,
+              host.capabilityTier == .operatorTier,
+              host.policy.allows(spaceId: bot.spaceId) else {
+            errorBanner = composerUnavailableReason
+            return
+        }
+        if isLiveMode && RelayConstants.defaultDeniedSpaces.contains(bot.spaceId) {
+            errorBanner = composerUnavailableReason
+            return
+        }
+        saveDraft()
+        let revision = connectionRevision
+        errorBanner = nil
+        let res = await dispatch(
+            RPCRequest(method: "chats.create", params: [
+                "spaceId": .string(bot.spaceId),
+                "botId": .string(bot.botId)
+            ]),
+            context: currentPeerContext()
+        )
+        guard !isLiveMode || revision == connectionRevision else { return }
+        if let err = res.error {
+            errorBanner = err.message
+            return
+        }
+        guard let result = res.result, let created = try? result.decode(ChatSummary.self) else {
+            errorBanner = "Could not start a new conversation."
+            return
+        }
+        conversationBot = nil
+        if !chats.contains(where: { $0.chatId == created.chatId }) {
+            chats.insert(created, at: 0)
+        }
+        activeChatId = created.chatId
+        composerBotId = created.botId
+        transcript = []
+        composerDraft = ""
+        selectedTab = .chat
     }
 
     public func openChat(chatId: String) async {
@@ -818,9 +931,19 @@ public final class SubstrateAppModel {
         isSending = true
         errorBanner = nil
         statusBanner = nil
+        var params: [String: JSONValue] = [
+            "spaceId": .string(selectedSpaceId),
+            "botId": .string(botId),
+            "text": .string(trimmed),
+            "chatId": .string(chatId)
+        ]
+        if let override = chatModelOverrides[chatId],
+           override.isValid(),
+           let encodedOverride = try? JSONValue.fromEncodable(override) {
+            params["modelOverride"] = encodedOverride
+        }
         let res = await dispatch(
-            RPCRequest(method: "chat.send", params: ["spaceId": .string(selectedSpaceId),
-                "botId": .string(botId), "text": .string(trimmed), "chatId": .string(chatId)]),
+            RPCRequest(method: "chat.send", params: params),
             context: currentPeerContext()
         )
         guard sendRevision == turnRevision else { return }

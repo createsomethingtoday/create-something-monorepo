@@ -20,9 +20,18 @@ actor CodexBotExecutor: LiveBotExecutor {
     }
 
     func reply(botId: String, turns: [ChatTurn]) async throws -> String {
+        try await reply(spaceId: "create-something", botId: botId, turns: turns, modelOverride: nil)
+    }
+
+    func reply(spaceId: String, botId: String, turns: [ChatTurn], modelOverride: ModelPreference?) async throws -> String {
         guard !busy else { throw Failure.busy }
         busy = true
         defer { busy = false }
+        if let modelOverride {
+            guard modelOverride.provider == .codex, modelOverride.isValid() else {
+                throw Failure.unavailable
+            }
+        }
         guard let bot = bots.first(where: { $0.id == botId }), bot.agent == "codex",
               bot.paused == false, let soul = bot.soul, !soul.isEmpty, !turns.isEmpty else {
             throw Failure.unavailable
@@ -45,16 +54,20 @@ actor CodexBotExecutor: LiveBotExecutor {
         \(String(decoding: transcript, as: UTF8.self))
         """
         guard prompt.utf8.count <= 131072 else { throw Failure.unavailable }
-        return try await run(prompt)
+        return try await run(prompt, modelOverride: modelOverride)
     }
 
-    private func run(_ prompt: String) async throws -> String {
+    private func run(_ prompt: String, modelOverride: ModelPreference? = nil) async throws -> String {
         let fm = FileManager.default
         let home = fm.homeDirectoryForCurrentUser.path
-        let binary = "\(home)/.codex/packages/standalone/releases/0.180.0-aarch64-apple-darwin/bin/codex"
-        guard home.wholeMatch(of: #/\/Users\/[a-zA-Z0-9._-]+/#) != nil,
-              URL(fileURLWithPath: "\(home)/.local/bin/codex").resolvingSymlinksInPath().path == binary,
+        guard home.wholeMatch(of: #/\/Users\/[a-zA-Z0-9._-]+/#) != nil else { throw Failure.unavailable }
+        let resolvedBinary = URL(fileURLWithPath: "\(home)/.local/bin/codex").resolvingSymlinksInPath().path
+        let releasesPrefix = "\(home)/.codex/packages/standalone/releases/"
+        guard resolvedBinary.hasPrefix(releasesPrefix),
+              resolvedBinary.hasSuffix("-aarch64-apple-darwin/bin/codex"),
+              !resolvedBinary.contains(".."),
               fm.isReadableFile(atPath: "\(home)/.codex/auth.json") else { throw Failure.unavailable }
+        let binary = resolvedBinary
         let verify = Process()
         verify.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
         verify.arguments = ["--verify", "--strict",
@@ -83,8 +96,17 @@ actor CodexBotExecutor: LiveBotExecutor {
         child.currentDirectoryURL = URL(fileURLWithPath: "\(root)/empty")
         child.environment = ["PATH": "/usr/bin:/bin", "HOME": "\(root)/home", "TMPDIR": "\(root)/tmp",
                              "CODEX_HOME": "\(root)/profile", "CODEX_CA_CERTIFICATE": "/private/etc/ssl/cert.pem"]
+        var extraConfig: [String] = []
+        if let modelOverride {
+            if !modelOverride.model.isEmpty {
+                extraConfig.append(#"model="\#(modelOverride.model)""#)
+            }
+            if modelOverride.effort != .defaultLevel {
+                extraConfig.append(#"model_reasoning_effort="\#(modelOverride.effort.rawValue)""#)
+            }
+        }
         child.arguments = ["-p", Self.policy(binary: binary, root: root, home: home), binary]
-            + Self.config.flatMap { ["-c", $0] }
+            + (Self.config + extraConfig).flatMap { ["-c", $0] }
             + ["exec", "--ephemeral", "--json", "--sandbox", "read-only", "--skip-git-repo-check",
                "--ignore-user-config", "--color", "never", "-"]
         child.standardInput = input

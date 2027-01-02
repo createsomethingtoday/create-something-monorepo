@@ -26,18 +26,25 @@ enum HostRelayCommandError: Error, CustomStringConvertible {
 struct HostRelayOptions {
     let hostId: String
     let rosterDirectory: URL
+    let spacesDirectory: URL?
+    let extraAllowedSpaces: [String]
     let hostLabel: String
     let deviceId: String?
     let pairFromStdin: Bool
     let liveBots: Bool
     let scopedPolicyURL: URL?
 
+    var allowedSpaces: [String] {
+        Array(Set(["create-something"] + extraAllowedSpaces)).sorted()
+    }
+
     init(arguments: [String]) throws {
         var values: [String: String] = [:]
+        var extraSpaces: [String] = []
         var pair = false
         var live = false
         var index = 0
-        let valueOptions: Set<String> = ["--host-id", "--roster-dir", "--host-label", "--device-id", "--scoped-policy"]
+        let valueOptions: Set<String> = ["--host-id", "--roster-dir", "--spaces-dir", "--host-label", "--device-id", "--scoped-policy"]
         while index < arguments.count {
             let option = arguments[index]
             if option == "--live-bots", !live {
@@ -46,6 +53,19 @@ struct HostRelayOptions {
             } else if option == "--pair-stdin", !pair {
                 pair = true
                 index += 1
+            } else if option == "--allow-space",
+                      index + 1 < arguments.count, !arguments[index + 1].hasPrefix("--"),
+                      !arguments[index + 1].isEmpty {
+                let candidate = arguments[index + 1]
+                guard SpaceRemotePolicy.isValidSpaceId(candidate),
+                      !RelayConstants.defaultDeniedSpaces.contains(candidate),
+                      candidate != "create-something",
+                      !extraSpaces.contains(candidate),
+                      extraSpaces.count < 16 else {
+                    throw HostRelayCommandError.invalidArguments
+                }
+                extraSpaces.append(candidate)
+                index += 2
             } else if valueOptions.contains(option), values[option] == nil,
                       index + 1 < arguments.count, !arguments[index + 1].hasPrefix("--"),
                       !arguments[index + 1].isEmpty {
@@ -70,6 +90,8 @@ struct HostRelayOptions {
         }
         self.hostId = hostId
         self.rosterDirectory = URL(fileURLWithPath: directory, isDirectory: true)
+        self.spacesDirectory = values["--spaces-dir"].map { URL(fileURLWithPath: $0, isDirectory: true) }
+        self.extraAllowedSpaces = extraSpaces
         self.hostLabel = label
         self.deviceId = values["--device-id"]
         self.pairFromStdin = pair
@@ -87,11 +109,18 @@ actor ScopedHostConnection: WebSocketConnection {
     private let upstream: any WebSocketConnection
     private let liveBots: Bool
     private let scopedEnabled: Bool
+    private let allowedSpaceCeiling: Set<String>
 
-    init(upstream: any WebSocketConnection, liveBots: Bool, scopedEnabled: Bool = false) {
+    init(
+        upstream: any WebSocketConnection,
+        liveBots: Bool,
+        scopedEnabled: Bool = false,
+        allowedSpaces: Set<String> = ["create-something"]
+    ) {
         self.scopedEnabled = scopedEnabled
         self.upstream = upstream
         self.liveBots = liveBots
+        self.allowedSpaceCeiling = allowedSpaces.subtracting(RelayConstants.defaultDeniedSpaces)
     }
 
     func send(text: String) async throws { try await upstream.send(text: text) }
@@ -119,8 +148,8 @@ actor ScopedHostConnection: WebSocketConnection {
         let granted = peer["capabilityTier"] as? String
         let canSend = (liveBots || scopedEnabled) && granted == CapabilityTier.operatorTier.rawValue
         result["capabilityTier"] = (canSend ? CapabilityTier.operatorTier : .observer).rawValue
-        // This command opts in only CREATE SOMETHING, never Webflow.
-        result["allowedSpaces"] = ((peer["allowedSpaces"] as? [String]) ?? []).filter { $0 == "create-something" }
+        // Intersect with the host's explicit Space ceiling, always excluding default-denied Spaces.
+        result["allowedSpaces"] = ((peer["allowedSpaces"] as? [String]) ?? []).filter { allowedSpaceCeiling.contains($0) }
         result["explicitOptInSpaces"] = [String]()
         return result
     }
@@ -157,7 +186,10 @@ func serveRelay(arguments: [String]) async throws {
     let library = try verifiedLibrary(options.rosterDirectory)
     let executor = options.liveBots ? try CodexBotExecutor(library: library) : nil
     let seed = try RosterSnapshotLoader.load(
-        rosterDir: options.rosterDirectory, hostId: options.hostId, hostLabel: options.hostLabel
+        rosterDir: options.rosterDirectory,
+        spacesDir: options.spacesDirectory,
+        hostId: options.hostId,
+        hostLabel: options.hostLabel
     )
     // Detect a library change across the loader's separate read before exposing it.
     guard try verifiedLibrary(options.rosterDirectory) == library else {
@@ -178,9 +210,10 @@ func serveRelay(arguments: [String]) async throws {
               !token.unicodeScalars.contains(where: CharacterSet.whitespacesAndNewlines.contains) else {
             throw HostRelayCommandError.invalidIdentityInput
         }
+        let pairingPolicy = try SpaceRemotePolicy(allowedSpaces: options.allowedSpaces).validate()
         let pairing = try await RelayControlPlaneClient().startQRPairing(
             identityJWT: token, hostId: options.hostId, hostLabel: options.hostLabel,
-            keys: keys, policy: .defaultCreateSomething, capabilityTier: (options.liveBots || scoped != nil) ? .operatorTier : .observer
+            keys: keys, policy: pairingPolicy, capabilityTier: (options.liveBots || scoped != nil) ? .operatorTier : .observer
         )
         deviceId = pairing.hostDeviceId
         // The pairing URI is intentionally shown to the local operator for scanning.
@@ -216,7 +249,12 @@ func serveRelay(arguments: [String]) async throws {
     url.path = "/v1/hosts/\(options.hostId)/ws"
     url.queryItems = [URLQueryItem(name: "role", value: "host")]
     guard let endpoint = url.url else { throw HostRelayCommandError.invalidArguments }
-    let connection = ScopedHostConnection(upstream: URLSessionWebSocketConnection(url: endpoint), liveBots: options.liveBots, scopedEnabled: scoped != nil)
+    let connection = ScopedHostConnection(
+        upstream: URLSessionWebSocketConnection(url: endpoint),
+        liveBots: options.liveBots,
+        scopedEnabled: scoped != nil,
+        allowedSpaces: Set(options.allowedSpaces)
+    )
     let bridge = RelayHostBridge(
         connection: connection, hostId: options.hostId, deviceId: deviceId, keys: keys,
         leaseEpoch: epoch, dispatcher: dispatcher

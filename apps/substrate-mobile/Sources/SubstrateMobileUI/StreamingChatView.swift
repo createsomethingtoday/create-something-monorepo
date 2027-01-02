@@ -6,6 +6,7 @@ public struct StreamingChatView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var followsLatest = true
     @State private var viewport: Viewport?
+    @State private var showModelPicker = false
 
     private enum Target: Hashable { case bottom }
 
@@ -94,8 +95,24 @@ public struct StreamingChatView: View {
             ToolbarItem(placement: .principal) {
                 navTitleView
             }
+            if model.canCompose && model.activeBot != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        Task { await model.startNewChat() }
+                    } label: {
+                        Image(systemName: "square.and.pencil")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(SubstrateTheme.ink)
+                    }
+                    .disabled(model.isSending || model.isRefreshing)
+                    .accessibilityLabel("New chat")
+                }
+            }
         }
         #endif
+        .sheet(isPresented: $showModelPicker) {
+            ChatModelPickerSheet(model: model)
+        }
     }
 
     private var navTitleView: some View {
@@ -316,6 +333,44 @@ public struct StreamingChatView: View {
                     .foregroundStyle(SubstrateTheme.secondaryInk)
                     .padding(.horizontal, 4)
             }
+            if let activeModel = model.effectiveModel() {
+                HStack(spacing: 8) {
+                    Button {
+                        showModelPicker = true
+                    } label: {
+                        HStack(spacing: 5) {
+                            if model.isChatModelOverridden() {
+                                Circle()
+                                    .fill(SubstrateTheme.working)
+                                    .frame(width: 5, height: 5)
+                            }
+                            Text(activeModel.summaryLabel)
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(SubstrateTheme.secondaryInk)
+                                .lineLimit(1)
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 9, weight: .semibold))
+                                .foregroundStyle(SubstrateTheme.secondaryInk.opacity(0.75))
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(SubstrateTheme.surface, in: Capsule())
+                        .overlay(Capsule().stroke(SubstrateTheme.hairline, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(model.isSending)
+                    .accessibilityLabel("Model and reasoning effort: \(activeModel.summaryLabel)")
+
+                    Spacer(minLength: 8)
+
+                    if let ratio = model.activeChatSummary?.contextUsageRatio, ratio >= 0.05 {
+                        Text("\(Int((ratio * 100).rounded()))% ctx")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(SubstrateTheme.secondaryInk)
+                            .padding(.trailing, 4)
+                    }
+                }
+            }
             HStack(alignment: .bottom, spacing: 8) {
                 TextField(
                     "",
@@ -372,5 +427,202 @@ public struct StreamingChatView: View {
         .padding(.top, 4)
         .padding(.bottom, 10)
         .background(SubstrateTheme.paper)
+    }
+}
+
+private struct ChatModelPickerSheet: View {
+    @Bindable var model: SubstrateAppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var provider: ModelProviderKind = .antigravity
+    @State private var selectedModelId: String = "gemini-4-neon"
+    @State private var effort: ReasoningEffortLevel = .high
+
+    private var catalog: HostModelsCatalog {
+        model.modelsCatalog ?? .defaultCatalog
+    }
+
+    private var botName: String {
+        model.activeBot?.name ?? "Bot"
+    }
+
+    private var currentPreference: ModelPreference {
+        ModelPreference(provider: provider, model: selectedModelId, effort: effort)
+    }
+
+    private var isOverridden: Bool {
+        if let base = model.defaultModel() {
+            return currentPreference != base
+        }
+        return false
+    }
+
+    private var scopeLabel: String {
+        if isOverridden { return "This chat only" }
+        if let botId = model.activeBot?.botId,
+           catalog.hasBotOverride(spaceId: model.selectedSpaceId, botId: botId) {
+            return "\(botName) default"
+        }
+        return "Workspace default"
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    HStack(spacing: 8) {
+                        PillBadge(
+                            scopeLabel,
+                            tint: isOverridden ? SubstrateTheme.working : SubstrateTheme.secondaryInk
+                        )
+                        Spacer()
+                        if let ratio = model.activeChatSummary?.contextUsageRatio, ratio > 0 {
+                            Text("Context \(Int((ratio * 100).rounded()))%")
+                                .font(.caption.monospacedDigit().weight(.medium))
+                                .foregroundStyle(SubstrateTheme.secondaryInk)
+                        }
+                    }
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        SubstrateSectionHeader("Provider")
+                        HStack(spacing: 4) {
+                            ForEach(ModelProviderKind.allCases) { item in
+                                let selected = provider == item
+                                let supported = !model.isLiveMode || catalog.supportedLiveProviders.contains(item)
+                                Button {
+                                    let options = catalog.options(for: item)
+                                    let nextModel = options.contains(where: { $0.modelId == selectedModelId })
+                                        ? selectedModelId
+                                        : (options.first?.modelId ?? "")
+                                    provider = item
+                                    selectedModelId = nextModel
+                                    model.setChatModelOverride(ModelPreference(provider: item, model: nextModel, effort: effort))
+                                } label: {
+                                    Text(item.displayName)
+                                        .font(.subheadline.weight(selected ? .bold : .medium))
+                                        .foregroundStyle(selected ? SubstrateTheme.ink : SubstrateTheme.secondaryInk)
+                                        .opacity(supported ? 1.0 : 0.45)
+                                        .frame(maxWidth: .infinity, minHeight: 36)
+                                        .background(
+                                            selected ? SubstrateTheme.segmentSelectedFill : Color.clear,
+                                            in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                        )
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                                .stroke(selected ? SubstrateTheme.strongBorder : Color.clear, lineWidth: 1)
+                                        )
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(!supported)
+                            }
+                        }
+                        .padding(3)
+                        .background(SubstrateTheme.segmentTrackFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(SubstrateTheme.hairline, lineWidth: 1))
+
+                        if model.isLiveMode && catalog.supportedLiveProviders.count < ModelProviderKind.allCases.count {
+                            Text("Available live providers on this host: \(catalog.supportedLiveProviders.map(\.displayName).joined(separator: ", ")).")
+                                .font(.caption)
+                                .foregroundStyle(SubstrateTheme.secondaryInk)
+                        }
+                    }
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        SubstrateSectionHeader("Model")
+                        VStack(spacing: 0) {
+                            let options = catalog.options(for: provider)
+                            ForEach(Array(options.enumerated()), id: \.element.id) { index, option in
+                                let selected = option.modelId == selectedModelId
+                                Button {
+                                    selectedModelId = option.modelId
+                                    model.setChatModelOverride(ModelPreference(provider: provider, model: option.modelId, effort: effort))
+                                } label: {
+                                    HStack(spacing: 10) {
+                                        Text(option.displayName)
+                                            .font(.subheadline.weight(selected ? .semibold : .regular))
+                                            .foregroundStyle(SubstrateTheme.ink)
+                                        Spacer()
+                                        if selected {
+                                            Image(systemName: "checkmark")
+                                                .font(.caption.weight(.bold))
+                                                .foregroundStyle(SubstrateTheme.ink)
+                                        }
+                                    }
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 12)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                if index < options.count - 1 {
+                                    Divider().overlay(SubstrateTheme.hairline).padding(.leading, 14)
+                                }
+                            }
+                        }
+                        .substrateCard()
+                    }
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        SubstrateSectionHeader("Reasoning Effort")
+                        HStack(spacing: 4) {
+                            ForEach(ReasoningEffortLevel.explicitLevels) { level in
+                                let selected = effort == level
+                                Button {
+                                    effort = level
+                                    model.setChatModelOverride(ModelPreference(provider: provider, model: selectedModelId, effort: level))
+                                } label: {
+                                    Text(level.displayName)
+                                        .font(.footnote.weight(selected ? .bold : .medium))
+                                        .foregroundStyle(selected ? SubstrateTheme.ink : SubstrateTheme.secondaryInk)
+                                        .frame(maxWidth: .infinity, minHeight: 34)
+                                        .background(
+                                            selected ? SubstrateTheme.segmentSelectedFill : Color.clear,
+                                            in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                        )
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                .stroke(selected ? SubstrateTheme.strongBorder : Color.clear, lineWidth: 1)
+                                        )
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(3)
+                        .background(SubstrateTheme.segmentTrackFill, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).stroke(SubstrateTheme.hairline, lineWidth: 1))
+                    }
+
+                    if isOverridden {
+                        Button("Reset to \(botName) Default") {
+                            model.setChatModelOverride(nil)
+                            if let base = model.effectiveModel() {
+                                provider = base.provider
+                                selectedModelId = base.model
+                                effort = base.effort == .defaultLevel ? .high : base.effort
+                            }
+                        }
+                        .buttonStyle(SubstrateSecondaryButtonStyle())
+                    }
+                }
+                .padding(16)
+            }
+            .background(SubstrateTheme.paper)
+            .navigationTitle("Model for this chat")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                        .fontWeight(.semibold)
+                }
+            }
+            .onAppear {
+                if let active = model.effectiveModel() {
+                    provider = active.provider
+                    selectedModelId = active.model
+                    effort = active.effort == .defaultLevel ? .high : active.effort
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
     }
 }
