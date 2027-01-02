@@ -23,7 +23,7 @@ ALLOWED_EMAILS = "micah@createsomething.io"
 # APNS_KEY_ID = ""
 # APNS_PRIVATE_KEY_P8 = "" (wrangler secret put APNS_PRIVATE_KEY_P8)
 APNS_TOPIC = "agency.createsomething.substrate.mobile"
-APNS_SANDBOX = "true" # set "false" for production App Store / TestFlight builds
+APNS_SANDBOX = "false" # default for production App Store / TestFlight builds; debug clients send per-token environment="sandbox"
 
 [[durable_objects.bindings]]
 name = "DEVICE_REGISTRY"

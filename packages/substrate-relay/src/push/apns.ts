@@ -17,9 +17,16 @@ export interface ApnsPushEvent {
   readonly badgeCount?: number;
 }
 
+export type ApnsEnvironment = 'sandbox' | 'production';
+
+export function isValidApnsEnvironment(value: unknown): value is ApnsEnvironment {
+  return value === 'sandbox' || value === 'production';
+}
+
 export interface ApnsDispatchTarget {
   readonly deviceId: string;
   readonly apnsToken: string;
+  readonly apnsEnvironment?: ApnsEnvironment;
 }
 
 export interface ApnsDispatchResult {
@@ -155,7 +162,6 @@ export class ApnsPushGateway {
       return { deliveredCount: 0, retiredDeviceIds: [], failedCount: 0 };
     }
     const jwt = await this.getProviderJwt();
-    const host = this.config.sandbox ? 'https://api.sandbox.push.apple.com' : 'https://api.push.apple.com';
     const body = JSON.stringify(buildApnsPayload(event));
 
     let deliveredCount = 0;
@@ -167,6 +173,10 @@ export class ApnsPushGateway {
         failedCount += 1;
         continue;
       }
+      const useSandbox = target.apnsEnvironment
+        ? target.apnsEnvironment === 'sandbox'
+        : Boolean(this.config.sandbox);
+      const host = useSandbox ? 'https://api.sandbox.push.apple.com' : 'https://api.push.apple.com';
       try {
         const res = await this.fetchFn(`${host}/3/device/${encodeURIComponent(target.apnsToken)}`, {
           method: 'POST',

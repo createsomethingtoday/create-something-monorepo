@@ -17,7 +17,7 @@ import {
   randomVerificationCode,
   sha256Hex,
 } from '../crypto/webcrypto.js';
-import { isValidApnsToken } from '../push/apns.js';
+import { isValidApnsEnvironment, isValidApnsToken, type ApnsEnvironment } from '../push/apns.js';
 
 export interface RegisteredDevice {
   readonly deviceId: string;
@@ -33,6 +33,7 @@ export interface RegisteredDevice {
   readonly createdAt: number;
   readonly revokedAt?: number;
   readonly apnsToken?: string;
+  readonly apnsEnvironment?: ApnsEnvironment;
 }
 
 export interface QrPairingRecord {
@@ -466,14 +467,21 @@ export class DeviceRegistryDO {
       if (!body || !isValidApnsToken(body.apnsToken)) {
         return jsonResponse({ error: 'invalid_apns_token' }, 400);
       }
+      if (body.environment !== undefined && !isValidApnsEnvironment(body.environment)) {
+        return jsonResponse({ error: 'invalid_apns_environment' }, 400);
+      }
       const nextToken = body.apnsToken.toLowerCase();
+      const nextEnvironment: ApnsEnvironment | undefined = body.environment;
       return this.state.blockConcurrencyWhile(async () => {
         const devices = await this.loadDevices();
         const existing = devices[deviceId];
         if (!existing) return jsonResponse({ error: 'device_not_found' }, 404);
         if (existing.revokedAt !== undefined) return jsonResponse({ error: 'device_revoked' }, 409);
         if (existing.role !== 'peer') return jsonResponse({ error: 'peer_device_required' }, 400);
-        const updated: RegisteredDevice = { ...existing, apnsToken: nextToken };
+        const { apnsEnvironment: _oldEnv, ...base } = existing;
+        const updated: RegisteredDevice = nextEnvironment
+          ? { ...base, apnsToken: nextToken, apnsEnvironment: nextEnvironment }
+          : { ...base, apnsToken: nextToken };
         devices[deviceId] = updated;
         await this.saveDevices(devices);
         return jsonResponse({ ok: true, deviceId, registered: true });
@@ -488,7 +496,7 @@ export class DeviceRegistryDO {
         const devices = await this.loadDevices();
         const existing = devices[deviceId];
         if (!existing) return jsonResponse({ error: 'device_not_found' }, 404);
-        const { apnsToken: _removed, ...rest } = existing;
+        const { apnsToken: _removed, apnsEnvironment: _removedEnv, ...rest } = existing;
         devices[deviceId] = rest;
         await this.saveDevices(devices);
         return jsonResponse({ ok: true, deviceId, retired: true });

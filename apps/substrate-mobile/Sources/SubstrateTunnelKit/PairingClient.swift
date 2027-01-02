@@ -287,11 +287,40 @@ public actor RelayControlPlaneClient {
         )
     }
 
-    public func setPushToken(identityJWT: String, deviceId: String, token: Data?) async throws {
+    public static var detectedApnsEnvironment: String {
+        if let raw = Bundle.main.object(forInfoDictionaryKey: "SubstrateAPSEnvironment") as? String {
+            switch raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+            case "development", "sandbox":
+                return "sandbox"
+            case "production":
+                return "production"
+            default:
+                break
+            }
+        }
+        #if DEBUG
+        return "sandbox"
+        #else
+        return "production"
+        #endif
+    }
+
+    public func setPushToken(
+        identityJWT: String,
+        deviceId: String,
+        token: Data?,
+        environment: String? = RelayControlPlaneClient.detectedApnsEnvironment
+    ) async throws {
         guard deviceId.range(of: "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$", options: .regularExpression) != nil else {
             throw ControlPlaneError.invalidURL
         }
-        let body = token.map { bytes in ["apnsToken": bytes.map { String(format: "%02x", $0) }.joined()] }
+        let body: [String: String]? = token.map { bytes in
+            var payload = ["apnsToken": bytes.map { String(format: "%02x", $0) }.joined()]
+            if let environment, environment == "sandbox" || environment == "production" {
+                payload["environment"] = environment
+            }
+            return payload
+        }
         let _: JSONValue = try await requestJSON(method: token == nil ? "DELETE" : "POST",
             path: "/v1/devices/\(deviceId)/push-token", bearerToken: identityJWT, jsonBody: body)
     }
