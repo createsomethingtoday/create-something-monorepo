@@ -1,0 +1,352 @@
+namespace complete_search_core
+
+pub const DEFAULT_NAMESPACE: str = "cs-complete-d-238407bab8a3423b8c6c819e6657cfe7"
+pub const DEFAULT_REVISION: str = "6309f33fd90df7d3bd3afb62a325ffb7c93afa88"
+pub const DEFAULT_BASE_URL: str = "https://gcp-us-central1.turbopuffer.com"
+pub const DEFAULT_LIMIT: u64 = 3
+pub const MAX_LIMIT: u64 = 12
+pub const RRF_K: f64 = 60.0
+
+@derive(Copy, std.Eq, std.Show)
+pub enum SearchMode {
+    Hybrid,
+    Semantic,
+    Lexical,
+}
+
+@derive(std.Eq, std.Show)
+pub struct CliConfig {
+    pub query: Option<str> = .None,
+    pub path: Option<str> = .None,
+    pub limit: u64 = DEFAULT_LIMIT,
+    pub mode: SearchMode = .Hybrid,
+    pub r#namespace: Option<str> = .None,
+    pub revision: Option<str> = .None,
+    pub key_file: Option<str> = .None,
+    pub base_url: Option<str> = .None,
+}
+
+@derive(std.Eq, std.Show)
+pub struct ArgError {
+    pub message: str,
+}
+
+pub fn parse_args(args: Vec<str>) -> CliConfig fails { ArgError } {
+    let cfg = CliConfig {}
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i]
+        if a == "--limit" {
+            if i + 1 >= args.len() {
+                fail ArgError { message: "Missing value for --limit" }
+            }
+            i += 1
+            let parsed = std.num.parse_u64(args[i]) catch {
+                _ => fail ArgError { message: "Invalid --limit: must be an integer between 1 and 12" }
+            }
+            if parsed < 1 || parsed > MAX_LIMIT {
+                fail ArgError { message: "Invalid --limit: must be between 1 and 12" }
+            }
+            cfg.limit = parsed
+        } else if a == "--mode" {
+            if i + 1 >= args.len() {
+                fail ArgError { message: "Missing value for --mode" }
+            }
+            i += 1
+            let m = args[i]
+            if m == "hybrid" {
+                cfg.mode = .Hybrid
+            } else if m == "semantic" {
+                cfg.mode = .Semantic
+            } else if m == "lexical" {
+                cfg.mode = .Lexical
+            } else {
+                fail ArgError { message: "Invalid --mode '$m': expected hybrid, semantic, or lexical" }
+            }
+        } else if a == "--path" {
+            if i + 1 >= args.len() {
+                fail ArgError { message: "Missing value for --path" }
+            }
+            i += 1
+            if args[i].trim().is_empty() {
+                fail ArgError { message: "--path must not be empty" }
+            }
+            cfg.path = .Some(args[i].clone())
+        } else if a == "--namespace" {
+            if i + 1 >= args.len() {
+                fail ArgError { message: "Missing value for --namespace" }
+            }
+            i += 1
+            cfg.r#namespace = .Some(args[i].clone())
+        } else if a == "--revision" {
+            if i + 1 >= args.len() {
+                fail ArgError { message: "Missing value for --revision" }
+            }
+            i += 1
+            cfg.revision = .Some(args[i].clone())
+        } else if a == "--key-file" {
+            if i + 1 >= args.len() {
+                fail ArgError { message: "Missing value for --key-file" }
+            }
+            i += 1
+            cfg.key_file = .Some(args[i].clone())
+        } else if a == "--base-url" {
+            if i + 1 >= args.len() {
+                fail ArgError { message: "Missing value for --base-url" }
+            }
+            i += 1
+            cfg.base_url = .Some(args[i].clone())
+        } else if a == "--json" {
+            fail ArgError { message: "--json is unsupported (JSON output is unconditional)" }
+        } else if a == "-h" || a == "--help" {
+            fail ArgError { message: "Usage: cs-complete-search (QUERY | --path PATH) [--limit 1..12] [--mode hybrid|semantic|lexical]" }
+        } else if a.starts_with("-") {
+            fail ArgError { message: "Unknown option: $a" }
+        } else {
+            if cfg.query.is_some() {
+                fail ArgError { message: "Unexpected extra positional argument: $a" }
+            }
+            if a.trim().is_empty() {
+                fail ArgError { message: "Query must not be empty" }
+            }
+            cfg.query = .Some(a.clone())
+        }
+        i += 1
+    }
+
+    if cfg.query.is_some() && cfg.path.is_some() {
+        fail ArgError { message: "Specify either QUERY or --path PATH, not both" }
+    }
+    if cfg.query.is_none() && cfg.path.is_none() {
+        fail ArgError { message: "Usage: cs-complete-search (QUERY | --path PATH) [--limit 1..12] [--mode hybrid|semantic|lexical]" }
+    }
+    cfg
+}
+
+fn include_attrs_json() -> str {
+    "[\"path\",\"blob\",\"revision\",\"start_line\",\"end_line\",\"start_byte\",\"end_byte\",\"text\",\"sha256\",\"kind\",\"mode\",\"bytes\",\"search_text\"]"
+}
+
+fn json_str(s: str) -> str {
+    std.json.encode(s)
+}
+
+pub fn build_request_json(cfg: CliConfig) -> str {
+    let attrs = include_attrs_json()
+    match cfg.path {
+        .Some(p) => {
+            let ep = json_str(p)
+            let lim = std.text.show(cfg.limit)
+            "{\"queries\":[{\"filters\":[\"path\",\"Eq\",$ep],\"top_k\":$lim,\"include_attributes\":$attrs}]}"
+        }
+        .None => {
+            let q = match cfg.query {
+                .Some(v) => v,
+                .None => "",
+            }
+            let eq = json_str(q)
+            let bm25 = "{\"rank_by\":[\"search_text\",\"BM25\",$eq],\"top_k\":12,\"include_attributes\":$attrs}"
+            let ann = "{\"rank_by\":[\"search_text\",\"ANN\",[\"Embed\",$eq]],\"top_k\":12,\"include_attributes\":$attrs}"
+            match cfg.mode {
+                .Hybrid => "{\"queries\":[$bm25,$ann]}",
+                .Lexical => "{\"queries\":[$bm25]}",
+                .Semantic => "{\"queries\":[$ann]}",
+            }
+        }
+    }
+}
+
+@derive(std.Json)
+pub struct ActivePointer {
+    pub r#namespace: str = "",
+    pub revision: str = "",
+}
+
+@derive(std.Json)
+pub struct TpufRow {
+    pub id: str = "",
+    pub path: str = "",
+    pub blob: str = "",
+    pub revision: str = "",
+    pub start_line: u64 = 0,
+    pub end_line: u64 = 0,
+    pub start_byte: u64 = 0,
+    pub end_byte: u64 = 0,
+    pub text: str = "",
+    pub sha256: str = "",
+    pub kind: str = "",
+    pub mode: str = "",
+    pub bytes: u64 = 0,
+}
+
+@derive(std.Json)
+pub struct TpufResultGroup {
+    pub rows: Vec<TpufRow> = [],
+}
+
+@derive(std.Json)
+pub struct TpufMultiResponse {
+    pub results: Vec<TpufResultGroup> = [],
+}
+
+@derive(std.Json)
+pub struct SearchHit {
+    pub id: str,
+    pub path: str,
+    pub blob: str,
+    pub revision: str,
+    pub indexed_at_revision: str,
+    pub citation: str,
+    pub start_line: u64,
+    pub end_line: u64,
+    pub start_byte: u64,
+    pub end_byte: u64,
+    pub text: str,
+    pub sha256: str,
+    pub kind: str,
+    pub mode: str,
+    pub bytes: u64,
+}
+
+@derive(std.Json)
+pub struct SearchOutput {
+    pub r#namespace: str,
+    pub revision: str,
+    pub hits: Vec<SearchHit>,
+}
+
+struct ScoredRow {
+    row: TpufRow,
+    score: f64,
+    order: u64,
+}
+
+fn short_rev(rev: str) -> str {
+    if rev.len() > 12 {
+        let end = rev.floor_char_boundary(12)
+        rev[0..end].clone()
+    } else {
+        rev.clone()
+    }
+}
+
+fn make_citation(row: TpufRow, fallback_rev: str) -> str {
+    let r = if row.revision.is_empty() { fallback_rev } else { row.revision }
+    let sr = short_rev(r)
+    if row.start_line > 0 && row.end_line >= row.start_line {
+        "${row.path}:${row.start_line}-${row.end_line}@$sr"
+    } else {
+        "${row.path}@$sr"
+    }
+}
+
+pub fn fuse_and_format(
+    response_json: str,
+    ns: str,
+    revision: str,
+    exact_path: Option<str>,
+    limit: u64,
+) -> str fails { std.json.Bad } {
+    let parsed = std.json.decode<TpufMultiResponse>(response_json)?
+    let index_by_id = Map.new<str, u64>()
+    let scored: Vec<ScoredRow> = []
+    let seen_order: u64 = 0
+
+    for group in parsed.results {
+        let rank: u64 = 1
+        for row in group.rows {
+            let weight: f64 = 1.0 / (RRF_K + rank.to_f64())
+            match exact_path {
+                .Some(ep) => {
+                    if row.path == ep {
+                        weight = weight * 2.0
+                    }
+                }
+                .None => {}
+            }
+            let key = if row.id.is_empty() {
+                "${row.path}:${row.start_line}:${row.end_line}"
+            } else {
+                row.id.clone()
+            }
+            match index_by_id.lookup(key) {
+                .Some(idx) => {
+                    scored[idx].score = scored[idx].score + weight
+                }
+                .None => {
+                    let idx = scored.len()
+                    let _ = index_by_id.insert(move key, idx)
+                    scored.push(ScoredRow {
+                        row: row.clone(),
+                        score: weight,
+                        order: seen_order,
+                    })
+                    seen_order += 1
+                }
+            }
+            rank += 1
+        }
+    }
+
+    // Simple deterministic selection sort descending by score, then ascending by order
+    let n = scored.len()
+    let i: u64 = 0
+    while i < n {
+        let best = i
+        let j = i + 1
+        while j < n {
+            if scored[j].score > scored[best].score
+                || (scored[j].score == scored[best].score && scored[j].order < scored[best].order)
+            {
+                best = j
+            }
+            j += 1
+        }
+        if best != i {
+            let tmp_row = scored[i].row.clone()
+            let tmp_score = scored[i].score
+            let tmp_order = scored[i].order
+            scored[i].row = scored[best].row.clone()
+            scored[i].score = scored[best].score
+            scored[i].order = scored[best].order
+            scored[best].row = move tmp_row
+            scored[best].score = tmp_score
+            scored[best].order = tmp_order
+        }
+        i += 1
+    }
+
+    let hits: Vec<SearchHit> = []
+    let k: u64 = 0
+    while k < scored.len() && k < limit {
+        let r = scored[k].row.clone()
+        let rev_val = if r.revision.is_empty() { revision.clone() } else { r.revision.clone() }
+        let cit = make_citation(r, revision)
+        hits.push(SearchHit {
+            id: r.id.clone(),
+            path: r.path.clone(),
+            blob: r.blob.clone(),
+            revision: rev_val,
+            indexed_at_revision: revision.clone(),
+            citation: move cit,
+            start_line: r.start_line,
+            end_line: r.end_line,
+            start_byte: r.start_byte,
+            end_byte: r.end_byte,
+            text: r.text.clone(),
+            sha256: r.sha256.clone(),
+            kind: r.kind.clone(),
+            mode: r.mode.clone(),
+            bytes: r.bytes,
+        })
+        k += 1
+    }
+
+    let out = SearchOutput {
+        r#namespace: ns.clone(),
+        revision: revision.clone(),
+        hits: move hits,
+    }
+    let raw = std.json.encode(out)
+    std.json.format_pretty(raw)?
+}

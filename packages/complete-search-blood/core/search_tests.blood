@@ -1,0 +1,72 @@
+namespace complete_search_core
+
+test "parse_args defaults to hybrid mode and limit 3" {
+    let cfg = parse_args(["identity worker oauth"])?
+    assert(cfg.query == .Some("identity worker oauth"))
+    assert(cfg.path == .None)
+    assert(cfg.limit == 3)
+    assert(cfg.mode == .Hybrid)
+}
+
+test "parse_args supports --path, --limit, and --mode" {
+    let cfg = parse_args(["--path", "AGENTS.md", "--limit", "5", "--mode", "lexical"])?
+    assert(cfg.path == .Some("AGENTS.md"))
+    assert(cfg.query == .None)
+    assert(cfg.limit == 5)
+    assert(cfg.mode == .Lexical)
+}
+
+test "parse_args rejects --json, out-of-range limit, and conflicting query/--path" {
+    let r1: Option<CliConfig> = try parse_args(["test", "--json"])
+    assert(r1.is_none())
+
+    let r2: Option<CliConfig> = try parse_args(["test", "--limit", "0"])
+    assert(r2.is_none())
+
+    let r3: Option<CliConfig> = try parse_args(["test", "--limit", "13"])
+    assert(r3.is_none())
+
+    let r4: Option<CliConfig> = try parse_args(["test", "--path", "AGENTS.md"])
+    assert(r4.is_none())
+
+    let r5: Option<CliConfig> = try parse_args([])
+    assert(r5.is_none())
+}
+
+test "build_request_json builds hybrid BM25 + ANN Embed query" {
+    let cfg = CliConfig {
+        query: .Some("oauth \"pkce\""),
+        limit: 3,
+        mode: .Hybrid,
+    }
+    let body = build_request_json(cfg)
+    assert(body.contains("\"BM25\""))
+    assert(body.contains("\"ANN\""))
+    assert(body.contains("\"Embed\""))
+    assert(body.contains("oauth \\\"pkce\\\""))
+    assert(body.contains("\"search_text\""))
+}
+
+test "build_request_json builds exact path filter" {
+    let cfg = CliConfig {
+        path: .Some("AGENTS.md"),
+        limit: 4,
+    }
+    let body = build_request_json(cfg)
+    assert(body.contains("\"filters\":[\"path\",\"Eq\",\"AGENTS.md\"]"))
+    assert(body.contains("\"top_k\":4"))
+}
+
+test "fuse_and_format applies RRF, strips search_text, and adds citation" {
+    let resp = "{\"results\":[{\"rows\":[{\"id\":\"a\",\"path\":\"a.ts\",\"start_line\":1,\"end_line\":10,\"text\":\"alpha\",\"search_text\":\"hidden\"},{\"id\":\"b\",\"path\":\"b.ts\",\"start_line\":5,\"end_line\":12,\"text\":\"beta\",\"search_text\":\"hidden\"}]},{\"rows\":[{\"id\":\"b\",\"path\":\"b.ts\",\"start_line\":5,\"end_line\":12,\"text\":\"beta\",\"search_text\":\"hidden\"},{\"id\":\"c\",\"path\":\"c.ts\",\"start_line\":2,\"end_line\":3,\"text\":\"gamma\",\"search_text\":\"hidden\"}]}]}"
+    let out = fuse_and_format(resp, "ns-test", "6309f33fd90df7d3bd3afb62a325ffb7c93afa88", .None, 2)?
+    assert(!out.contains("search_text"))
+    assert(out.contains("\"namespace\": \"ns-test\""))
+    assert(out.contains("\"indexed_at_revision\": \"6309f33fd90df7d3bd3afb62a325ffb7c93afa88\""))
+    assert(out.contains("\"citation\": \"b.ts:5-12@6309f33fd90d\""))
+    // Row b appears in both BM25 (#2) and ANN (#1) so it should outrank a (#1 only) and c (#2 only)
+    let pos_b = out.find("\"id\": \"b\"")?
+    let pos_a = out.find("\"id\": \"a\"")?
+    assert(pos_b < pos_a)
+    assert(!out.contains("\"id\": \"c\""))
+}
