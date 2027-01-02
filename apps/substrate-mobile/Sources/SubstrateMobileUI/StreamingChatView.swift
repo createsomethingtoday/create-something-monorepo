@@ -22,61 +22,120 @@ public struct StreamingChatView: View {
     public var body: some View {
         VStack(spacing: 0) {
             ScrollViewReader { proxy in
-                VStack(spacing: 0) {
-                    headerBar(proxy)
-                    Divider().overlay(SubstrateTheme.hairline)
+                ZStack(alignment: .bottomTrailing) {
                     conversation(proxy)
+                    if !followsLatest {
+                        Button {
+                            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+                                proxy.scrollTo(Target.bottom, anchor: .bottom)
+                            }
+                        } label: {
+                            Image(systemName: "arrow.down.to.line")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(SubstrateTheme.actionInk)
+                                .frame(width: 36, height: 36)
+                                .background(SubstrateTheme.actionFill, in: Circle())
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Jump to latest")
+                        .accessibilityIdentifier("chat.jumpToLatest")
+                        .help("Jump to latest")
+                        .padding(.trailing, 12)
+                        .padding(.bottom, 8)
+                    }
                 }
             }
 
             if let error = model.errorBanner {
-                Label(error, systemImage: "exclamationmark.triangle")
-                    .font(.caption)
-                    .foregroundStyle(SubstrateTheme.danger)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 16).padding(.vertical, 8)
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                    Text(error)
+                        .font(.caption.weight(.medium))
+                }
+                .foregroundStyle(SubstrateTheme.danger)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .background(SubstrateTheme.danger.opacity(0.08))
             }
-            Divider().overlay(SubstrateTheme.hairline)
             if model.isLiveMode, let host = model.selectedHost, host.connectionMode == .offline {
                 Button {
                     Task { await model.selectHost(host.id) }
                 } label: {
                     Label("Reconnect to \(host.label)", systemImage: "arrow.clockwise")
-                        .frame(maxWidth: .infinity, minHeight: 44)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(SubstrateTheme.ink)
+                .buttonStyle(SubstratePrimaryButtonStyle())
                 .disabled(model.isConnecting || model.isRefreshing || model.isSending)
-                .padding(12)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
             } else if model.canCompose || model.isSending || (!model.composerDraft.isEmpty && model.selectedHost?.capabilityTier == .operatorTier) {
                 composerBar
             } else {
-                Label(model.composerUnavailableReason, systemImage: "eye")
-                    .font(.footnote).padding()
+                HStack(spacing: 8) {
+                    Image(systemName: "eye")
+                        .font(.caption)
+                    Text(model.composerUnavailableReason)
+                        .font(.footnote)
+                }
+                .foregroundStyle(SubstrateTheme.secondaryInk)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 14)
+                .padding(.horizontal, 16)
             }
         }
-        .background(SubstrateTheme.surface)
+        .background(SubstrateTheme.paper)
         .navigationTitle(model.activeChatSummary?.title ?? "Chat")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                navTitleView
+            }
+        }
         #endif
+    }
+
+    private var navTitleView: some View {
+        let isConnected = model.selectedHost?.connectionMode == .relayE2EE || model.selectedHost?.connectionMode == .lanDirect
+        let modeLabel = model.selectedHost?.connectionMode == .relayE2EE
+            ? "E2EE"
+            : (model.selectedHost?.connectionMode.rawValue ?? "Offline")
+        let botName = model.activeChatSummary.flatMap { chat in
+            model.bots.first(where: { $0.botId == chat.botId })?.name
+        } ?? "Chat"
+        return VStack(spacing: 1) {
+            Text(botName)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(SubstrateTheme.ink)
+            HStack(spacing: 5) {
+                Circle()
+                    .fill(isConnected ? SubstrateTheme.replied : SubstrateTheme.offline)
+                    .frame(width: 6, height: 6)
+                Text("\(model.selectedHost?.label ?? "Offline") · \(modeLabel)")
+                    .font(.caption)
+                    .foregroundStyle(SubstrateTheme.secondaryInk)
+            }
+        }
     }
 
     private func conversation(_ proxy: ScrollViewProxy) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 14) {
                 if model.isLoadingHistory {
                     ProgressView("Loading conversation…")
                         .frame(maxWidth: .infinity)
+                        .padding(.vertical, 32)
                 } else if model.transcript.isEmpty {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("\(model.activeChatSummary?.title ?? "Start a conversation")")
-                            .font(.headline)
-                        Text(model.canCompose ? "Send a message to your bot on the connected host." : model.composerUnavailableReason)
-                            .font(.callout)
-                            .foregroundStyle(SubstrateTheme.secondaryInk)
-                    }
-                    .padding(.vertical, 16)
+                    SubstrateEmptyState(
+                        systemImage: "bubble.left.and.text.bubble.right",
+                        title: model.activeChatSummary?.title ?? "Start a conversation",
+                        message: model.canCompose
+                            ? "Send a message to your bot on the connected host."
+                            : model.composerUnavailableReason
+                    )
                 }
                 ForEach(model.transcript) { turn in
                     turnBubble(turn)
@@ -89,13 +148,20 @@ public struct StreamingChatView: View {
                             .font(.caption)
                             .foregroundStyle(SubstrateTheme.secondaryInk)
                     }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(SubstrateTheme.surface, in: Capsule())
+                    .overlay(Capsule().stroke(SubstrateTheme.hairline, lineWidth: 1))
                     .accessibilityElement(children: .combine)
                 }
                 ForEach(model.activeApprovalsForChat) { ticket in
                     approvalCard(ticket)
                 }
+                Color.clear.frame(height: 1).id(Target.bottom)
             }
-            .padding(16)
+            .padding(.horizontal, 16)
+            .padding(.top, 16)
+            .padding(.bottom, 6)
             .onGeometryChange(for: Viewport.self) { geometry in
                 let visible = geometry.bounds(of: .scrollView) ?? .zero
                 return Viewport(contentHeight: geometry.size.height,
@@ -112,7 +178,6 @@ public struct StreamingChatView: View {
                     followsLatest = new.nearBottom
                 }
             }
-            Color.clear.frame(height: 1).id(Target.bottom)
         }
         .background(SubstrateTheme.paper)
         .onChange(of: model.activeChatId, initial: true) { _, _ in
@@ -127,142 +192,145 @@ public struct StreamingChatView: View {
         }
     }
 
-    private func headerBar(_ proxy: ScrollViewProxy) -> some View {
-        HStack {
-            StatusDot(color: model.selectedHost?.connectionMode == .relayE2EE || model.selectedHost?.connectionMode == .lanDirect ? SubstrateTheme.working : SubstrateTheme.offline, pulsing: model.isSending)
-            Text(model.selectedHost?.label ?? "Offline")
-                .font(.caption.weight(.medium))
-                .foregroundStyle(SubstrateTheme.ink)
-            Text(model.selectedHost?.connectionMode == .relayE2EE ? "· E2EE" : "· \(model.selectedHost?.connectionMode.rawValue ?? "Offline")")
-                .font(.caption)
-                .foregroundStyle(SubstrateTheme.secondaryInk)
-            Spacer()
-            if let ratio = model.activeChatSummary?.contextUsageRatio {
-                PillBadge("\(Int((ratio * 100).rounded()))% ctx", tint: ratio >= 0.9 ? SubstrateTheme.danger : SubstrateTheme.secondaryInk)
-            }
-            if !followsLatest {
-                Button {
-                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
-                        proxy.scrollTo(Target.bottom, anchor: .bottom)
+    @ViewBuilder
+    private func formattedMarkdown(_ text: String, foreground: Color) -> some View {
+        let lines = text.components(separatedBy: "\n")
+        if lines.contains(where: { $0.hasPrefix("- ") }) {
+            VStack(alignment: .leading, spacing: 7) {
+                ForEach(Array(lines.enumerated()), id: \.offset) { _, rawLine in
+                    if rawLine.trimmingCharacters(in: .whitespaces).isEmpty {
+                        Color.clear.frame(height: 2)
+                    } else if rawLine.hasPrefix("- ") {
+                        let itemText = String(rawLine.dropFirst(2))
+                        let attributed = (try? AttributedString(markdown: itemText, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(itemText)
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text("•")
+                                .font(.callout.weight(.semibold))
+                                .foregroundStyle(foreground.opacity(0.65))
+                            Text(attributed)
+                                .font(.callout)
+                                .lineSpacing(3)
+                                .foregroundStyle(foreground)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    } else {
+                        let attributed = (try? AttributedString(markdown: rawLine, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(rawLine)
+                        Text(attributed)
+                            .font(.callout)
+                            .lineSpacing(3)
+                            .foregroundStyle(foreground)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                } label: {
-                    Image(systemName: "arrow.down.to.line")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(SubstrateTheme.surface)
-                        .frame(width: 32, height: 32)
-                        .background(SubstrateTheme.ink, in: Circle())
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Jump to latest")
-                .accessibilityIdentifier("chat.jumpToLatest")
-                .help("Jump to latest")
             }
+        } else {
+            let rendered = (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text)
+            Text(rendered)
+                .font(.callout)
+                .lineSpacing(3)
+                .foregroundStyle(foreground)
         }
-        .frame(minHeight: 44)
-        .padding(.leading, 16)
-        .padding(.trailing, followsLatest ? 16 : 6)
-        .background(SubstrateTheme.surface)
     }
 
     private func turnBubble(_ turn: ChatTurn) -> some View {
         let isUser = turn.role == .user
-        let rendered = (try? AttributedString(markdown: turn.markdown, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(turn.markdown)
+        let shape = UnevenRoundedRectangle(
+            topLeadingRadius: 16,
+            bottomLeadingRadius: isUser ? 16 : 5,
+            bottomTrailingRadius: isUser ? 5 : 16,
+            topTrailingRadius: 16,
+            style: .continuous
+        )
         return HStack {
-            if isUser { Spacer(minLength: 40) }
-            Text(rendered)
-                .font(.callout)
-                .foregroundStyle(isUser ? Color.white : SubstrateTheme.ink)
-                .padding(12)
-                .background(
-                    isUser ? SubstrateTheme.ink : SubstrateTheme.surface,
-                    in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .stroke(isUser ? Color.clear : SubstrateTheme.hairline, lineWidth: 1)
-                )
-            if !isUser { Spacer(minLength: 28) }
+            if isUser { Spacer(minLength: 44) }
+            VStack(alignment: isUser ? .trailing : .leading, spacing: 4) {
+                formattedMarkdown(turn.markdown, foreground: isUser ? SubstrateTheme.userBubbleInk : SubstrateTheme.ink)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 11)
+                    .background(isUser ? SubstrateTheme.userBubbleFill : SubstrateTheme.surface, in: shape)
+                    .overlay(shape.stroke(isUser ? SubstrateTheme.userBubbleBorder : SubstrateTheme.hairline, lineWidth: 1))
+                Text(RelativeTimestamp.string(fromMillis: turn.createdAt))
+                    .font(.caption.monospacedDigit().weight(.medium))
+                    .foregroundStyle(SubstrateTheme.secondaryInk)
+                    .padding(.horizontal, 6)
+            }
+            if !isUser { Spacer(minLength: 16) }
         }
+    }
+
+    private func humanActionTitle(_ raw: String) -> String {
+        raw.split(separator: "_")
+            .map { $0.prefix(1).uppercased() + $0.dropFirst() }
+            .joined(separator: " ")
     }
 
     private func approvalCard(_ ticket: ApprovalTicket) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                PillBadge("Approval required", tint: SubstrateTheme.attention)
-                Spacer()
-                Text(String(ticket.revisionDigest.prefix(14)))
-                    .font(.caption2.monospaced())
-                    .foregroundStyle(SubstrateTheme.secondaryInk)
-            }
-            Text(ticket.actionKind)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(SubstrateTheme.ink)
-            Text(ticket.summary)
-                .font(.caption)
-                .foregroundStyle(SubstrateTheme.secondaryInk)
-            if !model.isLiveMode && model.selectedHost?.capabilityTier == .operatorTier {
-                HStack(spacing: 10) {
-                    Button {
-                        Task { await model.decideApproval(ticket: ticket, approved: false) }
-                    } label: {
-                        Text("Decline")
-                            .font(.subheadline.weight(.medium))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 8)
-                            .background(SubstrateTheme.paper, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(SubstrateTheme.hairline, lineWidth: 1))
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(model.isSending)
-
-                    Button {
-                        Task { await model.decideApproval(ticket: ticket, approved: true) }
-                    } label: {
-                        Text("Approve")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Color.white)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 8)
-                            .background(SubstrateTheme.ink, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
+        HStack {
+            VStack(alignment: .leading, spacing: 10) {
+                PillBadge("Approval needed", tint: SubstrateTheme.attention, systemImage: "checkmark.shield")
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(ticket.summary)
+                        .font(.callout.weight(.semibold))
+                        .lineSpacing(3)
+                        .foregroundStyle(SubstrateTheme.ink)
+                    Text("Action: \(humanActionTitle(ticket.actionKind))")
+                        .font(.footnote)
+                        .foregroundStyle(SubstrateTheme.secondaryInk)
                 }
-                .disabled(model.isSending || (model.isLiveMode && model.selectedHost?.connectionMode == .offline))
+                if !model.isLiveMode && model.selectedHost?.capabilityTier == .operatorTier {
+                    HStack(spacing: 10) {
+                        Button("Decline") {
+                            Task { await model.decideApproval(ticket: ticket, approved: false) }
+                        }
+                        .buttonStyle(SubstrateSecondaryButtonStyle())
+                        .disabled(model.isSending)
+
+                        Button("Approve") {
+                            Task { await model.decideApproval(ticket: ticket, approved: true) }
+                        }
+                        .buttonStyle(SubstratePrimaryButtonStyle())
+                        .disabled(model.isSending || (model.isLiveMode && model.selectedHost?.connectionMode == .offline))
+                    }
+                    .padding(.top, 2)
+                }
             }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .substrateCard(cornerRadius: 16)
+            Spacer(minLength: 16)
         }
-        .padding(14)
-        .background(SubstrateTheme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(SubstrateTheme.attention.opacity(0.45), lineWidth: 1.2)
-        )
     }
 
     private var composerBar: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let isEmpty = model.composerDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return VStack(alignment: .leading, spacing: 8) {
             if !model.canCompose && !model.isSending {
                 Text(model.composerUnavailableReason + " Your draft is saved.")
-                    .font(.caption).foregroundStyle(SubstrateTheme.secondaryInk)
+                    .font(.caption)
+                    .foregroundStyle(SubstrateTheme.secondaryInk)
+                    .padding(.horizontal, 4)
             }
             if model.isSending && model.isLiveMode {
                 Text("Replies can take up to 150 seconds. Stop disconnects from the host to cancel.")
-                    .font(.caption).foregroundStyle(SubstrateTheme.secondaryInk)
+                    .font(.caption)
+                    .foregroundStyle(SubstrateTheme.secondaryInk)
+                    .padding(.horizontal, 4)
             }
-            HStack(spacing: 10) {
-                TextField("Message your bot…", text: $model.composerDraft, axis: .vertical)
+            HStack(alignment: .bottom, spacing: 8) {
+                TextField(
+                    "",
+                    text: $model.composerDraft,
+                    prompt: Text("Message your bot…").foregroundStyle(SubstrateTheme.secondaryInk),
+                    axis: .vertical
+                )
                     .accessibilityLabel("Message your bot")
                     .disabled(model.isSending || !model.canCompose)
                     .textFieldStyle(.plain)
+                    .font(.callout)
+                    .foregroundStyle(SubstrateTheme.ink)
                     .lineLimit(1...4)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 9)
-                    .background(SubstrateTheme.paper, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .stroke(SubstrateTheme.hairline, lineWidth: 1)
-                    )
+                    .padding(.leading, 14)
+                    .padding(.vertical, 10)
 
                 if model.isSending {
                     Button {
@@ -271,26 +339,38 @@ public struct StreamingChatView: View {
                         Label(model.isLiveMode ? "Stop & disconnect" : "Stop", systemImage: "stop.fill")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(SubstrateTheme.danger)
-                            .frame(minWidth: 44, minHeight: 44)
+                            .padding(.horizontal, 10)
+                            .frame(minWidth: 44, minHeight: 36)
+                            .background(SubstrateTheme.danger.opacity(0.12), in: Capsule())
                     }
                     .buttonStyle(.plain)
+                    .padding(.trailing, 4)
+                    .padding(.vertical, 3)
                     .accessibilityHint(model.isLiveMode ? "Closes the peer connection. Reconnect to check the host outcome." : "Stops this turn.")
                 } else {
                     Button {
                         Task { await model.sendMessage() }
                     } label: {
-                        Image(systemName: "arrow.up.circle.fill")
-                            .font(.title2)
-                            .frame(minWidth: 44, minHeight: 44)
-                            .foregroundStyle(model.composerDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? SubstrateTheme.offline : SubstrateTheme.ink)
+                        Image(systemName: "arrow.up")
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(isEmpty ? SubstrateTheme.disabledInk : SubstrateTheme.actionInk)
+                            .frame(width: 34, height: 34)
+                            .background(isEmpty ? SubstrateTheme.disabledFill : SubstrateTheme.actionFill, in: Circle())
+                            .frame(width: 40, height: 38)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .padding(.trailing, 3)
+                    .padding(.vertical, 2)
                     .accessibilityLabel("Send message")
-                    .disabled(!model.canCompose || model.isRefreshing || model.composerDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(!model.canCompose || model.isRefreshing || isEmpty)
                 }
             }
+            .substrateCard(cornerRadius: 24)
         }
-        .padding(12)
-        .background(SubstrateTheme.surface)
+        .padding(.horizontal, 16)
+        .padding(.top, 4)
+        .padding(.bottom, 10)
+        .background(SubstrateTheme.paper)
     }
 }

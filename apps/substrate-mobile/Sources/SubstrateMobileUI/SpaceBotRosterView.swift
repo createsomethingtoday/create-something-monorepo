@@ -10,87 +10,52 @@ public struct SpaceBotRosterView: View {
 
     public var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("SPACES")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(SubstrateTheme.secondaryInk)
-                        .tracking(0.8)
-
-                    ForEach(model.spaces) { space in
-                        let allowed = model.selectedHost?.policy.allows(spaceId: space.spaceId) == true
-                        Button {
-                            Task { await model.selectSpace(space.spaceId) }
-                        } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(space.name)
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(allowed ? SubstrateTheme.ink : SubstrateTheme.secondaryInk)
-                                    Text("\(space.botCount) bots")
-                                        .font(.caption)
-                                        .foregroundStyle(SubstrateTheme.secondaryInk)
-                                }
-                                Spacer()
-                                if allowed {
-                                    if model.selectedSpaceId == space.spaceId {
-                                        PillBadge("Active", tint: SubstrateTheme.ink)
-                                    }
-                                } else {
-                                    PillBadge("Local-only", tint: SubstrateTheme.attention)
-                                }
+            VStack(alignment: .leading, spacing: 20) {
+                if !model.spaces.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        SubstrateSectionHeader("Spaces")
+                        HStack(spacing: 10) {
+                            ForEach(model.spaces) { space in
+                                spaceCard(space)
                             }
-                            .padding(12)
-                            .background(SubstrateTheme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .stroke(model.selectedSpaceId == space.spaceId ? SubstrateTheme.ink : SubstrateTheme.hairline, lineWidth: 1)
-                            )
                         }
-                        .buttonStyle(.plain)
                     }
                 }
 
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("BOTS")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(SubstrateTheme.secondaryInk)
-                        .tracking(0.8)
+                VStack(alignment: .leading, spacing: 10) {
+                    SubstrateSectionHeader("Bots")
 
-                    ForEach(model.filteredBots) { bot in
-                        Button {
-                            Task { await model.openBot(botId: bot.botId) }
-                        } label: {
-                            HStack(spacing: 12) {
-                                StatusDot(color: botColor(bot.status), pulsing: bot.status == .working)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(bot.name)
-                                        .font(.body.weight(.medium))
-                                        .foregroundStyle(SubstrateTheme.ink)
-                                    Text("\(bot.roleTitle) · \(bot.modelLabel)")
-                                        .font(.caption)
-                                        .foregroundStyle(SubstrateTheme.secondaryInk)
+                    if model.filteredBots.isEmpty {
+                        SubstrateEmptyState(
+                            systemImage: "square.grid.2x2",
+                            title: model.selectedHost == nil ? "No host connected" : "No bots found",
+                            message: model.selectedHost == nil
+                                ? "Connect to a paired host or preview the demo host in Security."
+                                : "No bots match your current Space or search filter."
+                        )
+                    } else {
+                        VStack(spacing: 0) {
+                            ForEach(Array(model.filteredBots.enumerated()), id: \.element.id) { index, bot in
+                                Button {
+                                    Task { await model.openBot(botId: bot.botId) }
+                                } label: {
+                                    botRow(bot)
                                 }
-                                Spacer()
-                                if bot.unreadCount > 0 {
-                                    PillBadge("\(bot.unreadCount)", tint: SubstrateTheme.working)
+                                .buttonStyle(.plain)
+                                if index < model.filteredBots.count - 1 {
+                                    Divider()
+                                        .overlay(SubstrateTheme.hairline)
+                                        .padding(.leading, 66)
                                 }
-                                Image(systemName: "chevron.right")
-                                    .font(.caption)
-                                    .foregroundStyle(SubstrateTheme.secondaryInk)
                             }
-                            .padding(12)
-                            .background(SubstrateTheme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .stroke(SubstrateTheme.hairline, lineWidth: 1)
-                            )
                         }
-                        .buttonStyle(.plain)
+                        .substrateCard()
                     }
                 }
             }
-            .padding(16)
+            .padding(.horizontal, 16)
+            .padding(.top, 12)
+            .padding(.bottom, 28)
         }
         .background(SubstrateTheme.paper)
         .searchable(text: $model.searchQuery, prompt: "Find a bot")
@@ -98,6 +63,98 @@ public struct SpaceBotRosterView: View {
         .sheet(item: $model.conversationBot) { bot in
             SavedConversationsView(model: model, bot: bot)
         }
+    }
+
+    private func spaceCard(_ space: SpaceSummary) -> some View {
+        let allowed = model.selectedHost?.policy.allows(spaceId: space.spaceId) == true
+        let isActive = allowed && model.selectedSpaceId == space.spaceId
+        return Button {
+            Task { await model.selectSpace(space.spaceId) }
+        } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 4) {
+                    if isActive {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.caption)
+                            .foregroundStyle(SubstrateTheme.ink)
+                    } else if !allowed {
+                        Image(systemName: "lock.fill")
+                            .font(.caption2)
+                            .foregroundStyle(SubstrateTheme.attention)
+                    }
+                    Text(space.name)
+                        .font(.footnote.weight(.semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.88)
+                        .foregroundStyle(allowed ? SubstrateTheme.ink : SubstrateTheme.secondaryInk)
+                }
+                Text(allowed ? "\(space.botCount) bots" : "Local-only · \(space.botCount) bots")
+                    .font(.footnote)
+                    .lineLimit(1)
+                    .foregroundStyle(SubstrateTheme.secondaryInk)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 12)
+            .background(
+                isActive ? SubstrateTheme.selectedSurface : SubstrateTheme.surface,
+                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(isActive ? SubstrateTheme.strongBorder : SubstrateTheme.hairline, lineWidth: isActive ? 1.25 : 1)
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func botStatusLabel(_ status: BotAvailability) -> String {
+        switch status {
+        case .working: "Working"
+        case .replied: "Replied"
+        case .needsApproval: "Approval"
+        case .failed: "Failed"
+        case .idle: "Idle"
+        }
+    }
+
+    private func botRow(_ bot: BotSummary) -> some View {
+        let color = botColor(bot.status)
+        return HStack(spacing: 12) {
+            MonogramAvatar(name: bot.name, statusColor: color, pulsing: bot.status == .working, showStatusDot: false)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(bot.name)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(SubstrateTheme.ink)
+                Text(bot.roleTitle)
+                    .font(.footnote)
+                    .foregroundStyle(SubstrateTheme.secondaryInk)
+                    .lineLimit(1)
+                HStack(spacing: 4) {
+                    if bot.status == .needsApproval {
+                        Image(systemName: "checkmark.shield")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(color)
+                    }
+                    Text(bot.status == .needsApproval ? "Approval needed" : botStatusLabel(bot.status))
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(bot.status == .idle ? SubstrateTheme.secondaryInk : color)
+                }
+                .padding(.top, 1)
+            }
+            Spacer(minLength: 8)
+            if bot.unreadCount > 0 {
+                Text("\(bot.unreadCount) unread")
+                    .font(.caption.monospacedDigit().weight(.medium))
+                    .foregroundStyle(SubstrateTheme.secondaryInk)
+            }
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(SubstrateTheme.secondaryInk.opacity(0.65))
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 13)
+        .contentShape(Rectangle())
     }
 
     private func botColor(_ status: BotAvailability) -> Color {
@@ -123,12 +180,13 @@ struct SavedConversationsView: View {
                 } label: {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(chat.title)
-                            .foregroundStyle(.primary)
+                            .foregroundStyle(SubstrateTheme.ink)
                             .lineLimit(nil)
                             .fixedSize(horizontal: false, vertical: true)
                             .multilineTextAlignment(.leading)
                         Text(chat.turnCount == 1 ? "1 message" : "\(chat.turnCount) messages")
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.caption)
+                            .foregroundStyle(SubstrateTheme.secondaryInk)
                     }
                     .padding(.vertical, 6)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)

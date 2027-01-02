@@ -274,7 +274,7 @@ public final class SubstrateAppModel {
         errorBanner = nil
         loadSampleFixture()
         await refreshAll()
-        statusBanner = "Previewing local sample host (synthetic data)."
+        statusBanner = nil
         selectedTab = .inbox
     }
 

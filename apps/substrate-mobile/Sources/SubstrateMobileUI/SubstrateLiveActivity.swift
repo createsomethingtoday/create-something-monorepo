@@ -76,28 +76,32 @@ public struct SubstrateLiveActivityBannerView: View {
 
     public var body: some View {
         HStack(spacing: 12) {
-            StatusDot(color: accentColor, pulsing: snapshot.status == "working")
-            VStack(alignment: .leading, spacing: 2) {
+            Image(systemName: snapshot.status == "needs_approval" ? "checkmark.shield" : "bolt.fill")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(accentColor)
+                .frame(width: 40, height: 40)
+                .background(accentColor.opacity(0.13), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).stroke(accentColor.opacity(0.20), lineWidth: 1))
+            VStack(alignment: .leading, spacing: 3) {
                 Text("\(snapshot.botName) · \(statusTitle)")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(SubstrateTheme.ink)
-                Text("\(snapshot.hostLabel) · \(snapshot.spaceId)")
-                    .font(.caption)
+                Text(snapshot.spaceId.isEmpty ? snapshot.hostLabel : "\(snapshot.hostLabel) · \(snapshot.spaceId)")
+                    .font(.footnote)
                     .foregroundStyle(SubstrateTheme.secondaryInk)
             }
-            Spacer()
-            if snapshot.needsApprovalCount > 0 {
+            Spacer(minLength: 8)
+            if snapshot.needsApprovalCount > 1 {
                 PillBadge("\(snapshot.needsApprovalCount) pending", tint: SubstrateTheme.attention)
+            } else if snapshot.needsApprovalCount == 1 {
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(SubstrateTheme.secondaryInk.opacity(0.65))
             } else if snapshot.activeTurnCount > 0 {
                 PillBadge("\(snapshot.activeTurnCount) active", tint: SubstrateTheme.working)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(SubstrateTheme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(SubstrateTheme.hairline, lineWidth: 1)
-        )
+        .padding(14)
+        .substrateCard(cornerRadius: 16)
     }
 }
