@@ -61,6 +61,17 @@ struct IdentityConnectionView: View {
                 .tint(SubstrateTheme.ink)
                 .disabled(email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || password.isEmpty)
             }
+            if model.isDemoPreview {
+                Button("Exit Demo Preview") {
+                    Task { await model.exitDemoPreview() }
+                }
+                .buttonStyle(.bordered)
+            } else if model.selectedHost == nil {
+                Button("Preview Demo Host") {
+                    Task { await model.enterDemoPreview() }
+                }
+                .buttonStyle(.bordered)
+            }
             if model.isConnecting { ProgressView("Contacting server…") }
         }
         .disabled(model.isConnecting)

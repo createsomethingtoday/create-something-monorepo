@@ -76,7 +76,8 @@ public final class SubstrateAppModel {
     public var selectedTab: AppTab = .inbox
     public var searchQuery: String = ""
 
-    private let dispatcher: HostRpcDispatcher?
+    private var dispatcher: HostRpcDispatcher?
+    public private(set) var isDemoPreview = false
     private let identity = IdentityAuthClient()
     private let controlPlane = RelayControlPlaneClient()
     private let keyStore = AppleKeychainKeyStore()
@@ -189,6 +190,10 @@ public final class SubstrateAppModel {
             selectedTab = .security
             return
         }
+        loadSampleFixture()
+    }
+
+    private func loadSampleFixture() {
         let now = Int64(Date().timeIntervalSince1970 * 1000)
         self.hosts = [
             PairedHostItem(
@@ -213,6 +218,8 @@ public final class SubstrateAppModel {
             )
         ]
         self.selectedHostId = "host_mac_studio"
+        self.selectedSpaceId = "create-something"
+        self.activeChatId = "chat_canon_1"
         self.pendingRemoteRequests = [
             PendingRemoteRequestSummary(
                 requestId: "req_demo_linux",
@@ -257,6 +264,39 @@ public final class SubstrateAppModel {
         ]
     }
 
+    public func enterDemoPreview() async {
+        guard !isConnecting else { return }
+        let oldRPC = liveRPC
+        liveRPC = nil
+        await oldRPC?.close()
+        dispatcher = HostRpcDispatcher(seed: .sample())
+        isDemoPreview = true
+        errorBanner = nil
+        loadSampleFixture()
+        await refreshAll()
+        statusBanner = "Previewing local sample host (synthetic data)."
+        selectedTab = .inbox
+    }
+
+    public func exitDemoPreview() async {
+        guard isDemoPreview, !isConnecting else { return }
+        dispatcher = nil
+        isDemoPreview = false
+        hosts = []
+        pairedDevices = []
+        pendingRemoteRequests = []
+        selectedHostId = ""
+        selectedSpaceId = ""
+        activeChatId = ""
+        clearRemoteContent()
+        statusBanner = nil
+        errorBanner = nil
+        if isSignedIn {
+            try? await refreshRegistration()
+        }
+        selectedTab = .security
+    }
+
     public func signIn(email: String, password: String) async {
         guard isLiveMode, !isSignedIn, !isConnecting else { return }
         isConnecting = true
@@ -294,6 +334,10 @@ public final class SubstrateAppModel {
         let oldRPC = liveRPC
         liveRPC = nil
         await oldRPC?.close()
+        if isDemoPreview {
+            dispatcher = nil
+            isDemoPreview = false
+        }
         identitySession = nil
         signedInEmail = nil
         peerDevice = nil
