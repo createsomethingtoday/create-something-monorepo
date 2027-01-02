@@ -41,6 +41,7 @@ public struct PairingAndSecurityView: View {
             .padding(.top, 12)
             .padding(.bottom, 40)
         }
+        .scrollDismissesKeyboard(.interactively)
         .background(SubstrateTheme.paper)
         .navigationTitle("Security")
     }

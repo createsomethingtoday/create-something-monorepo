@@ -7,6 +7,7 @@ public struct StreamingChatView: View {
     @State private var followsLatest = true
     @State private var viewport: Viewport?
     @State private var showModelPicker = false
+    @FocusState private var isComposerFocused: Bool
 
     private enum Target: Hashable { case bottom }
 
@@ -98,6 +99,7 @@ public struct StreamingChatView: View {
             if model.canCompose && model.activeBot != nil {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
+                        isComposerFocused = false
                         Task { await model.startNewChat() }
                     } label: {
                         Image(systemName: "square.and.pencil")
@@ -179,6 +181,10 @@ public struct StreamingChatView: View {
             .padding(.horizontal, 16)
             .padding(.top, 16)
             .padding(.bottom, 6)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                isComposerFocused = false
+            }
             .onGeometryChange(for: Viewport.self) { geometry in
                 let visible = geometry.bounds(of: .scrollView) ?? .zero
                 return Viewport(contentHeight: geometry.size.height,
@@ -196,6 +202,7 @@ public struct StreamingChatView: View {
                 }
             }
         }
+        .scrollDismissesKeyboard(.interactively)
         .background(SubstrateTheme.paper)
         .onChange(of: model.activeChatId, initial: true) { _, _ in
             followsLatest = true
@@ -336,6 +343,7 @@ public struct StreamingChatView: View {
             if let activeModel = model.effectiveModel() {
                 HStack(spacing: 8) {
                     Button {
+                        isComposerFocused = false
                         showModelPicker = true
                     } label: {
                         HStack(spacing: 5) {
@@ -378,6 +386,7 @@ public struct StreamingChatView: View {
                     prompt: Text("Message your bot…").foregroundStyle(SubstrateTheme.secondaryInk),
                     axis: .vertical
                 )
+                    .focused($isComposerFocused)
                     .accessibilityLabel("Message your bot")
                     .disabled(model.isSending || !model.canCompose)
                     .textFieldStyle(.plain)
@@ -404,6 +413,7 @@ public struct StreamingChatView: View {
                     .accessibilityHint(model.isLiveMode ? "Closes the peer connection. Reconnect to check the host outcome." : "Stops this turn.")
                 } else {
                     Button {
+                        isComposerFocused = false
                         Task { await model.sendMessage() }
                     } label: {
                         Image(systemName: "arrow.up")
