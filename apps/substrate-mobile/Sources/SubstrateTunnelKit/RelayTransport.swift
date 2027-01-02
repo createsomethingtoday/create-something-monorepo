@@ -166,6 +166,7 @@ public actor RelayPeerClient {
     private let deviceId: String
     private let sessionId: String
     private let keys: DeviceKeyPair
+    private var direct: (any DirectResponsePath)?
     private var cipher: E2EESessionCipher?
     private var nextSeq = 1
     private var lastIncomingSeq = 0
@@ -176,13 +177,15 @@ public actor RelayPeerClient {
         hostId: String,
         deviceId: String,
         sessionId: String,
-        keys: DeviceKeyPair
+        keys: DeviceKeyPair,
+        direct: (any DirectResponsePath)? = nil
     ) {
         self.connection = connection
         self.hostId = hostId
         self.deviceId = deviceId
         self.sessionId = sessionId
         self.keys = keys
+        self.direct = direct
     }
 
     public func authenticate() async throws {
@@ -228,6 +231,33 @@ public actor RelayPeerClient {
     }
 
     public func call(_ request: RPCRequest) async throws -> RPCResponse {
+        var outgoing = request
+        if direct != nil { outgoing.acceptsDirectResponse = true }
+        let response = try await exchange(outgoing)
+        guard let digest = response.directDigest else { return response }
+        guard let path = direct, let cipher, digest.utf8.count == 64 else {
+            throw RelayTransportError.protocolError("unexpected_direct_receipt")
+        }
+        let sequence = lastIncomingSeq
+        if let data = await path.take(digest), direct != nil,
+           data.count <= RelayConstants.maxCipherFrameBytes, DirectDigest.of(data) == digest,
+           let frame = try? JSONDecoder().decode(OpaqueCipherFrame.self, from: data),
+           frame.type == "cipher", frame.sessionId == sessionId, frame.seq == sequence,
+           let payload = try? cipher.open(RPCResponse.self, frame: frame),
+           payload.id == request.id, payload.directDigest == nil {
+            return payload
+        }
+        // Fetch the completed result. Never replay the original method.
+        direct = nil
+        await path.close()
+        return try await exchange(RPCRequest(
+            id: request.id,
+            method: "p2p.recover",
+            params: ["digest": .string(digest)]
+        ))
+    }
+
+    private func exchange(_ request: RPCRequest) async throws -> RPCResponse {
         while cipher == nil {
             let control = try await connection.receive()
             try handleControlMessage(control)
@@ -257,7 +287,11 @@ public actor RelayPeerClient {
                 throw RelayTransportError.replayDetected(seq: cipherFrame.seq)
             }
             lastIncomingSeq = cipherFrame.seq
-            return try activeCipher.open(RPCResponse.self, frame: cipherFrame)
+            let response = try activeCipher.open(RPCResponse.self, frame: cipherFrame)
+            guard response.id == request.id else {
+                throw RelayTransportError.protocolError("rpc_response_id_mismatch")
+            }
+            return response
         }
     }
 
@@ -293,7 +327,10 @@ public actor RelayPeerClient {
     }
 
     public func close() async {
+        let path = direct
+        direct = nil
         await connection.close(code: 1000, reason: "client_closed")
+        await path?.close()
     }
 }
 
@@ -302,6 +339,8 @@ public actor RelayHostBridge {
         let generation = UUID()
         let context: PeerAccessContext
         let cipher: E2EESessionCipher
+        var direct: (any DirectResponsePath)?
+        var saved: (digest: String, response: RPCResponse)?
         var lastIncomingSeq: Int = 0
         var nextOutgoingSeq: Int = 1
     }
@@ -311,6 +350,7 @@ public actor RelayHostBridge {
     private let deviceId: String
     private let keys: DeviceKeyPair
     private let leaseEpoch: Int
+    private let directFactory: @Sendable (String, String) -> (any DirectResponsePath)?
     private let dispatcher: HostRpcDispatcher
     private var peers: [String: ActivePeerState] = [:]
     private var requests: [UUID: (sessionId: String, task: Task<Void, Never>)] = [:]
@@ -324,7 +364,8 @@ public actor RelayHostBridge {
         deviceId: String,
         keys: DeviceKeyPair,
         leaseEpoch: Int,
-        dispatcher: HostRpcDispatcher
+        dispatcher: HostRpcDispatcher,
+        directFactory: @escaping @Sendable (String, String) -> (any DirectResponsePath)? = { _, _ in nil }
     ) {
         self.connection = connection
         self.hostId = hostId
@@ -332,6 +373,7 @@ public actor RelayHostBridge {
         self.keys = keys
         self.leaseEpoch = leaseEpoch
         self.dispatcher = dispatcher
+        self.directFactory = directFactory
     }
 
     public func authenticate() async throws {
@@ -421,11 +463,12 @@ public actor RelayHostBridge {
     }
 
     private func removePeer(_ sessionId: String) async {
-        peers.removeValue(forKey: sessionId)
+        let path = peers.removeValue(forKey: sessionId)?.direct
         let pending = requests.filter { $0.value.sessionId == sessionId }
         // Keep ownership until each cancelled task unwinds and removes itself.
         for request in pending.values { request.task.cancel() }
         await dispatcher.cancelSession(sessionId)
+        await path?.close()
     }
 
     private func removeAllPeers() async {
@@ -458,7 +501,8 @@ public actor RelayHostBridge {
                 capabilityTier: tier,
                 isLocalTrusted: false
             ),
-            cipher: cipher
+            cipher: cipher,
+            direct: directFactory(deviceId, sessionId)
         )
     }
 
@@ -474,7 +518,20 @@ public actor RelayHostBridge {
         }
         // Commit inbound replay state before suspending or spawning any work.
         peer.lastIncomingSeq = frame.seq
+        let saved = peer.saved
+        peer.saved = nil
         peers[sessionId] = peer
+        if request.method == "p2p.recover" {
+            guard let saved,
+                  request.params["digest"] == .string(saved.digest),
+                  saved.response.id == request.id else {
+                await removePeer(sessionId)
+                return
+            }
+            let recovery = RPCRequest(id: request.id, method: "p2p.recover")
+            try await sendResponse(saved.response, request: recovery, sessionId: sessionId, generation: peer.generation)
+            return
+        }
         let id = UUID()
         let context = peer.context
         let generation = peer.generation
@@ -514,7 +571,20 @@ public actor RelayHostBridge {
                 return
             }
         }
-        let replyText = String(data: try sealedReply.encodedData(), encoding: .utf8)!
+        var bytes = try sealedReply.encodedData()
+        if request.acceptsDirectResponse == true, let path = peer.direct,
+           response.error == nil, request.id.utf8.count <= 256,
+           bytes.count <= 48 * 1024,
+           (try? peer.cipher.open(RPCResponse.self, frame: sealedReply))?.error == nil,
+           await path.offer(bytes) {
+            guard peers[sessionId]?.generation == generation else { return }
+            let digest = DirectDigest.of(bytes)
+            peers[sessionId]?.saved = (digest, response)
+            var receipt = RPCResponse(id: request.id)
+            receipt.directDigest = digest
+            bytes = try peer.cipher.seal(receipt, sessionId: sessionId, seq: outSeq).encodedData()
+        }
+        let replyText = String(decoding: bytes, as: UTF8.self)
         try await connection.send(text: replyText)
     }
 

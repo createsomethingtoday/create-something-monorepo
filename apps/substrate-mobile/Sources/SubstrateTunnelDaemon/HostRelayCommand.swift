@@ -3,6 +3,8 @@ import CryptoKit
 import SubstrateTunnelKit
 
 #if os(macOS)
+import Darwin
+
 enum HostRelayCommandError: Error, CustomStringConvertible {
     case invalidArguments
     case unverifiedRoster
@@ -28,13 +30,14 @@ struct HostRelayOptions {
     let deviceId: String?
     let pairFromStdin: Bool
     let liveBots: Bool
+    let scopedPolicyURL: URL?
 
     init(arguments: [String]) throws {
         var values: [String: String] = [:]
         var pair = false
         var live = false
         var index = 0
-        let valueOptions: Set<String> = ["--host-id", "--roster-dir", "--host-label", "--device-id"]
+        let valueOptions: Set<String> = ["--host-id", "--roster-dir", "--host-label", "--device-id", "--scoped-policy"]
         while index < arguments.count {
             let option = arguments[index]
             if option == "--live-bots", !live {
@@ -70,6 +73,7 @@ struct HostRelayOptions {
         self.hostLabel = label
         self.deviceId = values["--device-id"]
         self.pairFromStdin = pair
+        self.scopedPolicyURL = values["--scoped-policy"].map { URL(fileURLWithPath: $0) }
         self.liveBots = live
     }
 
@@ -82,8 +86,10 @@ struct HostRelayOptions {
 actor ScopedHostConnection: WebSocketConnection {
     private let upstream: any WebSocketConnection
     private let liveBots: Bool
+    private let scopedEnabled: Bool
 
-    init(upstream: any WebSocketConnection, liveBots: Bool) {
+    init(upstream: any WebSocketConnection, liveBots: Bool, scopedEnabled: Bool = false) {
+        self.scopedEnabled = scopedEnabled
         self.upstream = upstream
         self.liveBots = liveBots
     }
@@ -111,7 +117,7 @@ actor ScopedHostConnection: WebSocketConnection {
     private func scoped(_ peer: [String: Any]) -> [String: Any] {
         var result = peer
         let granted = peer["capabilityTier"] as? String
-        let canSend = liveBots && granted == CapabilityTier.operatorTier.rawValue
+        let canSend = (liveBots || scopedEnabled) && granted == CapabilityTier.operatorTier.rawValue
         result["capabilityTier"] = (canSend ? CapabilityTier.operatorTier : .observer).rawValue
         // This command opts in only CREATE SOMETHING, never Webflow.
         result["allowedSpaces"] = ((peer["allowedSpaces"] as? [String]) ?? []).filter { $0 == "create-something" }
@@ -134,6 +140,20 @@ func verifiedLibrary(_ directory: URL) throws -> Data {
 
 func serveRelay(arguments: [String]) async throws {
     let options = try HostRelayOptions(arguments: arguments)
+    let scoped: ScopedHostWorkloads?
+    if let url = options.scopedPolicyURL {
+        let fd = open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+        guard fd >= 0 else { throw ScopedHostError.invalidPolicy }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        defer { try? handle.close() }
+        var metadata = stat()
+        guard fstat(fd, &metadata) == 0, (metadata.st_mode & S_IFMT) == S_IFREG,
+              metadata.st_uid == getuid(), (metadata.st_mode & 0o022) == 0,
+              metadata.st_size <= 65_536 else { throw ScopedHostError.invalidPolicy }
+        let bytes = try handle.read(upToCount: 65_537) ?? Data()
+        guard bytes.count <= 65_536 else { throw ScopedHostError.invalidPolicy }
+        scoped = try ScopedHostWorkloads(policy: JSONDecoder().decode(ScopedHostPolicy.self, from: bytes))
+    } else { scoped = nil }
     let library = try verifiedLibrary(options.rosterDirectory)
     let executor = options.liveBots ? try CodexBotExecutor(library: library) : nil
     let seed = try RosterSnapshotLoader.load(
@@ -160,7 +180,7 @@ func serveRelay(arguments: [String]) async throws {
         }
         let pairing = try await RelayControlPlaneClient().startQRPairing(
             identityJWT: token, hostId: options.hostId, hostLabel: options.hostLabel,
-            keys: keys, policy: .defaultCreateSomething, capabilityTier: options.liveBots ? .operatorTier : .observer
+            keys: keys, policy: .defaultCreateSomething, capabilityTier: (options.liveBots || scoped != nil) ? .operatorTier : .observer
         )
         deviceId = pairing.hostDeviceId
         // The pairing URI is intentionally shown to the local operator for scanning.
@@ -189,13 +209,14 @@ func serveRelay(arguments: [String]) async throws {
     } else {
         dispatcher = HostRpcDispatcher(seed: seed)
     }
+    if let scoped { await dispatcher.configureScopedWorkloads(scoped) }
     let epoch = try await keyStore.incrementLeaseEpoch(hostId: options.hostId)
     await dispatcher.updateLeaseEpoch(epoch)
     var url = URLComponents(url: RelayConstants.defaultRelayURL, resolvingAgainstBaseURL: false)!
     url.path = "/v1/hosts/\(options.hostId)/ws"
     url.queryItems = [URLQueryItem(name: "role", value: "host")]
     guard let endpoint = url.url else { throw HostRelayCommandError.invalidArguments }
-    let connection = ScopedHostConnection(upstream: URLSessionWebSocketConnection(url: endpoint), liveBots: options.liveBots)
+    let connection = ScopedHostConnection(upstream: URLSessionWebSocketConnection(url: endpoint), liveBots: options.liveBots, scopedEnabled: scoped != nil)
     let bridge = RelayHostBridge(
         connection: connection, hostId: options.hostId, deviceId: deviceId, keys: keys,
         leaseEpoch: epoch, dispatcher: dispatcher
@@ -203,7 +224,8 @@ func serveRelay(arguments: [String]) async throws {
     do {
         try await bridge.authenticate()
         let mode = options.liveBots ? "live Codex chat for operators, encrypted local history" : "read-only snapshot"
-        FileHandle.standardError.write(Data("Relay authenticated: \(mode). Approvals and handoff disabled.\n".utf8))
+        let scopedMode = scoped == nil ? "scoped workloads disabled" : "scoped host diagnostics enabled by local policy"
+        FileHandle.standardError.write(Data("Relay authenticated: \(mode); \(scopedMode). Approvals and handoff disabled.\n".utf8))
         let heartbeat = Task {
             while !Task.isCancelled {
                 do {

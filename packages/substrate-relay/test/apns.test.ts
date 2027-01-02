@@ -339,3 +339,162 @@ test('APNs gateway delivers 200 and automatically retires HTTP 410 tokens in Dev
   assert.equal(remove.status, 200);
   assert.equal((await remove.json() as { retired: boolean }).retired, true);
 });
+
+test('per-device APNs environment routes sandbox and production targets independently and rejects invalid values', async () => {
+  const { pem } = await createTestApnsKey();
+  const issuer = await createTestEs256Issuer();
+  const harness = createTestRelayHarness();
+  const verifier = new IdentityVerifier({
+    fetchFn: async () => new Response(JSON.stringify({ keys: [issuer.jwk] }), { status: 200 }),
+    nowFn: harness.now,
+  });
+  const worker = createRelayWorker({ identityVerifier: verifier, nowFn: harness.now });
+  const nowSec = Math.floor(harness.now() / 1000);
+  const ownerJwt = await issuer.mintJwt({
+    iss: 'https://id.createsomething.space',
+    aud: 'substrate-blood',
+    sub: 'usr_apns_env',
+    email: 'micah@createsomething.io',
+    email_verified: true,
+    kind: 'identity_access_token',
+    session_version: 2,
+    iat: nowSec - 10,
+    exp: nowSec + 900,
+  });
+  const hostKeys = await generateDeviceKeyBundle();
+  const devPhoneKeys = await generateDeviceKeyBundle();
+  const prodPhoneKeys = await generateDeviceKeyBundle();
+  const hostId = 'host_apns_env';
+
+  async function pairPeer(keys: Awaited<ReturnType<typeof generateDeviceKeyBundle>>, label: string) {
+    const start = (await (await worker.fetch(
+      new Request('https://relay.createsomething.space/v1/pairing/qr/start', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${ownerJwt}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          hostId,
+          hostLabel: 'Mac Studio',
+          hostEd25519PublicKey: hostKeys.ed25519PublicKeyB64,
+          hostX25519PublicKey: hostKeys.x25519PublicKeyB64,
+          allowedSpaces: ['create-something'],
+          capabilityTier: 'observer',
+        }),
+      }),
+      harness.env,
+    )).json()) as { pairingId: string; nonce: string; hostDeviceId: string };
+    const claimed = (await (await worker.fetch(
+      new Request('https://relay.createsomething.space/v1/pairing/qr/claim', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${ownerJwt}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          pairingId: start.pairingId,
+          nonce: start.nonce,
+          label,
+          ed25519PublicKey: keys.ed25519PublicKeyB64,
+          x25519PublicKey: keys.x25519PublicKeyB64,
+        }),
+      }),
+      harness.env,
+    )).json()) as { device: { deviceId: string } };
+    return { hostDeviceId: start.hostDeviceId, deviceId: claimed.device.deviceId };
+  }
+
+  const devPeer = await pairPeer(devPhoneKeys, 'Debug iPhone');
+  const prodPeer = await pairPeer(prodPhoneKeys, 'App Store iPhone');
+  const devToken = 'c'.repeat(64);
+  const prodToken = 'd'.repeat(64);
+
+  // Reject invalid environment values.
+  const badEnv = await worker.fetch(
+    new Request(`https://relay.createsomething.space/v1/devices/${devPeer.deviceId}/push-token`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${ownerJwt}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ apnsToken: devToken, environment: 'staging' }),
+    }),
+    harness.env,
+  );
+  assert.equal(badEnv.status, 400);
+
+  // Register debug device explicitly as sandbox, and App Store device with omitted environment (falls back to config.sandbox=false).
+  assert.equal((await worker.fetch(
+    new Request(`https://relay.createsomething.space/v1/devices/${devPeer.deviceId}/push-token`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${ownerJwt}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ apnsToken: devToken, environment: 'sandbox' }),
+    }),
+    harness.env,
+  )).status, 200);
+  assert.equal((await worker.fetch(
+    new Request(`https://relay.createsomething.space/v1/devices/${prodPeer.deviceId}/push-token`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${ownerJwt}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ apnsToken: prodToken }),
+    }),
+    harness.env,
+  )).status, 200);
+
+  const calls: string[] = [];
+  const gateway = new ApnsPushGateway(
+    {
+      teamId: 'TEAM123456',
+      keyId: 'KEY9876543',
+      privateKeyPem: pem,
+      topic: 'agency.createsomething.substrate.mobile',
+      sandbox: false,
+    },
+    {
+      nowFn: harness.now,
+      fetchFn: async (input) => {
+        calls.push(String(input));
+        return new Response(null, { status: 200 });
+      },
+    },
+  );
+
+  const relayState = createMemoryState();
+  await relayState.storage.put('host_id', hostId);
+  await relayState.storage.put('owner_sub', 'usr_apns_env');
+  const relayDO = new HostRelayDO(relayState, harness.env, {
+    webSocketPairFactory: createMockWebSocketPair,
+    upgradeResponseFactory: createMockUpgradeResponse,
+    apnsGateway: gateway,
+    nowFn: harness.now,
+  });
+
+  const ts = harness.now();
+  const nonce = base64UrlEncode(new Uint8Array(16).fill(9));
+  const targetIds = [devPeer.deviceId, prodPeer.deviceId].sort();
+  const sig = await signEd25519(
+    hostKeys.ed25519PrivateKey,
+    pushNotifyTranscript({
+      hostId,
+      deviceId: devPeer.hostDeviceId,
+      category: 'turn_completed',
+      spaceId: 'create-something',
+      targetDeviceIds: targetIds,
+      timestamp: ts,
+      nonce,
+    }),
+  );
+
+  const pushRes = await relayDO.fetch(
+    new Request('https://relay.internal/internal/push', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        hostId,
+        deviceId: devPeer.hostDeviceId,
+        targetDeviceIds: targetIds,
+        category: 'turn_completed',
+        spaceId: 'create-something',
+        timestamp: ts,
+        nonce,
+        signature: sig,
+      }),
+    }),
+  );
+  assert.equal(pushRes.status, 202);
+  assert.equal(calls.length, 2);
+  assert.ok(calls.includes(`https://api.sandbox.push.apple.com/3/device/${devToken}`));
+  assert.ok(calls.includes(`https://api.push.apple.com/3/device/${prodToken}`));
+});

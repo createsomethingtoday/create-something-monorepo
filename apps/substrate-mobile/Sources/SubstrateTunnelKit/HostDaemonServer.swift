@@ -149,6 +149,9 @@ public actor HostRpcDispatcher {
 
     private let history: (any LiveHistoryStore)?
     private let archiveCounts: [String: Int]
+    private var scopedWorkloads: ScopedHostWorkloads?
+
+    public func configureScopedWorkloads(_ workloads: ScopedHostWorkloads) { self.scopedWorkloads = workloads }
 
     public init(seed: HostBackendSeed = .sample(), initialLeaseEpoch: Int = 1, executor: (any LiveBotExecutor)? = nil) {
         self.init(seed: seed, initialLeaseEpoch: initialLeaseEpoch, executor: executor, store: nil, restored: [])
@@ -210,6 +213,15 @@ public actor HostRpcDispatcher {
     }
 
     public func dispatch(_ request: RPCRequest, context: PeerAccessContext) async -> RPCResponse {
+        if ScopedHostWorkloads.methods.contains(request.method) {
+            guard let scopedWorkloads else {
+                return RPCResponse(id: request.id, error: RPCError(code: -32003, message: "scoped_workloads_disabled"))
+            }
+            return await scopedWorkloads.dispatch(request, context: context)
+        }
+        if scopedWorkloads != nil && executor == nil && ["chat.send", "chat.stop", "approval.decide", "handoff.transfer"].contains(request.method) {
+            return RPCResponse(id: request.id, error: RPCError(code: -32003, message: "live_write_denied"))
+        }
         guard context.capabilityTier.allows(rpcMethod: request.method, isLocalTrusted: context.isLocalTrusted) else {
             return RPCResponse(id: request.id, error: RPCError(code: -32003, message: "capability_denied:\(request.method)"))
         }

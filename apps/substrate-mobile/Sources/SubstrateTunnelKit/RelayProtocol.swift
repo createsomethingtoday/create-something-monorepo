@@ -53,6 +53,8 @@ public enum CapabilityTier: String, Codable, Sendable, CaseIterable, Equatable {
         case "status.get", "spaces.list", "bots.list", "chats.list", "chats.history",
              "inbox.list", "chat.subscribe", "inbox.subscribe", "lan.hint":
             return true
+        case "workload.run", "artifact.chunk", "mcp.read":
+            return self == .operatorTier
         case "chat.send", "chat.stop", "approval.decide", "handoff.transfer":
             return self == .operatorTier || self == .fullLocalOptIn
         default:
@@ -324,6 +326,7 @@ public struct RPCRequest: Codable, Sendable, Equatable {
     public let id: String
     public let method: String
     public let params: [String: JSONValue]
+    public var acceptsDirectResponse: Bool?
 
     public init(id: String = UUID().uuidString, method: String, params: [String: JSONValue] = [:]) {
         self.jsonrpc = "2.0"
@@ -348,6 +351,7 @@ public struct RPCResponse: Codable, Sendable, Equatable {
     public let id: String
     public let result: JSONValue?
     public let error: RPCError?
+    public var directDigest: String?
 
     public init(id: String, result: JSONValue? = nil, error: RPCError? = nil) {
         self.jsonrpc = "2.0"

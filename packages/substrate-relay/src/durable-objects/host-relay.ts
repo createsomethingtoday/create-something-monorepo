@@ -29,7 +29,7 @@ import {
   randomTokenBase64Url,
   verifyEd25519,
 } from '../crypto/webcrypto.js';
-import { ApnsPushGateway, resolveApnsConfig } from '../push/apns.js';
+import { ApnsPushGateway, resolveApnsConfig, type ApnsDispatchTarget } from '../push/apns.js';
 import type { RegisteredDevice } from './device-registry.js';
 
 export type DeviceLookupFn = (ownerSub: string, deviceId: string) => Promise<RegisteredDevice | null>;
@@ -331,7 +331,7 @@ export class HostRelayDO {
       }
 
       let validTargetCount = 0;
-      const apnsTargets: Array<{ deviceId: string; apnsToken: string }> = [];
+      const apnsTargets: ApnsDispatchTarget[] = [];
       for (const targetId of payload.targetDeviceIds) {
         const target = await this.deviceLookup(bound.ownerSub, targetId);
         if (!target || target.role !== 'peer' || target.revokedAt !== undefined ||
@@ -347,7 +347,11 @@ export class HostRelayDO {
         }
         validTargetCount += 1;
         if (target.apnsToken) {
-          apnsTargets.push({ deviceId: target.deviceId, apnsToken: target.apnsToken });
+          apnsTargets.push({
+            deviceId: target.deviceId,
+            apnsToken: target.apnsToken,
+            ...(target.apnsEnvironment ? { apnsEnvironment: target.apnsEnvironment } : {}),
+          });
         }
       }
 

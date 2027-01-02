@@ -28,7 +28,7 @@ public struct SubstrateRootView: View {
                 NavigationStack {
                     StreamingChatView(model: model)
                 }
-                .tabItem { Label("Chat", systemImage: "bubble.left.and.text.bubble.right") }
+                .tabItem { Label("Chat", systemImage: "bubble.left") }
                 .tag(SubstrateAppModel.AppTab.chat)
 
                 NavigationStack {
@@ -53,7 +53,6 @@ public struct SubstrateRootView: View {
                 lockOverlay
             }
         }
-        .preferredColorScheme(.light)
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { wasBackgrounded = true }
             if phase == .active && wasBackgrounded {
@@ -63,45 +62,89 @@ public struct SubstrateRootView: View {
         }
         .safeAreaInset(edge: .top) {
             if let error = model.errorBanner, model.selectedTab != .chat {
-                banner(error, color: SubstrateTheme.danger) { model.errorBanner = nil }
+                toastBanner(
+                    error,
+                    systemImage: "exclamationmark.triangle.fill",
+                    fill: SubstrateTheme.dangerFill,
+                    ink: SubstrateTheme.dangerInk,
+                    bordered: false
+                ) { model.errorBanner = nil }
             } else if model.errorBanner == nil, let info = model.statusBanner {
-                banner(info, color: SubstrateTheme.ink) { model.statusBanner = nil }
+                toastBanner(
+                    info,
+                    systemImage: "info.circle",
+                    fill: SubstrateTheme.surface,
+                    ink: SubstrateTheme.secondaryInk,
+                    bordered: true
+                ) { model.statusBanner = nil }
             }
         }
     }
 
-    private func banner(_ text: String, color: Color, dismiss: @escaping () -> Void) -> some View {
-        HStack {
+    private func toastBanner(
+        _ text: String,
+        systemImage: String,
+        fill: Color,
+        ink: Color,
+        bordered: Bool,
+        dismiss: @escaping () -> Void
+    ) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: systemImage)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(ink)
             Text(text)
                 .font(.caption.weight(.medium))
-                .foregroundStyle(Color.white)
-            Spacer()
+                .foregroundStyle(bordered ? SubstrateTheme.ink : ink)
+                .lineLimit(1)
+            Spacer(minLength: 6)
             Button(action: dismiss) {
                 Image(systemName: "xmark")
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(Color.white.opacity(0.8))
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(ink)
+                    .frame(width: 28, height: 28)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("Dismiss notice")
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .background(color)
+        .padding(.leading, 12)
+        .padding(.trailing, 6)
+        .padding(.vertical, 5)
+        .background(fill, in: Capsule())
+        .overlay(Capsule().stroke(bordered ? SubstrateTheme.hairline : Color.clear, lineWidth: 1))
+        .padding(.horizontal, 16)
+        .padding(.top, 2)
     }
 
     private var lockOverlay: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: 18) {
             Image(systemName: "faceid")
-                .font(.system(size: 42))
+                .font(.system(size: 36, weight: .light))
                 .foregroundStyle(SubstrateTheme.ink)
-            Text("Substrate Blood Locked")
-                .font(.headline)
-            Button("Unlock") {
+                .frame(width: 76, height: 76)
+                .background(SubstrateTheme.surface, in: Circle())
+                .overlay(Circle().stroke(SubstrateTheme.hairline, lineWidth: 1))
+
+            VStack(spacing: 6) {
+                Text("Substrate Locked")
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(SubstrateTheme.ink)
+                Text("Authenticate to access paired hosts and encrypted history.")
+                    .font(.subheadline)
+                    .foregroundStyle(SubstrateTheme.secondaryInk)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 32)
+            }
+
+            Button("Unlock with Face ID") {
                 Task { await model.unlockWithBiometrics() }
             }
-            .buttonStyle(.borderedProminent)
-            .tint(SubstrateTheme.ink)
+            .buttonStyle(SubstratePrimaryButtonStyle())
+            .frame(maxWidth: 240)
+            .padding(.top, 4)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(SubstrateTheme.paper.opacity(0.98))
+        .background(SubstrateTheme.paper.ignoresSafeArea())
     }
 }

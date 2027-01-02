@@ -6,65 +6,144 @@ import UserNotifications
 
 struct IdentityConnectionView: View {
     @Bindable var model: SubstrateAppModel
+    var compactDemo: Bool = false
     @State private var email = ""
     @State private var password = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("CREATE SOMETHING IDENTITY")
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(SubstrateTheme.secondaryInk)
-            if let signedInEmail = model.signedInEmail {
-                Text(signedInEmail).font(.subheadline)
-                Text("Claim a host pairing URI below to register this phone, then choose a host. Refreshing devices disconnects the current host.")
-                    .font(.caption)
-                    .foregroundStyle(SubstrateTheme.secondaryInk)
-                #if os(iOS)
-                if let id = model.notificationDeviceID {
-                    Button("Enable Notifications") {
-                        Task {
-                            do {
-                                guard try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) else {
-                                    model.errorBanner = "Notifications are off in Settings."
-                                    return
+        VStack(alignment: .leading, spacing: 10) {
+            SubstrateSectionHeader("Identity", detail: model.signedInEmail == nil ? "Signed out" : "Verified")
+
+            VStack(alignment: .leading, spacing: 12) {
+                if let signedInEmail = model.signedInEmail {
+                    HStack(spacing: 10) {
+                        Image(systemName: "checkmark.seal.fill")
+                            .font(.subheadline)
+                            .foregroundStyle(SubstrateTheme.replied)
+                        Text(signedInEmail)
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(SubstrateTheme.ink)
+                    }
+                    Text("Claim a host pairing URI below to register this phone, then choose a host. Refreshing devices disconnects the current host.")
+                        .font(.caption)
+                        .foregroundStyle(SubstrateTheme.secondaryInk)
+                    #if os(iOS)
+                    if let id = model.notificationDeviceID {
+                        HStack(spacing: 10) {
+                            Button("Enable Notifications") {
+                                Task {
+                                    do {
+                                        guard try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) else {
+                                            model.errorBanner = "Notifications are off in Settings."
+                                            return
+                                        }
+                                        guard model.notificationDeviceID == id else { return }
+                                        UIApplication.shared.registerForRemoteNotifications()
+                                    } catch { model.errorBanner = "Could not request notifications." }
                                 }
-                                guard model.notificationDeviceID == id else { return }
-                                UIApplication.shared.registerForRemoteNotifications()
-                            } catch { model.errorBanner = "Could not request notifications." }
+                            }
+                            .buttonStyle(SubstrateSecondaryButtonStyle())
+
+                            Button("Remove") {
+                                UIApplication.shared.unregisterForRemoteNotifications()
+                                Task { await model.updatePushToken(nil, deviceID: id) }
+                            }
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(SubstrateTheme.danger)
+                            .padding(.horizontal, 12)
+                            .frame(minHeight: 44)
+                            .background(SubstrateTheme.danger.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                         }
                     }
-                    Button("Remove Notifications") {
-                        UIApplication.shared.unregisterForRemoteNotifications()
-                        Task { await model.updatePushToken(nil, deviceID: id) }
+                    #endif
+                    HStack(spacing: 10) {
+                        Button("Refresh Devices") { Task { await model.refreshDevices() } }
+                            .buttonStyle(SubstrateSecondaryButtonStyle())
+                        Button("Sign Out") { Task { await model.signOut() } }
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(SubstrateTheme.danger)
+                            .frame(minHeight: 44)
+                            .padding(.horizontal, 14)
+                            .background(SubstrateTheme.danger.opacity(0.10), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    }
+                } else if compactDemo {
+                    Text("Previewing local synthetic host. Exit preview to sign in with your CREATE SOMETHING account.")
+                        .font(.subheadline)
+                        .foregroundStyle(SubstrateTheme.secondaryInk)
+                } else {
+                    Text("Sign in to connect to your registered hosts.")
+                        .font(.subheadline)
+                        .foregroundStyle(SubstrateTheme.secondaryInk)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Email")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(SubstrateTheme.secondaryInk)
+                        TextField(
+                            "",
+                            text: $email,
+                            prompt: Text("you@createsomething.io").foregroundStyle(SubstrateTheme.secondaryInk)
+                        )
+                            .textContentType(.username)
+                            .autocorrectionDisabled()
+                            .textFieldStyle(.plain)
+                            .font(.subheadline)
+                            .foregroundStyle(SubstrateTheme.ink)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 11)
+                            .background(SubstrateTheme.surfaceMuted, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).stroke(SubstrateTheme.hairline, lineWidth: 1))
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Password")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(SubstrateTheme.secondaryInk)
+                        SecureField(
+                            "",
+                            text: $password,
+                            prompt: Text("Enter password").foregroundStyle(SubstrateTheme.secondaryInk)
+                        )
+                            .textContentType(.password)
+                            .textFieldStyle(.plain)
+                            .font(.subheadline)
+                            .foregroundStyle(SubstrateTheme.ink)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 11)
+                            .background(SubstrateTheme.surfaceMuted, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).stroke(SubstrateTheme.hairline, lineWidth: 1))
+                    }
+                    Button("Sign In") {
+                        let credential = password
+                        password = ""
+                        Task { await model.signIn(email: email, password: credential) }
+                    }
+                    .buttonStyle(SubstratePrimaryButtonStyle())
+                    .disabled(email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || password.isEmpty)
+                }
+
+                if model.isDemoPreview {
+                    Button("Exit Demo Preview") {
+                        Task { await model.exitDemoPreview() }
+                    }
+                    .buttonStyle(SubstrateSecondaryButtonStyle())
+                } else if model.selectedHost == nil {
+                    Button("Preview Demo Host") {
+                        Task { await model.enterDemoPreview() }
+                    }
+                    .buttonStyle(SubstrateSecondaryButtonStyle())
+                }
+
+                if model.isConnecting {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text("Contacting server…")
+                            .font(.caption)
+                            .foregroundStyle(SubstrateTheme.secondaryInk)
                     }
                 }
-                #endif
-                HStack {
-                    Button("Refresh Devices") { Task { await model.refreshDevices() } }
-                    Spacer()
-                    Button("Sign Out") { Task { await model.signOut() } }
-                }
-            } else {
-                Text("Sign in to connect to your registered hosts.")
-                    .font(.subheadline)
-                TextField("Email", text: $email)
-                    .textContentType(.username)
-                    .autocorrectionDisabled()
-                SecureField("Password", text: $password)
-                    .textContentType(.password)
-                Button("Sign In") {
-                    let credential = password
-                    password = ""
-                    Task { await model.signIn(email: email, password: credential) }
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(SubstrateTheme.ink)
-                .disabled(email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || password.isEmpty)
             }
-            if model.isConnecting { ProgressView("Contacting server…") }
+            .disabled(model.isConnecting)
+            .padding(14)
+            .substrateCard()
         }
-        .disabled(model.isConnecting)
-        .padding(14)
-        .background(SubstrateTheme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }

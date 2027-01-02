@@ -16,14 +16,14 @@ ENVIRONMENT = "production"
 IDENTITY_ISSUER = "https://id.createsomething.space"
 IDENTITY_AUDIENCE = "substrate-blood"
 ALLOW_ANY_AUTHENTICATED = "false"
-ALLOWED_EMAILS = "micah@createsomething.io"
+ALLOWED_EMAILS = "micah@createsomething.io,app-review-substrate@createsomething.io"
 #
 # Configure APNs push gateway secrets when enabling Phase 3 live iOS pushes:
 # APNS_TEAM_ID = ""
 # APNS_KEY_ID = ""
 # APNS_PRIVATE_KEY_P8 = "" (wrangler secret put APNS_PRIVATE_KEY_P8)
 APNS_TOPIC = "agency.createsomething.substrate.mobile"
-APNS_SANDBOX = "true" # set "false" for production App Store / TestFlight builds
+APNS_SANDBOX = "false" # default for production App Store / TestFlight builds; debug clients send per-token environment="sandbox"
 
 [[durable_objects.bindings]]
 name = "DEVICE_REGISTRY"

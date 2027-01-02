@@ -1,0 +1,1 @@
+{"name":"substrate-browser-peer","private":true,"type":"module","scripts":{"test":"node --test adapter.test.mjs"}}
