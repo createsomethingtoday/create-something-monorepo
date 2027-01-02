@@ -9,7 +9,7 @@ Start with one real request and the decision the guidance should help someone ma
 
 ## Trace the decision
 
-Preserve the original request, the entry point the operator had, what the agent actually did, and the correction or dated source change. Use a bounded CTX search for earlier rationale and inspect the event. Verify the decision against the owning artifact, its revision and, for current external claims, the live source. Identify the first step where an agent could reasonably take the wrong route. If evidence is missing or conflicting, record the open question and who can settle it.
+Preserve the original request, the entry point the operator had, what the agent actually did, and the correction or dated source change. Use `cs-context` (`cs-complete-search`, Git/Linear, or session threads) for earlier rationale and inspect the owning record. Verify the decision against the owning artifact, its revision and, for current external claims, the live source. Identify the first step where an agent could reasonably take the wrong route. If evidence is missing or conflicting, record the open question and who can settle it.
 
 ## Pick the smallest repair
 
