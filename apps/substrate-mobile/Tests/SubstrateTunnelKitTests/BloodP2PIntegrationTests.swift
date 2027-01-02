@@ -37,10 +37,15 @@ private actor CountingDropPath: DirectResponsePath {
     func close() async { await inner.close() }
 }
 
-@Test("Two-process native Blood P2P carries E2EE Substrate RPC, recovers loss without reexecution, preserves legacy clients, denies webflow, and revokes cleanly")
+@Test(
+    "Two-process native Blood P2P carries E2EE Substrate RPC, recovers loss without reexecution, preserves legacy clients, denies webflow, and revokes cleanly",
+    .enabled(
+        if: FileManager.default.isExecutableFile(atPath: bloodSidecarBinary().path),
+        "Requires built native sidecar at apps/substrate-mobile/blood-p2p/.build/substrate-blood-p2p (run blood-p2p/build.sh)"
+    )
+)
 func bloodP2PEndToEndIntegration() async throws {
     let binary = bloodSidecarBinary()
-    try #require(FileManager.default.isExecutableFile(atPath: binary.path))
 
     let hostKeys = DeviceKeyPair()
     let peerKeys = DeviceKeyPair()
