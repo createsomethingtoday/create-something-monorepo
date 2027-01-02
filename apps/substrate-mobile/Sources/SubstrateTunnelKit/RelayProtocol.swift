@@ -51,11 +51,11 @@ public enum CapabilityTier: String, Codable, Sendable, CaseIterable, Equatable {
         case "vault.edit", "vault.read", "connector.grant", "mac.accessibility", "mac.screen_capture":
             return false
         case "status.get", "spaces.list", "bots.list", "chats.list", "chats.history",
-             "inbox.list", "chat.subscribe", "inbox.subscribe", "lan.hint":
+             "inbox.list", "models.list", "chat.subscribe", "inbox.subscribe", "lan.hint":
             return true
         case "workload.run", "artifact.chunk", "mcp.read":
             return self == .operatorTier
-        case "chat.send", "chat.stop", "approval.decide", "handoff.transfer":
+        case "chat.send", "chat.stop", "chats.create", "approval.decide", "handoff.transfer":
             return self == .operatorTier || self == .fullLocalOptIn
         default:
             return false
@@ -605,4 +605,147 @@ public struct LanEndpointHint: Codable, Sendable, Equatable {
         self.certFingerprintSHA256 = certFingerprintSHA256
         self.expiresAt = expiresAt
     }
+}
+
+// MARK: - Build 211/212 Model & Provider Parity Contracts
+
+public enum ModelProviderKind: String, Codable, Sendable, Equatable, CaseIterable, Identifiable {
+    case antigravity
+    case codex
+    case claude
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .antigravity: "Antigravity"
+        case .codex: "Codex"
+        case .claude: "Claude"
+        }
+    }
+}
+
+public enum ReasoningEffortLevel: String, Codable, Sendable, Equatable, CaseIterable, Identifiable {
+    case defaultLevel = ""
+    case low
+    case medium
+    case high
+    case xhigh
+
+    public var id: String { rawValue.isEmpty ? "default" : rawValue }
+
+    public static let explicitLevels: [ReasoningEffortLevel] = [.low, .medium, .high, .xhigh]
+
+    public var displayName: String {
+        switch self {
+        case .defaultLevel: "Default"
+        case .low: "Low"
+        case .medium: "Medium"
+        case .high: "High"
+        case .xhigh: "XHigh"
+        }
+    }
+}
+
+public struct ModelPreference: Codable, Sendable, Equatable {
+    public let provider: ModelProviderKind
+    public let model: String
+    public let effort: ReasoningEffortLevel
+
+    public init(provider: ModelProviderKind, model: String, effort: ReasoningEffortLevel = .high) {
+        self.provider = provider
+        self.model = model
+        self.effort = effort
+    }
+
+    public func isValid() -> Bool {
+        guard model.utf8.count <= 96 else { return false }
+        if model.isEmpty {
+            return provider == .codex
+        }
+        return model.range(of: "^[A-Za-z0-9][A-Za-z0-9._:-]{0,95}$", options: .regularExpression) != nil
+    }
+
+    public var modelDisplayName: String {
+        switch model {
+        case "": "Host Default"
+        case "gemini-4-neon": "Gemini 4 Neon"
+        case "gemini-4-helium": "Gemini 4 Helium"
+        case "gpt-6.3-astra": "GPT-6.3 Astra"
+        case "gpt-6.2-sol": "GPT-6.2 Sol"
+        case "claude-opus-5-6": "Claude Opus 5.6"
+        case "claude-fable-5-2": "Claude Fable 5.2"
+        default: model
+        }
+    }
+
+    public var summaryLabel: String {
+        if effort == .defaultLevel {
+            return modelDisplayName
+        }
+        return "\(modelDisplayName) · \(effort.displayName)"
+    }
+}
+
+public struct ProviderModelOption: Codable, Sendable, Equatable, Identifiable {
+    public var id: String { "\(provider.rawValue):\(modelId)" }
+    public let provider: ModelProviderKind
+    public let modelId: String
+    public let displayName: String
+
+    public init(provider: ModelProviderKind, modelId: String, displayName: String) {
+        self.provider = provider
+        self.modelId = modelId
+        self.displayName = displayName
+    }
+}
+
+public struct HostModelsCatalog: Codable, Sendable, Equatable {
+    public let defaultPreference: ModelPreference
+    public let botDefaults: [String: ModelPreference]
+    public let availableModels: [ProviderModelOption]
+    public let supportedLiveProviders: [ModelProviderKind]
+
+    public init(
+        defaultPreference: ModelPreference,
+        botDefaults: [String: ModelPreference] = [:],
+        availableModels: [ProviderModelOption] = HostModelsCatalog.standardOptions,
+        supportedLiveProviders: [ModelProviderKind] = ModelProviderKind.allCases
+    ) {
+        self.defaultPreference = defaultPreference
+        self.botDefaults = botDefaults
+        self.availableModels = availableModels
+        self.supportedLiveProviders = supportedLiveProviders
+    }
+
+    public func preference(spaceId: String, botId: String) -> ModelPreference {
+        if let scoped = botDefaults["\(spaceId):\(botId)"] { return scoped }
+        if let direct = botDefaults[botId] { return direct }
+        return defaultPreference
+    }
+
+    public func hasBotOverride(spaceId: String, botId: String) -> Bool {
+        botDefaults["\(spaceId):\(botId)"] != nil || botDefaults[botId] != nil
+    }
+
+    public func options(for provider: ModelProviderKind) -> [ProviderModelOption] {
+        availableModels.filter { $0.provider == provider }
+    }
+
+    public static let standardOptions: [ProviderModelOption] = [
+        ProviderModelOption(provider: .antigravity, modelId: "gemini-4-neon", displayName: "Gemini 4 Neon"),
+        ProviderModelOption(provider: .antigravity, modelId: "gemini-4-helium", displayName: "Gemini 4 Helium"),
+        ProviderModelOption(provider: .codex, modelId: "", displayName: "Codex Default"),
+        ProviderModelOption(provider: .codex, modelId: "gpt-6.3-astra", displayName: "GPT-6.3 Astra"),
+        ProviderModelOption(provider: .codex, modelId: "gpt-6.2-sol", displayName: "GPT-6.2 Sol"),
+        ProviderModelOption(provider: .claude, modelId: "claude-opus-5-6", displayName: "Claude Opus 5.6"),
+        ProviderModelOption(provider: .claude, modelId: "claude-fable-5-2", displayName: "Claude Fable 5.2")
+    ]
+
+    public static let defaultCatalog = HostModelsCatalog(
+        defaultPreference: ModelPreference(provider: .antigravity, model: "gemini-4-neon", effort: .high),
+        botDefaults: [:],
+        availableModels: standardOptions,
+        supportedLiveProviders: ModelProviderKind.allCases
+    )
 }

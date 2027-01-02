@@ -27,9 +27,13 @@ WebSocket challenge-response. The command uses the SDK production relay base,
 
 The roster directory must contain `.cs-fleet/library.json` and a nonempty matching
 `.cs-fleet/library.sha256`. This verifies the roster checksum, not its publisher.
-Saved archives and workspace state are loaded by the existing snapshot loader;
-they are a startup snapshot, with loader-derived timestamps and status fields,
-not live agent telemetry. Restart to refresh them.
+Pass `--spaces-dir "$HOME/Library/Application Support/Substrate Blood Spaces"`
+together with one or more `--allow-space <space-id>` flags to opt in additional
+SHA-256 verified Business Spaces (for example `workway-construction` or
+`half-dozen`); `webflow` remains excluded. Saved archives, `bot-models-v1.json`,
+and workspace state are loaded by the existing snapshot loader; they are a
+startup snapshot, with loader-derived timestamps and status fields, not live
+agent telemetry. Restart to refresh them.
 
 ## Live Codex chat (opt-in)
 
@@ -39,7 +43,7 @@ Observers remain read-only. Restart without the flag to disable execution for
 all peers. Both modes exclude Webflow, approval decisions and handoff.
 The separate local socket dispatcher is for fixtures and uses simulated replies.
 
-Live mode requires an Apple Silicon Mac, signed Codex 0.180.0 installed via
+Live mode requires an Apple Silicon Mac, a signed Codex release installed via
 `~/.local/bin/codex` and an existing ChatGPT file login. Only unpaused Codex
 bots with roster instructions can reply. One turn runs at a time under
 `sandbox-exec` with a temporary profile, no workspace or shell tools and a

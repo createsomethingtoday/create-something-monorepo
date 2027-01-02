@@ -41,13 +41,14 @@ public struct PairingAndSecurityView: View {
             .padding(.top, 12)
             .padding(.bottom, 40)
         }
+        .scrollDismissesKeyboard(.interactively)
         .background(SubstrateTheme.paper)
         .navigationTitle("Security")
     }
 
     private var qrPairingSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SubstrateSectionHeader("Pair a Host", detail: "QR URI")
+            SubstrateSectionHeader("Pair a Host", detail: "Pairing URI")
             VStack(alignment: .leading, spacing: 10) {
                 Text("Pairing URI")
                     .font(.caption.weight(.medium))
@@ -72,7 +73,7 @@ public struct PairingAndSecurityView: View {
                         _ = model.parseAndQueueQRPairing(qrInput)
                     }
                 } label: {
-                    Label(model.isLiveMode ? "Claim Pairing URI" : "Validate Pairing URI", systemImage: "qrcode")
+                    Label(model.isLiveMode ? "Claim Pairing URI" : "Validate Pairing URI", systemImage: "link")
                 }
                 .buttonStyle(SubstratePrimaryButtonStyle())
                 .disabled(model.isLiveMode && (!model.isSignedIn || model.isConnecting || qrInput.isEmpty))
@@ -86,15 +87,11 @@ public struct PairingAndSecurityView: View {
         VStack(alignment: .leading, spacing: 10) {
             SubstrateSectionHeader("Devices & Security")
             VStack(alignment: .leading, spacing: 12) {
-                if !model.isLiveMode {
-                    Toggle("Require Face ID to open Substrate", isOn: $model.biometricLockEnabled)
-                        .font(.subheadline)
-                        .foregroundStyle(SubstrateTheme.ink)
-                        .tint(SubstrateTheme.ink)
-                    if !model.pairedDevices.isEmpty {
-                        Divider().overlay(SubstrateTheme.hairline)
-                    }
-                }
+                Toggle("Require Face ID to open Substrate", isOn: $model.biometricLockEnabled)
+                    .font(.subheadline)
+                    .foregroundStyle(SubstrateTheme.ink)
+                    .tint(SubstrateTheme.ink)
+                Divider().overlay(SubstrateTheme.hairline)
 
                 if model.pairedDevices.isEmpty {
                     Text("No registered devices yet.")
@@ -230,7 +227,7 @@ public struct PairingAndSecurityView: View {
                                 .font(.footnote)
                                 .foregroundStyle(SubstrateTheme.secondaryInk)
 
-                            Toggle("Allow Webflow Space", isOn: $optInWebflow)
+                            Toggle("Allow restricted local Spaces", isOn: $optInWebflow)
                                 .font(.subheadline)
                                 .foregroundStyle(SubstrateTheme.ink)
                                 .tint(SubstrateTheme.attention)

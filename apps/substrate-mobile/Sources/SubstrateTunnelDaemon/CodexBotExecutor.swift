@@ -5,28 +5,107 @@ import SubstrateTunnelKit
 
 /// A single ephemeral, text-only Codex turn. No shell or caller-supplied launch options.
 actor CodexBotExecutor: LiveBotExecutor {
-    private struct Bot: Decodable {
+    private struct BotKey: Hashable {
+        let spaceId: String
+        let botId: String
+    }
+    struct ResolvedBot: Equatable {
+        let spaceId: String
+        let id: String
+        let name: String
+        let soul: String
+    }
+    private struct FleetBot: Decodable {
         let id, name: String
         let soul, agent: String?
         let paused: Bool?
     }
+    private struct SpaceMember: Decodable {
+        let id, name: String
+        let role, soul, agent, model: String?
+        let paused: Bool?
+    }
+    private struct SpaceOverview: Decodable {
+        let id, name: String
+        let members: [SpaceMember]
+    }
     enum Failure: Error { case unavailable, busy, invalidOutput, timeout }
-    private let bots: [Bot]
+    private let botsByKey: [BotKey: ResolvedBot]
     private var busy = false
 
-    init(library: Data) throws {
-        bots = try JSONDecoder().decode([Bot].self, from: library)
-        guard Set(bots.map(\.id)).count == bots.count else { throw Failure.unavailable }
+    init(library: Data, spaceSnapshots: [String: Data] = [:]) throws {
+        let fleetBots = try JSONDecoder().decode([FleetBot].self, from: library)
+        guard Set(fleetBots.map(\.id)).count == fleetBots.count else { throw Failure.unavailable }
+        var map: [BotKey: ResolvedBot] = [:]
+        for bot in fleetBots {
+            guard bot.agent == "codex", bot.paused == false,
+                  let soul = bot.soul?.trimmingCharacters(in: .whitespacesAndNewlines), !soul.isEmpty else {
+                continue
+            }
+            map[BotKey(spaceId: "create-something", botId: bot.id)] = ResolvedBot(
+                spaceId: "create-something",
+                id: bot.id,
+                name: bot.name,
+                soul: soul
+            )
+        }
+        for (spaceId, data) in spaceSnapshots {
+            guard SpaceRemotePolicy.isValidSpaceId(spaceId),
+                  spaceId != "create-something",
+                  !RelayConstants.defaultDeniedSpaces.contains(spaceId) else {
+                throw Failure.unavailable
+            }
+            let overview = try JSONDecoder().decode(SpaceOverview.self, from: data)
+            guard overview.id == spaceId,
+                  Set(overview.members.map(\.id)).count == overview.members.count else {
+                throw Failure.unavailable
+            }
+            for member in overview.members {
+                guard !member.id.isEmpty, !member.name.isEmpty, member.paused != true else { continue }
+                let instructions = (member.soul?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 }
+                    ?? (member.role?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 }
+                guard let instructions else { continue }
+                let isCodexMember: Bool
+                if let agent = member.agent?.lowercased(), !agent.isEmpty {
+                    isCodexMember = (agent == "codex")
+                } else {
+                    let modelLower = (member.model ?? "").lowercased()
+                    isCodexMember = !modelLower.contains("claude") && !modelLower.contains("gemini")
+                }
+                guard isCodexMember else { continue }
+                map[BotKey(spaceId: spaceId, botId: member.id)] = ResolvedBot(
+                    spaceId: spaceId,
+                    id: member.id,
+                    name: member.name,
+                    soul: instructions
+                )
+            }
+        }
+        botsByKey = map
+    }
+
+    func resolveBot(spaceId: String, botId: String) -> ResolvedBot? {
+        guard !RelayConstants.defaultDeniedSpaces.contains(spaceId) else { return nil }
+        return botsByKey[BotKey(spaceId: spaceId, botId: botId)]
     }
 
     func reply(botId: String, turns: [ChatTurn]) async throws -> String {
+        try await reply(spaceId: "create-something", botId: botId, turns: turns, modelOverride: nil)
+    }
+
+    func reply(spaceId: String, botId: String, turns: [ChatTurn], modelOverride: ModelPreference?) async throws -> String {
         guard !busy else { throw Failure.busy }
         busy = true
         defer { busy = false }
-        guard let bot = bots.first(where: { $0.id == botId }), bot.agent == "codex",
-              bot.paused == false, let soul = bot.soul, !soul.isEmpty, !turns.isEmpty else {
+        if let modelOverride {
+            guard modelOverride.provider == .codex, modelOverride.isValid() else {
+                throw Failure.unavailable
+            }
+        }
+        guard let bot = resolveBot(spaceId: spaceId, botId: botId), !turns.isEmpty else {
             throw Failure.unavailable
         }
+        let soul = bot.soul
         var history = [[String: String]]()
         var remaining = 65536
         for turn in turns.suffix(24).reversed() {
@@ -45,16 +124,20 @@ actor CodexBotExecutor: LiveBotExecutor {
         \(String(decoding: transcript, as: UTF8.self))
         """
         guard prompt.utf8.count <= 131072 else { throw Failure.unavailable }
-        return try await run(prompt)
+        return try await run(prompt, modelOverride: modelOverride)
     }
 
-    private func run(_ prompt: String) async throws -> String {
+    private func run(_ prompt: String, modelOverride: ModelPreference? = nil) async throws -> String {
         let fm = FileManager.default
         let home = fm.homeDirectoryForCurrentUser.path
-        let binary = "\(home)/.codex/packages/standalone/releases/0.180.0-aarch64-apple-darwin/bin/codex"
-        guard home.wholeMatch(of: #/\/Users\/[a-zA-Z0-9._-]+/#) != nil,
-              URL(fileURLWithPath: "\(home)/.local/bin/codex").resolvingSymlinksInPath().path == binary,
+        guard home.wholeMatch(of: #/\/Users\/[a-zA-Z0-9._-]+/#) != nil else { throw Failure.unavailable }
+        let resolvedBinary = URL(fileURLWithPath: "\(home)/.local/bin/codex").resolvingSymlinksInPath().path
+        let releasesPrefix = "\(home)/.codex/packages/standalone/releases/"
+        guard resolvedBinary.hasPrefix(releasesPrefix),
+              resolvedBinary.hasSuffix("-aarch64-apple-darwin/bin/codex"),
+              !resolvedBinary.contains(".."),
               fm.isReadableFile(atPath: "\(home)/.codex/auth.json") else { throw Failure.unavailable }
+        let binary = resolvedBinary
         let verify = Process()
         verify.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
         verify.arguments = ["--verify", "--strict",
@@ -83,8 +166,17 @@ actor CodexBotExecutor: LiveBotExecutor {
         child.currentDirectoryURL = URL(fileURLWithPath: "\(root)/empty")
         child.environment = ["PATH": "/usr/bin:/bin", "HOME": "\(root)/home", "TMPDIR": "\(root)/tmp",
                              "CODEX_HOME": "\(root)/profile", "CODEX_CA_CERTIFICATE": "/private/etc/ssl/cert.pem"]
+        var extraConfig: [String] = []
+        if let modelOverride {
+            if !modelOverride.model.isEmpty {
+                extraConfig.append(#"model="\#(modelOverride.model)""#)
+            }
+            if modelOverride.effort != .defaultLevel {
+                extraConfig.append(#"model_reasoning_effort="\#(modelOverride.effort.rawValue)""#)
+            }
+        }
         child.arguments = ["-p", Self.policy(binary: binary, root: root, home: home), binary]
-            + Self.config.flatMap { ["-c", $0] }
+            + (Self.config + extraConfig).flatMap { ["-c", $0] }
             + ["exec", "--ephemeral", "--json", "--sandbox", "read-only", "--skip-git-repo-check",
                "--ignore-user-config", "--color", "never", "-"]
         child.standardInput = input
