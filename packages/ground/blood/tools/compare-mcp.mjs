@@ -148,10 +148,19 @@ for (const cache of [false, true]) for (const [session, lines] of Object.entries
   const counts = (text) => (cache ? text.replace(/"ground_cache":\{"enabled":(true|false)[^}]*\}/g, '"ground_cache":{"enabled":$1}') : text);
   // The last line of the protocol session has no line end.
   const input = lines.join('\n') + (session === 'protocol' ? '' : '\n');
+  const bloodOnlyTools = new Set(['ground_skill_check']);
   let mined = [];
   const norm = (line) => {
     try {
       const o = JSON.parse(line);
+      if (o?.result && Array.isArray(o.result.tools)) {
+        const filtered = o.result.tools.filter((tool) => !bloodOnlyTools.has(tool?.name));
+        if (filtered.length !== o.result.tools.length) {
+          o.result.tools = filtered;
+          return JSON.stringify(o);
+        }
+        return line;
+      }
       const t = JSON.parse(o.result.content[0].text);
       let hit = false;
       const tie = (list, n) => list.sort((x, y) => (y[n] - x[n]) || (x.name < y.name ? -1 : 1));

@@ -1,0 +1,1130 @@
+namespace ground_cli
+
+// The `ground skill-check` / `ground check skills` command and `ground_skill_check` MCP handler.
+// Collects SkillInput facts from disk (preserving symlink, ancestor, byte-size, and UTF-8 facts),
+// delegates all decisions to `ground_core.skills.evaluate`, and renders text or JSON.
+
+const SKILL_CHECK_HELP: str = r#"Validate Agent Skills (SKILL.md) for schema, security hygiene, static multi-harness compatibility predictions, duplicate names, and lexical overlap.
+
+Usage:
+  ground skill-check [PATH] [OPTIONS]
+  ground check skills [PATH] [OPTIONS]
+
+Arguments:
+  [PATH]  Skill file, skill directory, or workspace root to scan [default: .]
+
+Options:
+      --json                         Emit structured JSON report
+      --harness, --harnesses <LIST>  Comma-separated harnesses: substrate-blood, claude-code, codex, pi, or all [default: all]
+      --overlap-threshold <FLOAT>    Pairwise lexical similarity threshold in [0.0, 1.0] [default: 0.65]
+      --all                          Recursively scan beyond top-level workspace skill roots
+      --strict                       Exit 1 if any canonical skill fails to load in any selected harness or on catalog findings (in addition to high findings and incomplete scans)
+      --advisory                     Exit 0 on skill and harness findings (still exits 1 on incomplete scans / scan_errors)
+  -v, --verbose                      Include per-skill details even for clean skills in text output
+  -h, --help                         Print this help
+
+Exit codes:
+  0  Complete scan with no blocking findings for the selected gate mode
+  1  Incomplete scan (scan_errors > 0), high-severity findings (unless --advisory), or harness/catalog failures under --strict
+  2  Invalid CLI usage or flag value
+"#
+
+struct SkillCheckOptions {
+    path: str = "."
+    json: bool = false
+    harnesses: Vec<str> = ["substrate-blood", "claude-code", "codex", "pi"]
+    overlap_threshold: f64 = 0.65
+    strict: bool = false
+    advisory: bool = false
+    verbose: bool = false
+    all: bool = false
+}
+
+fn skill_check_options(w: Vec<str>, start_at: u64) -> SkillCheckOptions fails { Failure } {
+    let out = SkillCheckOptions {}
+    let paths: u64 = 0
+    let i = start_at
+    while i < w.len() {
+        let a = w[i].clone()
+        i = i + 1
+        if a == "--json" {
+            out.json = true
+        } else if a == "--strict" {
+            out.strict = true
+        } else if a == "--advisory" {
+            out.advisory = true
+        } else if a == "--verbose" || a == "-v" {
+            out.verbose = true
+        } else if a == "--all" {
+            out.all = true
+        } else if a == "--harness" || a == "--harnesses" {
+            if i >= w.len() { fail usage("a value is required for '${a} <HARNESSES>'") }
+            let val = w[i].clone()
+            i = i + 1
+            let parsed = ground_core.skills.parse_harnesses(val) ?? fail bad_value(val, a, "expected comma-separated list of substrate-blood, claude-code, codex, pi, or all")
+            out.harnesses = parsed
+        } else if a.starts_with("--harness=") || a.starts_with("--harnesses=") {
+            let eq = a.find("=") ?? a.len()
+            let val = a[eq + 1..a.len()].clone()
+            let parsed = ground_core.skills.parse_harnesses(val) ?? fail bad_value(val, "--harness", "expected comma-separated list of substrate-blood, claude-code, codex, pi, or all")
+            out.harnesses = parsed
+        } else if a == "--overlap-threshold" {
+            if i >= w.len() { fail usage("a value is required for '--overlap-threshold <FLOAT>'") }
+            let val = w[i].clone()
+            i = i + 1
+            out.overlap_threshold = parse_unit_float(val, "--overlap-threshold")?
+        } else if a.starts_with("--overlap-threshold=") {
+            let val = a["--overlap-threshold=".len()..a.len()].clone()
+            out.overlap_threshold = parse_unit_float(val, "--overlap-threshold")?
+        } else if a.starts_with("-") || paths == 1 {
+            fail usage("unexpected argument '${a}' found")
+        } else {
+            out.path = a
+            paths = 1
+        }
+    }
+    out
+}
+
+fn parse_unit_float(val: str, flag: str) -> f64 fails { Failure } {
+    let x = try { std.num.parse_f64(val)? } catch {
+        std.Malformed { .. } => fail bad_value(val, flag, "expected a number between 0.0 and 1.0")
+    }
+    if x < 0.0 || x > 1.0 { fail bad_value(val, flag, "must be between 0.0 and 1.0") }
+    x
+}
+
+fn skill_skip_dir(name: str) -> bool {
+    name == ".git"
+        || name == "node_modules"
+        || name == "target"
+        || name == "dist"
+        || name == "build"
+        || name == ".svelte-kit"
+        || name == ".blood"
+        || name == ".next"
+        || name == ".turbo"
+        || name == ".venv"
+        || name == "vendor"
+        || name == ".ground"
+        || name == ".wrangler"
+        || name == ".cache"
+        || name == "coverage"
+        || name == "__pycache__"
+}
+
+fn strip_trailing_slashes(path: str) -> str {
+    let end = path.len()
+    while end > 1 && path.byte(end - 1) == 47u8 {
+        end = end - 1
+    }
+    if end == path.len() { path.clone() } else { path[0..end].clone() }
+}
+
+fn is_symlink_path(path: str) -> bool needs { std.sys.Fs } {
+    let clean = strip_trailing_slashes(path)
+    let info = try { std.sys.Fs.stat(clean)? } catch { std.sys.IoError { .. } => return false }
+    info.kind is .Symlink
+}
+
+@derive(Copy)
+priv struct FollowedInfo { kind: std.sys.FileKind, size: u64 }
+
+fn followed_info(path: str) -> Option<FollowedInfo> needs { std.sys.Fs } {
+    try {
+        let info = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))?
+        .Some(FollowedInfo { kind: info.kind, size: info.len })
+    } catch {
+        std.sys.IoError { .. } => .None
+    }
+}
+
+fn canonical_path(path: str) -> str needs { std.sys.Fs } {
+    try { ground_core.paths.native(std.sys.Fs.resolve(path)?) } catch {
+        std.sys.IoError { .. } => path.clone()
+    }
+}
+
+fn join_rel(base: str, name: str) -> str {
+    if base == "" || base == "." { name.clone() }
+    else if base.ends_with("/") { "${base}${name}" }
+    else { "${base}/${name}" }
+}
+
+fn split_nonempty(path: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for p in std.text.split(ground_core.paths.native(path), "/") {
+        if p != "" && p != "." { out.push(p.clone()) }
+    }
+    out
+}
+
+struct RootInfo {
+    root: str
+    depth: u64
+    total_depth: u64
+}
+
+fn is_dot_root_parent(name: str) -> bool {
+    name == ".agents" || name == ".claude" || name == ".codex" || name == ".pi" || name == ".ona"
+}
+
+fn is_skill_root_path(path: str) -> bool {
+    path == "skills" || path.ends_with("/skills")
+}
+
+fn dot_skill_roots() -> Vec<str> {
+    [".agents/skills", ".claude/skills", ".codex/skills", ".pi/skills", ".ona/skills"]
+}
+
+fn standard_skill_roots() -> Vec<str> {
+    [".agents/skills", ".claude/skills", ".codex/skills", ".pi/skills", ".ona/skills", "skills"]
+}
+
+fn is_standard_root_rel(rel: str) -> bool {
+    for r in standard_skill_roots() {
+        if rel == r { return true }
+    }
+    false
+}
+
+// Recognize the nearest (innermost) skill root containing a manifest path, and the depth below
+// that root. `total_depth` is measured from the workspace owning that root (excluding any leading
+// base path before the recognized root). When `top_level_only` is true (scanning a workspace root),
+// only leading roots like `.agents/skills/...` or `skills/...` count as installed workspace roots.
+fn detect_root_info_mode(rel_manifest: str, top_level_only: bool) -> RootInfo {
+    let parts = split_nonempty(rel_manifest)
+    let n = parts.len()
+    if n == 0 { return RootInfo { root: "", depth: 0, total_depth: 0 } }
+    if top_level_only {
+        if n >= 2 && parts[1] == "skills" && is_dot_root_parent(parts[0]) {
+            let rem = n - 2
+            let depth = if rem > 0 { rem - 1 } else { 0 }
+            return RootInfo { root: "${parts[0]}/${parts[1]}", depth: depth, total_depth: n }
+        }
+        if parts[0] == "skills" {
+            let rem = n - 1
+            let depth = if rem > 0 { rem - 1 } else { 0 }
+            return RootInfo { root: "skills", depth: depth, total_depth: n }
+        }
+        return RootInfo { root: "", depth: if n > 1 { n - 1 } else { 0 }, total_depth: n }
+    }
+    // Select the innermost (rightmost) recognized skill root so a checkout under `/x/skills/repo`
+    // matches `repo/skills/...` or `repo/.agents/skills/...` rather than the outer `/x/skills`.
+    let best: Option<RootInfo> = .None
+    let i: u64 = 0
+    while i < n {
+        if i + 2 <= n && parts[i + 1] == "skills" && is_dot_root_parent(parts[i]) {
+            let rem = n - (i + 2)
+            let depth = if rem > 0 { rem - 1 } else { 0 }
+            best = .Some(RootInfo { root: "${parts[i]}/${parts[i + 1]}", depth: depth, total_depth: n - i })
+            i = i + 2
+            continue
+        }
+        if parts[i] == "skills" {
+            let rem = n - (i + 1)
+            let depth = if rem > 0 { rem - 1 } else { 0 }
+            best = .Some(RootInfo { root: "skills", depth: depth, total_depth: n - i })
+        }
+        i = i + 1
+    }
+    best ?? RootInfo { root: "", depth: if n > 1 { n - 1 } else { 0 }, total_depth: n }
+}
+
+fn detect_root_info(rel_manifest: str) -> RootInfo {
+    detect_root_info_mode(rel_manifest, false)
+}
+
+// Find the index in `parts` where the innermost recognized workspace skill root starts, if any.
+fn skill_root_start_index(parts: Vec<str>) -> Option<u64> {
+    let n = parts.len()
+    let best: Option<u64> = .None
+    let i: u64 = 0
+    while i < n {
+        if i + 2 <= n && parts[i + 1] == "skills" && is_dot_root_parent(parts[i]) {
+            best = .Some(i)
+            i = i + 2
+            continue
+        }
+        if parts[i] == "skills" {
+            best = .Some(i)
+        }
+        i = i + 1
+    }
+    best
+}
+
+// Check intermediate symlinked ancestors strictly inside `base` (excluding system symlinks above
+// the workspace root such as macOS `/tmp -> /private/tmp`).
+fn has_ancestor_symlink(base: str, rel_dir: str) -> bool needs { std.sys.Fs } {
+    let norm_rel = ground_core.paths.native(rel_dir)
+    let is_abs = norm_rel.starts_with("/")
+    let parts = split_nonempty(norm_rel)
+    if parts.len() <= 1 { return false }
+    let start_check: u64 = if is_abs {
+        // For absolute paths, only inspect components at or below the detected skill root
+        // so OS-level symlinks above the workspace (e.g. /tmp -> /private/tmp) do not
+        // cause false SB-SYMLINK failures compared to relative scans.
+        skill_root_start_index(parts) ?? return false
+    } else {
+        0
+    }
+    let cur = if is_abs { "/" } else { base.clone() }
+    for i in 0..(parts.len() - 1) {
+        cur = join_rel(cur, parts[i])
+        if i >= start_check && is_symlink_path(cur) { return true }
+    }
+    false
+}
+
+// Combine `cwd` with a relative `target` lexically (normalizing `.` and `..` without following
+// symlinks) so running `ground skill-check .` inside `.agents/skills/<name>` detects its root.
+fn logical_abs_path(cwd: str, target: str) -> str {
+    let raw = ground_core.paths.native(target)
+    let combined = if raw.starts_with("/") { raw } else { join_rel(ground_core.paths.native(cwd), raw) }
+    let is_abs = combined.starts_with("/")
+    let stack: Vec<str> = []
+    for part in std.text.split(combined, "/") {
+        if part == "" || part == "." { continue }
+        if part == ".." {
+            if stack.len() > 0 && stack[stack.len() - 1] != ".." {
+                let _ = stack.pop() ?? ""
+            } else if !is_abs {
+                stack.push("..")
+            }
+        } else {
+            stack.push(part.clone())
+        }
+    }
+    let joined = std.text.join(stack, "/")
+    if is_abs { "/${joined}" } else if joined == "" { "." } else { joined }
+}
+
+fn check_broken_links(manifest_dir: str, text: str) -> Vec<str> needs { std.sys.Fs } {
+    let broken: Vec<str> = []
+    let body = ground_core.skills.extract_body(text)
+    for link in ground_core.skills.extract_local_links(body) {
+        let decoded = ground_core.skills.decode_percent_path(link)
+        if decoded is .Some(rel) {
+            let candidate = join_rel(manifest_dir, rel)
+            if followed_info(candidate) is .None {
+                broken.push(link.clone())
+            }
+        } else {
+            broken.push(link.clone())
+        }
+    }
+    broken
+}
+
+priv struct SkillTarget {
+    full_path: str
+    display_path: str
+    root_probe_path: str
+    manifest_name: str
+    dir_symlink: bool
+    ancestor_symlink: bool
+    top_level_root: bool = false
+}
+
+priv fn read_skill_input(t: SkillTarget, mut scan_errors: Vec<str>) -> ground_core.skills.SkillInput needs { std.sys.Fs } {
+    let manifest_symlink = is_symlink_path(t.full_path)
+    let bytes: u64 = if followed_info(t.full_path) is .Some(info) { info.size } else { 0 }
+    let valid_utf8 = true
+    let unreadable = false
+    let text = ""
+    // Guard against huge files (> 4 MiB) before reading full text into memory.
+    if bytes > 4194304 {
+        unreadable = true
+        scan_errors.push("Skill manifest '${t.display_path}' (${bytes} bytes) exceeds 4 MiB content inspection guard")
+    } else {
+        let read_res: Option<str> = try {
+            .Some(std.sys.Fs.read_text(t.full_path)?)
+        } catch {
+            std.Malformed { .. } => {
+                valid_utf8 = false
+                .None
+            },
+            std.sys.IoError { .. } => {
+                unreadable = true
+                scan_errors.push("Failed to read skill manifest '${t.display_path}'")
+                .None
+            },
+        }
+        if read_res is .Some(s) { text = s }
+    }
+    let rinfo = detect_root_info_mode(t.root_probe_path, t.top_level_root)
+    let parent_dir = std.path.parent(t.full_path) ?? "."
+    let broken = if !unreadable && valid_utf8 && text != "" { check_broken_links(parent_dir, text) } else { [] }
+    ground_core.skills.SkillInput {
+        path: t.display_path.clone()
+        canonical_id: canonical_path(t.full_path)
+        install_root: rinfo.root
+        manifest_name: t.manifest_name.clone()
+        depth: rinfo.depth
+        total_depth: rinfo.total_depth
+        manifest_symlink: manifest_symlink
+        dir_symlink: t.dir_symlink
+        ancestor_symlink: t.ancestor_symlink
+        bytes: bytes
+        valid_utf8: valid_utf8
+        unreadable: unreadable
+        text: text
+        broken_links: broken
+    }
+}
+
+const DEFAULT_MAX_SKILLS: u64 = 1024
+
+priv struct ScanResult {
+    inputs: Vec<ground_core.skills.SkillInput>
+    scan_errors: Vec<str>
+}
+
+priv fn sorted_names(dir: str) -> Option<Vec<str>> needs { std.os.Libc } {
+    let entries = try { entries_of(dir)? } catch { std.os.Errno { .. } => return .None }
+    let names: Vec<str> = []
+    for e in entries { names.push(e.name.clone()) }
+    names.sort()
+    .Some(names)
+}
+
+priv struct WalkState {
+    base: str
+    fs_base: str
+    probe_base: str
+    base_in_root: bool
+    top_level_root: bool
+    max_skills: u64 = DEFAULT_MAX_SKILLS
+}
+
+priv fn walk_skills(
+    ws: WalkState,
+    rel: str,
+    depth: u64,
+    in_skill_root: bool,
+    ancestor_sym: bool,
+    entered_sym: bool,
+    mut scan: ScanResult,
+) needs { std.sys.Fs, std.os.Libc } {
+    let dir = if rel == "" { ws.fs_base.clone() } else { join_rel(ws.fs_base, rel) }
+    let max_depth: u64 = 26
+    if depth > max_depth {
+        scan.scan_errors.push("Traversal depth limit (${max_depth}) exceeded at ${dir}")
+        return
+    }
+    let names = sorted_names(dir) ?? {
+        scan.scan_errors.push("Failed to read directory '${dir}'")
+        return
+    }
+    for name in names {
+        if !in_skill_root && skill_skip_dir(name) { continue }
+        if name == ".git" || name == "node_modules" { continue }
+        let child_rel = join_rel(rel, name)
+        let child_full = join_rel(ws.fs_base, child_rel)
+        let sym = is_symlink_path(child_full)
+        let info = followed_info(child_full) ?? {
+            if in_skill_root || sym {
+                scan.scan_errors.push("Dangling or inaccessible entry '${child_full}'")
+            }
+            continue
+        }
+        let low_name = std.text.ascii_lower_str(name)
+        if low_name == "skill.md" && !(info.kind is .File) {
+            scan.scan_errors.push("Skill manifest entry '${child_full}' is not a regular file")
+            continue
+        }
+        if info.kind is .Dir {
+            let child_probe = if ws.base_in_root { join_rel(ws.probe_base, child_rel) } else { child_rel.clone() }
+            let now_root = in_skill_root || is_skill_root_path(child_rel) || is_skill_root_path(child_probe)
+            let is_root_parent = is_dot_root_parent(child_rel)
+            // Do not recurse into arbitrary symlinks outside skill roots (prevents cycles),
+            // but allow entering a symlinked recognized skill root (now_root) or its parent
+            // (`.agents`, `.claude`, `.codex`, `.pi`, `.ona`) so --all covers at least the default roots.
+            if sym && !now_root && !is_root_parent { continue }
+            // Inside a skill root, do not recurse into a second nested symlink beneath a symlinked
+            // directory already entered during this walk; record an explicit scan error so
+            // incomplete coverage is never reported as clean.
+            if sym && entered_sym {
+                scan.scan_errors.push("Skipped nested symlinked directory '${child_full}' beneath symlinked ancestor")
+                continue
+            }
+            walk_skills(ws, child_rel, depth + 1, now_root, ancestor_sym || sym, entered_sym || sym, mut scan)
+        } else {
+            if !in_skill_root && is_standard_root_rel(child_rel) {
+                scan.scan_errors.push("Standard skill root '${child_full}' is not a directory")
+                continue
+            }
+            if info.kind is .File {
+                let low = std.text.ascii_lower_str(name)
+                let is_skill_manifest = low == "skill.md"
+                let probe = if ws.base_in_root { join_rel(ws.probe_base, child_rel) } else { child_rel.clone() }
+                let rinfo = detect_root_info_mode(probe, ws.top_level_root)
+                // Also pick up loose *.md files directly in .claude/skills or .pi/skills (depth == 0).
+                let is_loose_md = in_skill_root
+                    && low.ends_with(".md")
+                    && low != "readme.md"
+                    && rinfo.depth == 0
+                    && (rinfo.root == ".claude/skills" || rinfo.root == ".pi/skills" || rinfo.root == ".agents/skills")
+                if is_skill_manifest || is_loose_md {
+                    if scan.inputs.len() >= ws.max_skills {
+                        scan.scan_errors.push("Skill catalog traversal limit (${ws.max_skills}) exceeded at ${child_full}")
+                        return
+                    }
+                    let dir_sym = try { is_symlink_path(std.path.parent(child_full)?) } catch { std.NotFound { .. } => is_symlink_path(ws.fs_base) }
+                    let anc_sym = ancestor_sym && !dir_sym
+                    let display = if ws.base == "." { child_rel } else { join_rel(ws.base, child_rel) }
+                    scan.inputs.push(read_skill_input(SkillTarget {
+                        full_path: child_full
+                        display_path: display
+                        root_probe_path: probe
+                        manifest_name: name.clone()
+                        dir_symlink: dir_sym
+                        ancestor_symlink: anc_sym
+                        top_level_root: ws.top_level_root
+                    }, mut scan.scan_errors))
+                }
+            }
+        }
+    }
+}
+
+// True when `dir` directly contains at least one dot-prefixed standard workspace skill root.
+priv fn has_dot_root_child(dir: str) -> bool needs { std.sys.Fs } {
+    for r in dot_skill_roots() {
+        let full = join_rel(dir, r)
+        if followed_info(full) is .Some(ri) {
+            if ri.kind is .Dir { return true }
+        } else {
+            let exists_raw = try {
+                let _ = std.sys.Fs.stat(full)?
+                true
+            } catch {
+                std.sys.IoError { .. } => false
+            }
+            if exists_raw { return true }
+        }
+    }
+    false
+}
+
+// True when `dir` directly contains at least one standard workspace skill root directory (or a
+// dangling/inaccessible entry at one of those standard root paths).
+priv fn has_standard_root_child(dir: str) -> bool needs { std.sys.Fs } {
+    if has_dot_root_child(dir) { return true }
+    let full = join_rel(dir, "skills")
+    if followed_info(full) is .Some(ri) {
+        if ri.kind is .Dir { return true }
+    } else {
+        let exists_raw = try {
+            let _ = std.sys.Fs.stat(full)?
+            true
+        } catch {
+            std.sys.IoError { .. } => false
+        }
+        if exists_raw { return true }
+    }
+    false
+}
+
+// True when `parts` is at or inside a dot-prefixed skill root (`.agents/skills`, `.claude/skills`, etc.).
+priv fn is_inside_dot_skill_root(parts: Vec<str>) -> bool {
+    let n = parts.len()
+    let i: u64 = 0
+    while i + 1 < n {
+        if parts[i + 1] == "skills" && is_dot_root_parent(parts[i]) {
+            return true
+        }
+        i = i + 1
+    }
+    false
+}
+
+// True when `parts` contains any `skills` segment (including bare `skills/`).
+priv fn is_inside_any_skill_root(parts: Vec<str>) -> bool {
+    for p in parts {
+        if p == "skills" { return true }
+    }
+    false
+}
+
+// True when `fs_dir` (at logical path `probe_dir`) should be treated as an owning workspace root
+// rather than a skill or grouping folder inside an enclosing workspace's skill root.
+priv fn is_workspace_root(fs_dir: str, probe_dir: str) -> bool needs { std.sys.Fs } {
+    let parts = split_nonempty(probe_dir)
+    if parts.len() > 0 && is_dot_root_parent(parts[parts.len() - 1]) {
+        return false
+    }
+    // A dot-prefixed skill root itself (e.g. `~/.claude/skills` checked out as a git repo)
+    // stays a skill root owned by its parent workspace rather than becoming a workspace root.
+    if parts.len() >= 2 && parts[parts.len() - 1] == "skills" && is_dot_root_parent(parts[parts.len() - 2]) {
+        return false
+    }
+    let has_manifest = followed_info(join_rel(fs_dir, "SKILL.md")) is .Some(_)
+    // A skill folder with its own SKILL.md (even if cloned/added as a git submodule with `.git`)
+    // belongs to its enclosing workspace when it sits inside a recognized skill root.
+    if has_manifest && (is_inside_dot_skill_root(parts) || (is_inside_any_skill_root(parts) && !has_dot_root_child(fs_dir))) {
+        return false
+    }
+    if followed_info(join_rel(fs_dir, ".git")) is .Some(_) { return true }
+    if has_manifest { return false }
+    if is_inside_dot_skill_root(parts) { return false }
+    if has_dot_root_child(fs_dir) { return true }
+    if is_inside_any_skill_root(parts) { return false }
+    has_standard_root_child(fs_dir)
+}
+
+// True when `probe_target` itself is a recognized skill root directory or a skill directory
+// directly inside one, without misclassifying a repository checked out under `/.../skills/repo`.
+priv fn target_is_in_skill_root(fs_target: str, probe_target: str) -> bool needs { std.sys.Fs } {
+    if is_workspace_root(fs_target, probe_target) { return false }
+    let rinfo = detect_root_info(join_rel(probe_target, "SKILL.md"))
+    if rinfo.root != "" && rinfo.depth == 1 && followed_info(join_rel(fs_target, "SKILL.md")) is .Some(_) {
+        return true
+    }
+    if is_skill_root_path(probe_target) {
+        return true
+    }
+    if rinfo.root == "" { return false }
+    if rinfo.root != "skills" { return true }
+    false
+}
+
+// Resolve only the path prefix up to and including the last `..` through the OS filesystem,
+// then append any trailing segments lexically so symlinked skill roots/folders like
+// `../.claude/skills/demo` preserve their logical `.claude/skills` install root and symlink facts.
+priv fn resolve_dotdot_prefix(fs_path: str) -> str needs { std.sys.Fs } {
+    let norm = ground_core.paths.native(fs_path)
+    let is_abs = norm.starts_with("/")
+    let parts: Vec<str> = []
+    for p in std.text.split(norm, "/") {
+        if p != "" && p != "." { parts.push(p.clone()) }
+    }
+    let last_dd: Option<u64> = .None
+    for i in 0..parts.len() {
+        if parts[i] == ".." { last_dd = .Some(i) }
+    }
+    let cut = last_dd ?? return norm
+    let prefix_parts: Vec<str> = []
+    for i in 0..(cut + 1) { prefix_parts.push(parts[i].clone()) }
+    let prefix_raw = std.text.join(prefix_parts, "/")
+    let prefix_path = if is_abs { "/${prefix_raw}" } else { prefix_raw }
+    let resolved_prefix = canonical_path(prefix_path)
+    let out = resolved_prefix
+    for i in (cut + 1)..parts.len() {
+        out = join_rel(out, parts[i])
+    }
+    out
+}
+
+priv struct WorkspaceRel {
+    root: str
+    rel: str
+}
+
+// Walk upward from a file or directory target to find its nearest owning workspace root (the first
+// ancestor passing `is_workspace_root`) and return both that workspace root and the target's path
+// relative to it.
+priv fn rel_to_owning_workspace(probe_path: str) -> Option<WorkspaceRel> needs { std.sys.Fs } {
+    let norm = ground_core.paths.native(probe_path)
+    let is_abs = norm.starts_with("/")
+    let parts = split_nonempty(norm)
+    if parts.len() < 2 { return .None }
+    let idx = parts.len() - 1
+    while idx > 0 {
+        let prefix_parts: Vec<str> = []
+        for i in 0..idx { prefix_parts.push(parts[i].clone()) }
+        let anc_raw = std.text.join(prefix_parts, "/")
+        let anc = if is_abs { "/${anc_raw}" } else { anc_raw }
+        if is_workspace_root(anc, anc) {
+            let rel_parts: Vec<str> = []
+            for i in idx..parts.len() { rel_parts.push(parts[i].clone()) }
+            return .Some(WorkspaceRel { root: anc, rel: std.text.join(rel_parts, "/") })
+        }
+        idx = idx - 1
+    }
+    .None
+}
+
+priv fn collect_skills_in_cwd(cwd: str, target: str, scan_all: bool, max_skills: u64) -> ScanResult needs { std.sys.Fs, std.os.Libc } fails { Failure } {
+    let raw_target = strip_trailing_slashes(ground_core.paths.native(target))
+    // Preserve raw relative segments (including `..` after symlinks) for filesystem access so the
+    // OS resolves `link/../dir` through `link`'s target parent rather than lexically collapsing it,
+    // while stripping trailing slashes so POSIX lstat preserves symlink facts on targets like `.claude/skills/`.
+    let fs_target = strip_trailing_slashes(if raw_target.starts_with("/") || cwd == "" || cwd == "." {
+        raw_target.clone()
+    } else {
+        join_rel(ground_core.paths.native(cwd), raw_target)
+    })
+    let has_dotdot = raw_target == ".." || raw_target.starts_with("../") || raw_target.ends_with("/..") || raw_target.contains("/../")
+    let probe_target = if has_dotdot { resolve_dotdot_prefix(fs_target) } else { logical_abs_path(cwd, target) }
+    let info = followed_info(fs_target) ?? fail Failure { message: "Error: Path not found: ${target}", code: 1 }
+    let scan = ScanResult { inputs: [], scan_errors: [] }
+    if info.kind is .File {
+        let name = ground_core.connectivity.file_name(fs_target)
+        let parent_dir = std.path.parent(fs_target) ?? "."
+        let probe_parent = std.path.parent(probe_target) ?? probe_target.clone()
+        let dir_sym = is_symlink_path(parent_dir)
+        let file_probe = probe_target.clone()
+        let top_only = false
+        let anc_sym = false
+        if rel_to_owning_workspace(probe_target) is .Some(ws_rel) {
+            file_probe = ws_rel.rel.clone()
+            top_only = true
+            let rel_parent = std.path.parent(ws_rel.rel) ?? ""
+            anc_sym = has_ancestor_symlink(ws_rel.root, rel_parent)
+        } else {
+            anc_sym = has_ancestor_symlink(".", probe_parent)
+        }
+        scan.inputs.push(read_skill_input(SkillTarget {
+            full_path: fs_target
+            display_path: target.clone()
+            root_probe_path: file_probe
+            manifest_name: name
+            dir_symlink: dir_sym
+            ancestor_symlink: anc_sym
+            top_level_root: top_only
+        }, mut scan.scan_errors))
+        return scan
+    }
+    if !(info.kind is .Dir) {
+        fail Failure { message: "Error: Unsupported path type: ${target}", code: 1 }
+    }
+    // When targeting a skill-root parent directly (e.g. `.agents`, `.claude`, `.codex`, `.pi`, `.ona`),
+    // preserve that parent segment in `probe_base` so nested manifests resolve with the exact same
+    // root and depth as a workspace scan.
+    let target_leaf = ground_core.connectivity.file_name(probe_target)
+    if is_dot_root_parent(target_leaf) && !is_inside_dot_skill_root(split_nonempty(probe_target)) {
+        let skills_full = join_rel(fs_target, "skills")
+        let parent_sym = is_symlink_path(fs_target)
+        let ws_parent = WalkState {
+            base: target.clone()
+            fs_base: fs_target.clone()
+            probe_base: target_leaf.clone()
+            base_in_root: true
+            top_level_root: true
+            max_skills: max_skills
+        }
+        if followed_info(skills_full) is .Some(si) {
+            if si.kind is .Dir {
+                let sym = parent_sym || is_symlink_path(skills_full)
+                walk_skills(ws_parent, "skills", 1, true, sym, is_symlink_path(skills_full), mut scan)
+            } else {
+                scan.scan_errors.push("Standard skill root '${skills_full}' is not a directory")
+            }
+            return scan
+        }
+        let lstat_exists = try {
+            let _ = std.sys.Fs.stat(skills_full)?
+            true
+        } catch {
+            std.sys.IoError { .. } => false
+        }
+        if lstat_exists {
+            scan.scan_errors.push("Dangling or inaccessible skill root '${skills_full}'")
+        }
+        return scan
+    }
+    // Resolve directory targets relative to their owning workspace (just like single-file targets)
+    // unless the target itself is a workspace root. This guarantees identical install_root, depth,
+    // and harness verdicts across workspace, root, grouping-dir, skill-dir, and single-file scans.
+    let target_is_own_ws = is_workspace_root(fs_target, probe_target)
+    let dir_probe_base = probe_target.clone()
+    let dir_top_only = false
+    let in_root = false
+    let root_sym = false
+    if !target_is_own_ws {
+        if rel_to_owning_workspace(probe_target) is .Some(ws_rel) {
+            dir_probe_base = ws_rel.rel.clone()
+            dir_top_only = true
+            in_root = detect_root_info_mode(join_rel(ws_rel.rel, "SKILL.md"), true).root != ""
+            if in_root {
+                root_sym = is_symlink_path(fs_target) || has_ancestor_symlink(ws_rel.root, ws_rel.rel)
+            }
+        } else {
+            in_root = target_is_in_skill_root(fs_target, probe_target)
+            if in_root {
+                root_sym = is_symlink_path(fs_target) || has_ancestor_symlink(".", probe_target)
+            }
+        }
+    }
+    let ws = WalkState {
+        base: target.clone()
+        fs_base: fs_target.clone()
+        probe_base: dir_probe_base
+        base_in_root: in_root || dir_top_only
+        top_level_root: if in_root { dir_top_only } else { true }
+        max_skills: max_skills
+    }
+    if !in_root && !scan_all {
+        // Check standard workspace skill roots directly to avoid crawling archived snapshots/fixtures.
+        let found_any = false
+        for r in standard_skill_roots() {
+            let full = join_rel(fs_target, r)
+            if followed_info(full) is .Some(ri) {
+                if ri.kind is .Dir {
+                    found_any = true
+                    let sym = root_sym || is_symlink_path(full) || has_ancestor_symlink(fs_target, r)
+                    walk_skills(ws, r, 1, true, sym, is_symlink_path(full), mut scan)
+                } else {
+                    scan.scan_errors.push("Standard skill root '${full}' is not a directory")
+                }
+            } else {
+                // Report a dangling or unreadable standard skill root (or dangling parent like `.claude`)
+                // rather than silently dropping it alongside another valid root.
+                let lstat_exists = try {
+                    let _ = std.sys.Fs.stat(full)?
+                    true
+                } catch {
+                    std.sys.IoError { .. } => false
+                }
+                if lstat_exists {
+                    scan.scan_errors.push("Dangling or inaccessible skill root '${full}'")
+                } else if r.contains("/") {
+                    let parent_rel = r[0..(r.find("/") ?? 0)].clone()
+                    let parent_full = join_rel(fs_target, parent_rel)
+                    if is_symlink_path(parent_full) && followed_info(parent_full) is .None {
+                        scan.scan_errors.push("Dangling skill root ancestor '${parent_full}'")
+                    }
+                }
+            }
+        }
+        if found_any || scan.scan_errors.len() > 0 {
+            // Also inspect any direct SKILL.md manifest in `fs_target` itself so a directory
+            // outside a recognized skill root that contains both `SKILL.md` and a child standard
+            // root (e.g. `pkg/SKILL.md` + `pkg/skills/child/SKILL.md`) never drops its own manifest.
+            if sorted_names(fs_target) is .Some(root_names) {
+                for name in root_names {
+                    if std.text.ascii_lower_str(name) != "skill.md" { continue }
+                    let child_full = join_rel(fs_target, name)
+                    let fi = followed_info(child_full) ?? {
+                        scan.scan_errors.push("Dangling or inaccessible skill manifest '${child_full}'")
+                        continue
+                    }
+                    if !(fi.kind is .File) {
+                        scan.scan_errors.push("Skill manifest entry '${child_full}' is not a regular file")
+                        continue
+                    }
+                    if scan.inputs.len() >= ws.max_skills {
+                        scan.scan_errors.push("Skill catalog traversal limit (${ws.max_skills}) exceeded at ${child_full}")
+                        break
+                    }
+                    let probe = if dir_top_only { join_rel(ws.probe_base, name) } else { name.clone() }
+                    let display = if ws.base == "." { name.clone() } else { join_rel(ws.base, name) }
+                    let dir_sym = is_symlink_path(fs_target)
+                    scan.inputs.push(read_skill_input(SkillTarget {
+                        full_path: child_full
+                        display_path: display
+                        root_probe_path: probe
+                        manifest_name: name.clone()
+                        dir_symlink: dir_sym
+                        ancestor_symlink: root_sym && !dir_sym
+                        top_level_root: ws.top_level_root
+                    }, mut scan.scan_errors))
+                }
+            } else {
+                scan.scan_errors.push("Failed to read directory '${fs_target}'")
+            }
+            return scan
+        }
+    }
+    walk_skills(ws, "", 0, in_root, root_sym, false, mut scan)
+    scan
+}
+
+priv fn collect_skills_bounded(target: str, scan_all: bool, max_skills: u64) -> ScanResult needs { ground_core.host.Host, std.sys.Fs, std.os.Libc } fails { Failure } {
+    let cwd = ground_core.host.Host.cwd()
+    collect_skills_in_cwd(cwd, target, scan_all, max_skills)?
+}
+
+priv fn collect_skills(target: str, scan_all: bool) -> ScanResult needs { ground_core.host.Host, std.sys.Fs, std.os.Libc } fails { Failure } {
+    collect_skills_bounded(target, scan_all, DEFAULT_MAX_SKILLS)?
+}
+
+fn report_to_json(target: str, r: ground_core.skills.Report, scan_errors: Vec<str>) -> ground_core.json.Doc {
+    let d = ordered()
+    let root = d.object()
+    let complete = scan_errors.len() == 0
+    d.put_text(root, "target", target)
+    d.put_text(root, "verification_status", if complete { "COMPLETE" } else { "INCOMPLETE" })
+    d.put_text(root, "compatibility_mode", ground_core.skills.COMPATIBILITY_MODE)
+    d.put_bool(root, "scan_complete", complete)
+    let err_arr = d.texts(scan_errors)
+    d.put(root, "scan_errors", err_arr)
+    d.put_count(root, "total_skills", r.total_skills)
+    d.put_float(root, "average_score", r.average_score)
+    d.put_count(root, "high_findings", r.high_findings)
+    d.put_count(root, "medium_findings", r.medium_findings)
+    d.put_count(root, "low_findings", r.low_findings)
+
+    let sb = d.object()
+    d.put_count(sb, "eligible_count", r.substrate_eligible_count)
+    d.put_count(sb, "count_limit", ground_core.skills.SUBSTRATE_COUNT_LIMIT)
+    d.put_count(sb, "eligible_bytes", r.substrate_eligible_bytes)
+    d.put_count(sb, "bytes_limit", ground_core.skills.SUBSTRATE_TOTAL_LIMIT)
+    d.put(root, "substrate_corpus", sb)
+
+    let hs: Vec<u64> = []
+    for h in r.harness_summary {
+        let item = d.object()
+        d.put_text(item, "harness", h.harness)
+        d.put_count(item, "loads", h.loads)
+        d.put_count(item, "degraded", h.degraded)
+        d.put_count(item, "not_loaded", h.not_loaded)
+        hs.push(item)
+    }
+    let hs_arr = d.array(hs)
+    d.put(root, "harness_summary", hs_arr)
+
+    let cat_items: Vec<u64> = []
+    for f in r.catalog_findings {
+        let item = d.object()
+        d.put_text(item, "id", f.id)
+        d.put_text(item, "category", f.category)
+        d.put_text(item, "severity", f.severity)
+        d.put_text(item, "message", f.message)
+        d.put_text(item, "fix", f.fix)
+        cat_items.push(item)
+    }
+    let cat_arr = d.array(cat_items)
+    d.put(root, "catalog_findings", cat_arr)
+
+    let ov_items: Vec<u64> = []
+    for o in r.overlaps {
+        let item = d.object()
+        d.put_text(item, "skill_a", o.skill_a)
+        d.put_text(item, "skill_b", o.skill_b)
+        d.put_text(item, "name_a", o.name_a)
+        d.put_text(item, "name_b", o.name_b)
+        d.put_float(item, "similarity", o.similarity)
+        d.put_float(item, "line_similarity", o.line_similarity)
+        d.put_float(item, "token_overlap", o.token_overlap)
+        ov_items.push(item)
+    }
+    let ov_arr = d.array(ov_items)
+    d.put(root, "overlaps", ov_arr)
+
+    let skill_items: Vec<u64> = []
+    for s in r.skills {
+        let item = d.object()
+        d.put_text(item, "path", s.path)
+        d.put_text(item, "canonical_id", s.canonical_id)
+        d.put_text(item, "name", s.name)
+        d.put_text(item, "install_root", s.install_root)
+        d.put_text(item, "manifest_name", s.manifest_name)
+        d.put_count(item, "depth", s.depth)
+        d.put_count(item, "bytes", s.bytes)
+        d.put_count(item, "lines", s.lines)
+        d.put_text(item, "content_hash", s.content_hash)
+        d.put_count(item, "score", s.score)
+
+        let fs: Vec<u64> = []
+        for f in s.findings {
+            let fo = d.object()
+            d.put_text(fo, "id", f.id)
+            d.put_text(fo, "category", f.category)
+            d.put_text(fo, "severity", f.severity)
+            d.put_text(fo, "message", f.message)
+            d.put_text(fo, "fix", f.fix)
+            fs.push(fo)
+        }
+        let fs_arr = d.array(fs)
+        d.put(item, "findings", fs_arr)
+
+        let hvs: Vec<u64> = []
+        for v in s.harnesses {
+            let vo = d.object()
+            d.put_text(vo, "harness", v.harness)
+            d.put_text(vo, "status", v.status)
+            let hfs: Vec<u64> = []
+            for hf in v.findings {
+                let hfo = d.object()
+                d.put_text(hfo, "id", hf.id)
+                d.put_text(hfo, "effect", hf.effect)
+                d.put_text(hfo, "message", hf.message)
+                d.put_text(hfo, "fix", hf.fix)
+                hfs.push(hfo)
+            }
+            let hfs_arr = d.array(hfs)
+            d.put(vo, "findings", hfs_arr)
+            hvs.push(vo)
+        }
+        let hvs_arr = d.array(hvs)
+        d.put(item, "harnesses", hvs_arr)
+
+        skill_items.push(item)
+    }
+    let skill_arr = d.array(skill_items)
+    d.put(root, "skills", skill_arr)
+    d.root = root
+    d
+}
+
+fn format_skill_report(target: str, r: ground_core.skills.Report, scan_errors: Vec<str>, verbose: bool) -> str {
+    let out = "Skill Check: ${target}\n\n"
+    out.push("  Skills scanned:   ${r.total_skills}\n")
+    out.push("  Average score:    ${fixed1(r.average_score)} / 100\n")
+    out.push("  Findings:         ${r.high_findings} high, ${r.medium_findings} medium, ${r.low_findings} low\n")
+    out.push("  Substrate corpus: ${r.substrate_eligible_count}/${ground_core.skills.SUBSTRATE_COUNT_LIMIT} skills, ${r.substrate_eligible_bytes}/${ground_core.skills.SUBSTRATE_TOTAL_LIMIT} bytes\n")
+    if scan_errors.len() > 0 {
+        out.push("  Scan status:      INCOMPLETE (${scan_errors.len()} traversal/coverage error(s))\n\n")
+        out.push("Scan Errors:\n")
+        for err in scan_errors {
+            out.push("  [incomplete] ${err}\n")
+        }
+        out.push("\n")
+    } else {
+        out.push("\n")
+    }
+
+    if r.total_skills == 0 {
+        out.push("  No SKILL.md manifests found under ${target}.\n")
+        return out
+    }
+
+    out.push("Harness Compatibility Summary (static prediction):\n")
+    for h in r.harness_summary {
+        out.push("  - ${h.harness}: ${h.loads} loads, ${h.degraded} degraded, ${h.not_loaded} not_loaded\n")
+    }
+    out.push("\n")
+
+    if r.catalog_findings.len() > 0 {
+        out.push("Catalog Findings (${r.catalog_findings.len()}):\n")
+        for f in r.catalog_findings {
+            out.push("  [${f.severity}] ${f.id}: ${f.message}\n")
+            out.push("    fix: ${f.fix}\n")
+        }
+        out.push("\n")
+    }
+
+    if r.overlaps.len() > 0 {
+        out.push("High-Overlap Skill Pairs (${r.overlaps.len()}):\n")
+        for o in r.overlaps {
+            out.push("  - ${percent(o.similarity, 1)}% (line ${percent(o.line_similarity, 0)}%, token ${percent(o.token_overlap, 0)}%): ${o.skill_a} <-> ${o.skill_b}\n")
+        }
+        out.push("\n")
+    }
+
+    let clean_count: u64 = 0
+    out.push("Per-Skill Details:\n")
+    for s in r.skills {
+        let has_harness_issue = false
+        for v in s.harnesses {
+            if v.status != ground_core.skills.STATUS_LOADS { has_harness_issue = true }
+        }
+        if s.findings.len() == 0 && !has_harness_issue && !verbose {
+            clean_count = clean_count + 1
+            continue
+        }
+        let label = if s.name != "" { "${s.path} (${s.name})" } else { s.path.clone() }
+        out.push("  ${label} — score ${s.score}/100 (${s.bytes} B)\n")
+        let matrix = "    harnesses:"
+        for v in s.harnesses {
+            let mark = if v.status == ground_core.skills.STATUS_LOADS { "✓" }
+                else if v.status == ground_core.skills.STATUS_DEGRADED { "!" }
+                else { "✗" }
+            matrix.push(" ${mark} ${v.harness}")
+        }
+        out.push("${matrix}\n")
+        for f in s.findings {
+            out.push("    [${f.severity}] ${f.id}: ${f.message}\n")
+        }
+        for v in s.harnesses {
+            for hf in v.findings {
+                if hf.effect != "advisory" || verbose {
+                    out.push("    [${v.harness}:${hf.effect}] ${hf.id}: ${hf.message}\n")
+                }
+            }
+        }
+    }
+    if clean_count > 0 {
+        out.push("  (${clean_count} additional skill(s) passed all static and harness checks; use --verbose to list them)\n")
+    }
+    out
+}
+
+priv fn canonical_skill_strict_ok(r: ground_core.skills.Report) -> bool {
+    // Check harness loadability per canonical skill so a skill installed at `.agents/skills/<name>`
+    // and symlinked into `.claude/skills/<name>` satisfies all 4 harnesses together.
+    let canon_ids: Vec<str> = []
+    let seen: Set<str> = Set.new()
+    for s in r.skills {
+        if !seen.contains(s.canonical_id) {
+            seen.insert(s.canonical_id.clone())
+            canon_ids.push(s.canonical_id.clone())
+        }
+    }
+    for cid in canon_ids {
+        for hs in r.harness_summary {
+            let loaded_somewhere = false
+            for s in r.skills {
+                if s.canonical_id != cid { continue }
+                for v in s.harnesses {
+                    if v.harness == hs.harness && v.status != ground_core.skills.STATUS_NOT_LOADED {
+                        loaded_somewhere = true
+                    }
+                }
+            }
+            if !loaded_somewhere { return false }
+        }
+    }
+    true
+}
+
+priv fn skill_check_exit_code(r: ground_core.skills.Report, scan_incomplete: bool, strict: bool, advisory: bool) -> u8 {
+    // Never report an incomplete or truncated scan as clean.
+    if scan_incomplete { return 1 }
+    if advisory { return 0 }
+    if r.high_findings > 0 { return 1 }
+    if strict {
+        if r.medium_findings > 0 { return 1 }
+        if !canonical_skill_strict_ok(r) { return 1 }
+    }
+    0
+}
+
+fn skill_check(w: Vec<str>, start_at: u64) -> ClaimResult needs { ground_core.host.Host, std.sys.Fs, std.os.Libc } fails { Failure } {
+    let o = skill_check_options(w, start_at)?
+    let scan = collect_skills(o.path, o.all)?
+    let report = ground_core.skills.evaluate(scan.inputs, ground_core.skills.Config {
+        harnesses: o.harnesses
+        overlap_threshold: o.overlap_threshold
+    })
+    let code = skill_check_exit_code(report, scan.scan_errors.len() > 0, o.strict, o.advisory)
+    if o.json {
+        let d = report_to_json(o.path, report, scan.scan_errors)
+        return ClaimResult { text: "${d.show(d.root, true)}\n", code: code }
+    }
+    ClaimResult { text: format_skill_report(o.path, report, scan.scan_errors, o.verbose), code: code }
+}
+
+fn mcp_skill_check(a: ground_core.json.Doc) -> ground_core.tools.Outcome needs { ground_core.host.Host, std.sys.Fs, std.os.Libc } {
+    let target = ground_core.tools.arg_str(a, "path") ?? (ground_core.tools.arg_str(a, "directory") ?? ".")
+    let harnesses_raw = ground_core.tools.arg_str(a, "harnesses") ?? "all"
+    let harnesses = ground_core.skills.parse_harnesses(harnesses_raw)
+        ?? return ground_core.tools.refused("Invalid harnesses '${harnesses_raw}': expected comma-separated substrate-blood, claude-code, codex, pi, or all")
+    let overlap: f64 = 0.65
+    if ground_core.tools.arg(a, "overlap_threshold") is .Some(id) {
+        if a.kind(id) != ground_core.json.NUMBER {
+            return ground_core.tools.refused("Invalid overlap_threshold: expected a number between 0.0 and 1.0")
+        }
+        let parsed = try { std.num.parse_f64(a.raw(id))? } catch {
+            std.Malformed { .. } => return ground_core.tools.refused("Invalid overlap_threshold: expected a number between 0.0 and 1.0")
+        }
+        if parsed < 0.0 || parsed > 1.0 {
+            return ground_core.tools.refused("Invalid overlap_threshold: must be between 0.0 and 1.0")
+        }
+        overlap = parsed
+    }
+    let scan_all = ground_core.tools.arg_bool(a, "all", false)
+    let scan = try { collect_skills(target, scan_all)? } catch {
+        Failure { message, .. } => return ground_core.tools.refused(without_prefix(message))
+    }
+    let report = ground_core.skills.evaluate(scan.inputs, ground_core.skills.Config {
+        harnesses: harnesses
+        overlap_threshold: overlap
+    })
+    let d = report_to_json(target, report, scan.scan_errors)
+    let root = d.root
+    done(move d, root)
+}

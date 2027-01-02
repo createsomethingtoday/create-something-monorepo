@@ -52,7 +52,8 @@ Commands in the Blood build:
   init        Initialize ground in current directory
   compare     Compare two files for similarity
   count       Count uses of a symbol
-  check       Check connections of a module, or the environment safety of an entry point
+  check       Check connections of a module, environment safety, or agent skills (`check skills`)
+  skill-check Validate Agent Skills (SKILL.md): `ground skill-check [PATH] [--json] [--harness LIST] [--overlap-threshold F] [--strict|--advisory] [--all] [-v]` (run `ground skill-check --help` for details)
   find        Find problems in your code (duplicates, duplicate-functions, dead-code, dead-exports)
   suggest     Suggest how to fix a duplication
   claim       Make a claim (only works if you've checked first)
@@ -1087,7 +1088,13 @@ fn run(raw: Vec<str>) -> ClaimResult needs { ground_core.host.Host, std.sys.Fs, 
     let plain = parse_args(raw)?.words
     let reason = if plain.len() > 0 { plain[plain.len() - 1].clone() } else { "" }
     if args.version { return ClaimResult { text: "ground ${ground_cli.build.VERSION}\n", code: 0 } }
-    if args.help || args.words.len() == 0 { return ClaimResult { text: HELP, code: if args.help { 0 } else { 2 } } }
+    if args.help {
+        if args.words.len() > 0 && (args.words[0] == "skill-check" || (args.words[0] == "check" && args.words.len() > 1 && args.words[1] == "skills")) {
+            return ClaimResult { text: SKILL_CHECK_HELP, code: 0 }
+        }
+        return ClaimResult { text: HELP, code: 0 }
+    }
+    if args.words.len() == 0 { return ClaimResult { text: HELP, code: 2 } }
     let w = args.words
     let command = w[0].clone()
     if command == "doctor" { return doctor(w)? }
@@ -1116,6 +1123,12 @@ fn run(raw: Vec<str>) -> ClaimResult needs { ground_core.host.Host, std.sys.Fs, 
     if command == "check" && w.len() > 1 && w[1] == "environment-safety" {
         if w.len() != 3 { fail usage("usage: ground check environment-safety <ENTRY_POINT>") }
         return environment_safety(w[2])?
+    }
+    if command == "check" && w.len() > 1 && w[1] == "skills" {
+        return skill_check(w, 2)?
+    }
+    if command == "skill-check" {
+        return skill_check(w, 1)?
     }
     if command == "find" && w.len() > 1 && w[1] == "dead-code" {
         if w.len() != 3 && w.len() != 4 { fail usage("usage: ground find dead-code <SYMBOL> [PATH]") }

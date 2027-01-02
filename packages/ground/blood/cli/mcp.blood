@@ -250,10 +250,11 @@ fn call_tool(mut s: Server, name: str, a: ground_core.json.Doc) -> ground_core.t
     if name == "ground_claim_orphan" { return mcp_claim_orphan(s, a) }
     if name == "ground_build_graph" { return ground_core.tools.build_graph(a, mut s.graphs, mut s.cache) }
     if name == "ground_query_dead" { return ground_core.tools.query_dead(a, s.graphs) }
+    if name == "ground_skill_check" { return mcp_skill_check(a) }
     let result = ground_core.tools.call(name, a, mut s.cache) ?? return ground_core.tools.refused("Unknown tool: ${name}")
     if name == "ground_check_environment" && result.ok {
         // The Rust server gives each environment check a new id; it records nothing.
-        let id = try { new_id()? } catch { Failure { .. } => "" }
+        let id = new_id() ?? ""
         result.doc.put_text(result.doc.root, "evidence_id", id)
     }
     result
@@ -330,7 +331,7 @@ fn wanted(pattern: str, description: str, confidence: f64) -> Wanted { Wanted { 
 // The report of the log. Tools with equal counts are in the order of their first attempt
 // (the Rust server gives the order of a hash map).
 fn desire_report(s: Server) -> str needs { std.sys.Fs } {
-    let text = try { std.sys.Fs.read_text(s.desire_log)? } catch { _ => "" }
+    let text = std.sys.Fs.read_text(s.desire_log) ?? ""
     let total: u64 = 0
     let names: Vec<str> = []
     let counts: Vec<u64> = []
@@ -436,6 +437,7 @@ fn summary(name: str, a: ground_core.json.Doc) -> str {
     if name == "ground_compare" { return " (${short_path(ground_core.tools.arg_str(a, "file_a") ?? "?")} vs ${short_path(ground_core.tools.arg_str(a, "file_b") ?? "?")})" }
     if name == "ground_check_environment" { return " (entry=${short_path(ground_core.tools.arg_str(a, "entry_point") ?? "?")})" }
     if name == "ground_suggest_pattern" { return " (file=${short_path(ground_core.tools.arg_str(a, "file") ?? "?")})" }
+    if name == "ground_skill_check" { return " (path=${short_path(ground_core.tools.arg_str(a, "path") ?? (ground_core.tools.arg_str(a, "directory") ?? "."))})" }
     ""
 }
 
