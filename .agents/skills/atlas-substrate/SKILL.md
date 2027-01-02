@@ -48,8 +48,8 @@ Citations point to immutable cached Markdown when serving a projection. Use the
 reported `canonicalPath` as the base for relative links in those excerpts, not as
 a claim that the tracked Markdown already contains the same text. Source IDs remain
 stable across cache generations.
-For rationale from past work, CTX is a separate route: use its installed skill and
-`ctx search "question" --refresh off --verbose`. History is not current authority.
+For rationale from past work, use `cs-complete-search` (Turbopuffer), Git/Linear
+history, or linked T3 threads. History is not current authority.
 The optional Jev passage router remains available for explicitly warranted ranking;
 it is advisory and unnecessary for ordinary searches.
 

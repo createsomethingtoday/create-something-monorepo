@@ -1,0 +1,208 @@
+namespace complete_search_cli
+
+fn home_dir() -> str needs { std.sys.Env } {
+    std.sys.Env.var("HOME") ?? ""
+}
+
+fn load_active_pointer(home: str) -> Option<complete_search_core.ActivePointer> needs { std.sys.Fs } {
+    if home.is_empty() { return .None }
+    let path = "$home/.config/createsomething/turbopuffer/active.json"
+    let exists = std.sys.Fs.exists(path) catch { std.sys.IoError { .. } => return .None }
+    if !exists { return .None }
+    let raw = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } => return .None
+        std.Malformed { .. } => return .None
+    }
+    let ptr = std.json.decode<complete_search_core.ActivePointer>(raw) catch {
+        std.json.Bad { .. } => return .None
+    }
+    .Some(move ptr)
+}
+
+fn load_api_key(cfg: complete_search_core.CliConfig, home: str) -> Option<std.Redacted<str>> needs { std.sys.Env, std.sys.Fs } {
+    match cfg.key_file {
+        .Some(kf) => {
+            let raw = std.sys.Fs.read_text(kf) catch {
+                std.sys.IoError { .. } => return .None
+                std.Malformed { .. } => return .None
+            }
+            let trimmed = raw.trim().clone()
+            if trimmed.is_empty() { return .None }
+            return .Some(std.Redacted.new(move trimmed))
+        }
+        .None => {}
+    }
+    match std.sys.Env.var("TURBOPUFFER_API_KEY") {
+        .Some(env_key) => {
+            let trimmed = env_key.trim().clone()
+            if !trimmed.is_empty() {
+                return .Some(std.Redacted.new(move trimmed))
+            }
+        }
+        .None => {}
+    }
+    if home.is_empty() { return .None }
+    let default_path = "$home/.config/createsomething/turbopuffer/pilot.key"
+    let raw = std.sys.Fs.read_text(default_path) catch {
+        std.sys.IoError { .. } => return .None
+        std.Malformed { .. } => return .None
+    }
+    let trimmed = raw.trim().clone()
+    if trimmed.is_empty() { return .None }
+    .Some(std.Redacted.new(move trimmed))
+}
+
+fn post_turbopuffer(
+    url: str,
+    api_key: std.Redacted<str>,
+    body_json: str,
+) -> Result<str, str> needs { std.sys.Process } {
+    let cmd = std.sys.Command {
+        program: "curl",
+        args: [
+            "--silent",
+            "--show-error",
+            "--write-out",
+            "\n%{http_code}",
+            "--request",
+            "POST",
+            "--header",
+            "Content-Type: application/json",
+            "--config",
+            "-",
+            "--data-raw",
+            body_json.clone(),
+            url.clone(),
+        ],
+        cwd: "",
+        stdout: std.sys.Stream.Capture,
+        stderr: std.sys.Stream.Capture,
+        timeout_ns: 30_000_000_000,
+    }
+    let opts = std.sys.SpawnOptions {
+        stdin: std.sys.StdinMode.Pipe,
+        stdout: std.sys.Stream.Capture,
+        stderr: std.sys.Stream.Capture,
+        own_group: false,
+        reset_sigpipe: false,
+    }
+    let child = std.sys.spawn_io(cmd, opts) catch {
+        std.sys.IoError { .. } => return .Err("Failed to spawn curl")
+    }
+    // Pass Authorization header via stdin config so the credential never appears in argv or on disk
+    let token = api_key.expose()
+    let cfg_line = "header = \"Authorization: Bearer $token\"\n"
+    child.write_all(std.bytes.of_str(cfg_line)) catch {
+        std.sys.IoError { .. } => {
+            child.abort()
+            return .Err("Failed to write auth config to curl stdin")
+        }
+    }
+    child.close_stdin()
+    let out = child.close() catch {
+        std.sys.IoError { .. } => return .Err("HTTP request failed while waiting for curl")
+    }
+    if out.timed_out {
+        return .Err("Turbopuffer request timed out after 30s")
+    }
+    let stdout = out.stdout
+    let lines = stdout.lines()
+    if lines.is_empty() {
+        let err_msg = out.stderr.trim()
+        return .Err("Empty response from Turbopuffer: $err_msg")
+    }
+    let status_line = lines[lines.len() - 1].trim()
+    let status_code = std.num.parse_u64(status_line) catch {
+        _ => return .Err("Unexpected HTTP status trailer from curl: $status_line")
+    }
+    let body_lines: Vec<str> = []
+    let i: u64 = 0
+    while i + 1 < lines.len() {
+        body_lines.push(lines[i].clone())
+        i += 1
+    }
+    let resp_body = std.text.join(body_lines, "\n")
+    if status_code < 200 || status_code >= 300 {
+        return .Err("Turbopuffer HTTP $status_code: $resp_body")
+    }
+    .Ok(move resp_body)
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Process } fails { std.sys.IoError } {
+    let args = std.os.args()
+    let cfg = complete_search_core.parse_args(args) catch {
+        complete_search_core.ArgError { message } => {
+            std.sys.Stdio.eprintln(message)
+            return 2
+        }
+    }
+
+    let home = home_dir()
+    let pointer = load_active_pointer(home)
+
+    let ns = complete_search_core.DEFAULT_NAMESPACE
+    let revision = complete_search_core.DEFAULT_REVISION
+    match pointer {
+        .Some(p) => {
+            if !p.r#namespace.is_empty() { ns = p.r#namespace.clone() }
+            if !p.revision.is_empty() { revision = p.revision.clone() }
+        }
+        .None => {}
+    }
+    match std.sys.Env.var("CS_COMPLETE_NAMESPACE") {
+        .Some(v) => if !v.trim().is_empty() { ns = v.trim().clone() }
+        .None => {}
+    }
+    match std.sys.Env.var("CS_COMPLETE_REVISION") {
+        .Some(v) => if !v.trim().is_empty() { revision = v.trim().clone() }
+        .None => {}
+    }
+    match cfg.r#namespace {
+        .Some(v) => ns = v.clone()
+        .None => {}
+    }
+    match cfg.revision {
+        .Some(v) => revision = v.clone()
+        .None => {}
+    }
+
+    let base_url = match cfg.base_url {
+        .Some(v) => v.clone()
+        .None => std.sys.Env.var("CS_COMPLETE_BASE_URL") ?? complete_search_core.DEFAULT_BASE_URL
+    }
+
+    let api_key = match load_api_key(cfg, home) {
+        .Some(k) => move k
+        .None => {
+            std.sys.Stdio.eprintln("Missing Turbopuffer API key: set TURBOPUFFER_API_KEY or place key in ~/.config/createsomething/turbopuffer/pilot.key")
+            return 1
+        }
+    }
+
+    let req_body = complete_search_core.build_request_json(cfg)
+    let url = "$base_url/v2/namespaces/$ns/query"
+
+    let resp_body = match post_turbopuffer(url, api_key, req_body) {
+        .Ok(b) => move b
+        .Err(e) => {
+            std.sys.Stdio.eprintln(e)
+            return 1
+        }
+    }
+
+    let formatted = complete_search_core.fuse_and_format(
+        resp_body,
+        ns,
+        revision,
+        cfg.path,
+        cfg.limit,
+    ) catch {
+        std.json.Bad { .. } => {
+            std.sys.Stdio.eprintln("Failed to parse Turbopuffer JSON response")
+            return 1
+        }
+    }
+
+    std.sys.Stdio.write_out("$formatted\n")?
+    0
+}
