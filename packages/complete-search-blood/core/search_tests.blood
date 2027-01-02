@@ -53,6 +53,7 @@ test "build_request_json builds exact path filter" {
         limit: 4,
     }
     let body = build_request_json(cfg)
+    assert(body.contains("\"rank_by\":[\"id\",\"asc\"]"))
     assert(body.contains("\"filters\":[\"path\",\"Eq\",\"AGENTS.md\"]"))
     assert(body.contains("\"top_k\":4"))
 }

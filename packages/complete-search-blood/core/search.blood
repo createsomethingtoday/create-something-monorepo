@@ -137,7 +137,7 @@ pub fn build_request_json(cfg: CliConfig) -> str {
         .Some(p) => {
             let ep = json_str(p)
             let lim = std.text.show(cfg.limit)
-            "{\"queries\":[{\"filters\":[\"path\",\"Eq\",$ep],\"top_k\":$lim,\"include_attributes\":$attrs}]}"
+            "{\"queries\":[{\"rank_by\":[\"id\",\"asc\"],\"filters\":[\"path\",\"Eq\",$ep],\"top_k\":$lim,\"include_attributes\":$attrs}]}"
         }
         .None => {
             let q = match cfg.query {
